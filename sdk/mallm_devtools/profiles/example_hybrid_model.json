@@ -1,0 +1,36 @@
+{
+  "name": "example-hybrid-gdn-moe-70b",
+  "family": "hybrid_gdn_moe",
+  "default_block_size": 1024,
+  "kernel_page_size": 128,
+  "target_shared_page_bytes": 2097152,
+  "target_shared_slots": 12,
+  "target_ple_bytes_per_block": 0,
+  "default_sota_method": "mtp",
+  "default_sota_k": 2,
+  "default_sota_al": 2.35,
+  "default_sota_step_ms_by_c": {
+    "1": 14.5,
+    "8": 20.0,
+    "16": 24.5
+  },
+  "default_draft_num_heads": 16,
+  "default_draft_num_kv_heads": 2,
+  "default_draft_head_dim": 256,
+  "default_draft_query_slots": 8,
+  "default_draft_swa_window": 2048,
+  "mrope_section": [],
+  "host_profiles": [
+    {
+      "name": "320vcpu_a3_910c",
+      "vcpus": 320,
+      "accelerator": "Atlas A3 (910C)",
+      "recommended_cell": "3P+1D (4-die)",
+      "notes": "Example declarative ModelProfile (<35 lines JSON, zero Python edits)."
+    }
+  ],
+  "metadata": {
+    "mme_baseline_mean": 2180.0,
+    "mme_baseline_std": 12.0
+  }
+}
