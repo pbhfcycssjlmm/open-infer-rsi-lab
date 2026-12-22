@@ -35,7 +35,7 @@
 | :--- | :--- | :--- |
 | **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、31 源前沿情报引擎、零依赖通用 SDK、纯 Rust PD 路由网关与自适应四合一控制台 | **必 Fork** |
 | **2. [`open-op-wiki`（社区异构知识库）](https://github.com/pbhfcycssjlmm/open-op-wiki/tree/harvest/2026-12-22-ascend-910c-qwen4-serving-stack)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例、无收益避坑账本与排障剧本 *(注：最新 Qwen4 补齐成果已提 [PR #1](https://github.com/lightnateriver/open-op-wiki/pull/1) 至官方主仓 `lightnateriver/open-op-wiki`，合入前可先 Fork 本链接分支)* | **必 Fork** |
-| **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend/tree/a3/qwen4-35b-a3b)**（分支 `a3/qwen4-35b-a3b`） | **可选专用框架**：仅含昇腾 Atlas A3 × `Qwen4-35B-A3B` 的最强较稳无损优化补丁包；若您使用其他卡型或模型，可跳过本仓直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
+| **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（分支 `a3/qwen4-35b-a3b` · `a5/qwen4-35b-a3b`） | **可选专用框架**：按卡型拆分的昇腾 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化补丁包；若您使用其他卡型或模型，可跳过本仓直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
 
 - **推荐分支命名规范**：Fork 后建议在您自己的仓库里按 **`<机型>/<模型名>`** 拉取专属工作分支（例如 `a3/qwen4-35b-a3b`、`a5/deepseek-v3`、`h100/qwen3-32b`），保留同步上游的基线分支纯净以便日后一键拉取新优化。
 - **欢迎反哺开源共建**：如果您在自己的硬件或模型上探索出新的性能突破、避坑经验或工具改进，**非常欢迎向以上仓库提交 PR 合入共建！**
@@ -48,13 +48,14 @@
 
 ### 2.1 第一步：仅向用户询问两件事
 1. **服务器登录方式**：本机直接运行，或提供 1 台 / 多台服务器的 SSH 连接方式（由您一个 Agent 直接通过 SSH 管理全部机器）；
-2. **想要部署或优化的目标模型**：同时主动提示——**“如果我们探测到您的机器是昇腾 Atlas A3，我们已备好现成深度优化过的 `Qwen4-35B-A3B` 最强较稳版本可直接优先体验；若是其他机型（如 Atlas A5 / NVIDIA H100 / 5090 等）或其他模型，也会自动结合您的硬件特性与知识库定制最优方案。”**
+2. **想要部署或优化的目标模型**：同时主动提示——**“如果我们探测到您的机器是昇腾 Atlas A3 (`910C`) 或 Atlas A5 (`950DT`)，我们已备好对应代际深度优化且通过全量 MME 无损认证的 `Qwen4-35B-A3B` 专用分支可直接优先体验；若是其他机型（如 NVIDIA H100 / 5090 等）或其他模型，也会自动结合您的硬件特性与知识库定制最优方案。”**
 
 ### 2.2 第二步：Agent 自主上机探测并准备方案（零假设）
 拿到登录方式后，请 Agent 自主上机探明：
 - 加速卡型号与数量（`npu-smi info` 或 `nvidia-smi`）、主机 DRAM 与可用磁盘分区、当前驱动/固件/容器环境；
-- 若探测为 **Atlas A3 + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 核验驱动/镜像基线，版本不匹配时由 Agent 给出升级建议并在获准后自主升级适配；
-- 若探测为 **Atlas A5 / NVIDIA GPU / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `infer-rsi hardware-sizing`（屋顶线诊断），自动生成适配该硬件特性的部署与调优计划（例如 A5 优先原生图与新量化特性，NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
+- 若探测为 **Atlas A3 (`910C`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 核验驱动/镜像基线，版本不匹配时由 Agent 给出升级建议并在获准后自主升级适配；
+- 若探测为 **Atlas A5 (`950DT`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与 [`vllm-ascend@a5/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/tree/a5/qwen4-35b-a3b) 直接复用认证无损 5 层加速包（单卡峰值 `9,439 tok/s`、8 卡 `71.6K tok/s` / `13.18M tok/MW`，并按场景自动选择 `DP=8` vs `4P+4D DEVICE_URMA` PD）；
+- 若探测为 **NVIDIA GPU / 其他昇腾机型 / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `infer-rsi hardware-sizing`（屋顶线诊断），自动生成适配该硬件特性的部署与调优计划（例如 NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
 
 ### 2.3 第三步：一次性向用户展示清单，用极简选择题拍板（每题必带推荐默认项）
 
@@ -127,6 +128,6 @@ open-infer-rsi-lab/
 
 - 工程哲学与审美原则：[PHILOSOPHY.md](PHILOSOPHY.md) · Agent 协作契约：[AGENTS.md](AGENTS.md)
 - 实验提速协议：[docs/experiment_velocity_protocol.md](docs/experiment_velocity_protocol.md)
-- Atlas A3 × Qwen4 商业实证参考：[docs/inference_cloud_for_customers.md](docs/inference_cloud_for_customers.md) · [docs/a3_qwen4_reference_guide.md](docs/a3_qwen4_reference_guide.md)
+- Atlas A3 / A5 × Qwen4 商业实证与参考手册：[docs/inference_cloud_for_customers.md](docs/inference_cloud_for_customers.md) · [docs/a3_qwen4_reference_guide.md](docs/a3_qwen4_reference_guide.md) · [docs/a5_qwen4_reference_guide.md](docs/a5_qwen4_reference_guide.md)
 - 业务场景验证集构造规范（无实体文件）：[docs/references/benchmark_datasets_and_oracle_spec.md](docs/references/benchmark_datasets_and_oracle_spec.md)
 - 知识与情报中心：[knowledge/kb_index.json](knowledge/kb_index.json) · [knowledge/intel_sources.json](knowledge/intel_sources.json)

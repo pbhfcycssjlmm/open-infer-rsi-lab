@@ -170,6 +170,13 @@ def _register_builtins() -> None:
                     recommended_cell="2x independent 3P+1D (4-die) cells",
                     notes="Mid-vCPU host; 4-die 3P+1D cell avoids 8-die host-CPU dilution.",
                 ),
+                HostProfileSpec(
+                    name="384vcpu_a5_950dt",
+                    vcpus=384,
+                    accelerator="Atlas A5 (950DT)",
+                    recommended_cell="DP=8 Hybrid (Chat/Coding) or 4P+4D DEVICE_URMA PD (RAG/Jitter-SLA)",
+                    notes="96 GiB HBM/die, 71.6K tok/s 8-card peak (13.18M tok/MW), Full MME 2,181.37 lossless.",
+                ),
             ),
             metadata={
                 "mme_baseline_mean": 2186.23,
