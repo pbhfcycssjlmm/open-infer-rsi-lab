@@ -169,7 +169,7 @@ _ROADMAP_STAGES: list[dict[str, str]] = [
     {"stage": "Stage B · v0.35.0 四层跃迁", "status": "主体完成", "cls": "b-P", "detail": "8卡三态相变（703/卡 · 短文 999/卡 · 7.60M/MW）、16卡 Full 6-Pack 393.81/卡 (+54.0%)"},
     {"stage": "Stage C · infer-rsi SDK 底座", "status": "持续演进 V2.7", "cls": "b-D", "detail": "148+ 零卡单测、34/34 红绿自检、Rust proxy_rs V2.13、双轨 Bench、防腐自检与四合一控制台"},
     {"stage": "Stage D · Track G-LC 弹性池", "status": "🏆 金印封榜", "cls": "b-P", "detail": "53 GiB/卡 3s休眠/2.68s唤醒、非 Eager 原生图 kv_both 0.296ms 热切、Wave2C 30,000/30,000 100% 零错零泄漏"},
-    {"stage": "Stage E · 四座高 ROI 金矿", "status": "12/12 全绿 · Wave 4C", "cls": "b-P", "detail": "金矿1(kv_both+潮汐557/557零错)、金矿2(38.3K 6图三臂TTFT -89.3%+O31-V2+Mooncake省电955W)与金矿4(30K金印)全封榜；金矿3(1.47TB DRAM L2 KV池)攻克Hybrid交错布局并预踩MultiConnector"},
+    {"stage": "Stage E · 四座高 ROI 金矿", "status": "🏆 四金矿 60/60 封榜 · Wave 4C", "cls": "b-P", "detail": "金矿1(kv_both+潮汐557/557零错)、金矿2(38.3K 6图TTFT -89.3%+Mooncake省电955W)、金矿3(64GB Host DRAM L2 KV池24K捞针60/60逐字无损/TTFT -86.8%/7.76x/索引器内存省32x)与金矿4(30K金印)全封榜，推进8P+8D 512GiB集群MultiConnector"},
 ]
 
 _PUBLIC_INTEL_SOURCES: list[dict[str, str]] = [
