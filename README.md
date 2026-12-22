@@ -67,7 +67,7 @@
   - `D1` 16 卡多租户 24K Zipf 洪峰构造器 · `D2` 8 卡 120 租户 15.4K Agent 构造器 · `D3` 开源 Agent 16K 三档复用相变集 · `D4` Suite 2 综合混合生产流（对话+Coding+RAG） · `D5` 极速短文 & IDE FIM 补全 · `D6` 128K–1M 超长上下文扫描 · `D7` 38K–40K 多图视觉 Agent + 工具调用 · `D8` 全量 MME 2,374 题无损精度验收集 · 开源 `FAST'25 Mooncake` 真实多轮 Agent 轨迹适配器。
 
 #### 选择题 B · 上游前沿情报订阅源（一次性展示已预配的 `S01–S31` 清单，请用户确认保持默认或增删）
-配置文件见 [`intel_sources/SOURCES_REGISTRY.json`](intel_sources/SOURCES_REGISTRY.json)（同步命令 `python3 intel_sources/sync_intel.py sync`）：
+配置文件见 [`knowledge/intel_sources.json`](knowledge/intel_sources.json)（同步命令 `python3 knowledge/sync_intel.py sync`）：
 
 | 类别 | 已预配订阅源（共 31 源） |
 | :--- | :--- |
@@ -82,16 +82,16 @@
 - `(推荐默认)` 标准对话 + 流式工具调用（Function Calling）；按需勾选：深度思考模式（`enable_thinking`）、多模态图文输入、超长上下文（64K / 128K+）。
 
 ### 2.4 落盘 `workspace_profile.json`（驱动全栈与控制台自适应）
-确认以上选择题后，请 Agent 参照 [`workspace_profile.example.json`](workspace_profile.example.json) 生成本地 `workspace_profile.json`（写入实际卡型、厂商 `ascend`/`nvidia`、卡数、模型名、目标场景及 `is_reference_qwen4_a3` 标志），后续控制台标题、硬件遥测采集器（昇腾 `libdcmi/npu-smi` vs NVIDIA `nvidia-smi`）与参考样板标注将全部自动适配。
+确认以上选择题后，请 Agent 参照 [`configs/workspace_profile.example.json`](configs/workspace_profile.example.json) 生成本地 `workspace_profile.json`（写入实际卡型、厂商 `ascend`/`nvidia`、卡数、模型名、目标场景及 `is_reference_qwen4_a3` 标志），后续控制台标题、硬件遥测采集器（昇腾 `libdcmi/npu-smi` vs NVIDIA `nvidia-smi`）与参考样板标注将全部自动适配。
 
 ---
 
 ## 五、Step 3 · 部署模型与快速体验 / 自主调优
 
-1. **安装零依赖通用 SDK 与编译纯 Rust 路由网关**：
+1. **安装零依赖通用工具链（提供 `infer-rsi` 命令及兼容别名 `mallm`）与编译纯 Rust 路由网关**：
    ```bash
-   pip install -e ./sdk/mallm_devtools
-   cargo build --release --manifest-path router/proxy_rs/Cargo.toml   # 如需 PD 分离与多租户前缀路由
+   pip install -e .
+   cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
 2. **若为 Atlas A3 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 与 [`vllm-ascend@a3/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md) 拉起 **最强较稳纯原生版本**（`v0.35.0` 无 `npugraph_ex` + 认证无损 5-Pack + `proxy_rs V2.13`），先快速跑通对话与目标场景体验，再按需逐步开启弹性休眠、`kv_both` 热切。
 3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `mallm bench v2` / `mallm hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
@@ -112,10 +112,21 @@ mallm ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --po
 
 ---
 
-## 仓库子文档快速导航
+## 仓库目录结构与子文档快速导航
+
+```text
+open-infer-rsi-lab/
+├── infer_rsi/     # 统一零依赖自动优化与监控工具链（CLI / 诊断 / 压测 / 弹性 / 看板 / 内置数据）
+├── router/        # 纯 Rust 零 unsafe 前缀感知 PD 路由网关（直接 Cargo.toml + src/）
+├── knowledge/     # 统一知识库路由（kb_index.json）+ 31 源前沿情报引擎（intel_sources.json / sync_intel.py）
+├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
+├── docs/          # 客户实证白皮书、实验提速协议、参考架构、错误码手册、离线控制台与技术专题
+├── tests/         # 全量零加速卡 CPU 单元测试
+└── .agents/       # Agent 原子技能库（7 个标准 Skills）
+```
 
 - 工程哲学与审美原则：[PHILOSOPHY.md](PHILOSOPHY.md) · Agent 协作契约：[AGENTS.md](AGENTS.md)
-- 实验提速协议：[governance/EXPERIMENT_VELOCITY_PROTOCOL.md](governance/EXPERIMENT_VELOCITY_PROTOCOL.md)
+- 实验提速协议：[docs/experiment_velocity_protocol.md](docs/experiment_velocity_protocol.md)
 - Atlas A3 × Qwen4 商业实证参考：[docs/inference_cloud_for_customers.md](docs/inference_cloud_for_customers.md) · [docs/a3_qwen4_reference_guide.md](docs/a3_qwen4_reference_guide.md)
 - 业务场景验证集构造规范（无实体文件）：[docs/references/benchmark_datasets_and_oracle_spec.md](docs/references/benchmark_datasets_and_oracle_spec.md)
-- 上游 31 源情报清单：[intel_sources/SOURCES_REGISTRY.json](intel_sources/SOURCES_REGISTRY.json) · 知识库索引：[knowledge/KNOWLEDGE_INDEX.json](knowledge/KNOWLEDGE_INDEX.json)
+- 知识与情报中心：[knowledge/kb_index.json](knowledge/kb_index.json) · [knowledge/intel_sources.json](knowledge/intel_sources.json)

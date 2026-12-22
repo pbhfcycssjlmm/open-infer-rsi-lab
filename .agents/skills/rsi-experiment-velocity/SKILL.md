@@ -21,4 +21,4 @@ Empirical campaign telemetry shows **~79%** of multi-track machine time goes to 
 ## 3. Atomic One-Shot Server Runner (Kill Polling Overhead)
 - Drive every arm through a single atomic server-side wrapper (`tools/mm_bench/run_atomic_arm.sh`): `[boot/hotswap] -> failfast_60s -> suite1 -> suite2 -> arm_summary.json + arm.done`.
 - Subagents schedule **one coarse callback** (e.g. `8–12 min` for fail-fast + suite, or waiting on the atomic runner) instead of 3-minute `npu-smi`/log polling loops.
-- Detailed benchmarks and timing data live in [EXPERIMENT_VELOCITY_PROTOCOL.md](../../governance/EXPERIMENT_VELOCITY_PROTOCOL.md).
+- Detailed benchmarks and timing data live in [EXPERIMENT_VELOCITY_PROTOCOL.md](../../docs/experiment_velocity_protocol.md).

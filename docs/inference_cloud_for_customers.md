@@ -1,6 +1,6 @@
 # 昇腾 Atlas A3 高质量大模型推理云服务：实测性能、数据集透明口径与选型白皮书（`For 客户`）
 
-> **🚀 第一步推荐（交互式多合一体验）：** 直接让您的 Agent 运行 `mallm ops live-dashboard`（或打开本地单文件 [实时监控 × 全景实证 × 交互式白皮书平台](live_elastic_demo_dashboard.html)），一屏聚合**实时算力监控与压测预期对照（Tab 1）× Beyond InferenceX 帕累托全景（Tab 2）× 数据集悬浮即查与选型白皮书（Tab 3）**——查看任意性能指标时，**鼠标悬浮在数据集徽章上即可直接查看输入/输出/理论命中率**，点击可直跳完整数据集卡片，无需反复跳转文档。  
+> **🚀 第一步推荐（交互式多合一体验）：** 直接让您的 Agent 运行 `mallm ops live-dashboard`（或打开本地单文件 [实时监控 × 全景实证 × 交互式白皮书平台](live_console.html)），一屏聚合**实时算力监控与压测预期对照（Tab 1）× Beyond InferenceX 帕累托全景（Tab 2）× 数据集悬浮即查与选型白皮书（Tab 3）**——查看任意性能指标时，**鼠标悬浮在数据集徽章上即可直接查看输入/输出/理论命中率**，点击可直跳完整数据集卡片，无需反复跳转文档。  
 > **先亮测试条件，再谈实测成绩。** 脱离输入长度、输出长度与前缀缓存命中率孤立报高吞吐没有商业参考价值。  
 > 本文全部指标均在昇腾 Atlas A3（`910C`）实机上按 **P+D 总卡数归一化**（`tok/s/die`、`tok/MW`）严格同机测得，每一行成绩均前置声明验证数据集条件并附直达链接，完整构造与防作弊口径见独立真源 **[《业务场景验证数据集与理论缓存命中率规范》](references/benchmark_datasets_and_oracle_spec.md)**。
 
@@ -32,7 +32,7 @@
 | **轴 1 · 吞吐与延迟** | • Full 6-Pack + Rust 双池协同路由：16 卡 **`6,301 tok/s`（`393.81/卡`，`+54.0%`）**；`3P+1D` 单人峰值 **`107.1 tokens/s/user`（`9.34ms`）**、`8` 并发 **`93.6 tokens/s/user`（`10.68ms`）**<br>• 原生无 `npugraph_ex` 新栈 + `O32`：`8P+8D` 集群 **`64` 同时服务用户（单 D 约 8 路）@ `68.6 tokens/s/user`（`14.57ms`）**，长窗 **`FA3` 16K 起反超 `1.04–1.12×`**<br>• **38.3K 6 共享高清图视觉 Agent & Mooncake 多轮实测封榜（全目录 `12/12` `live_verified`）**：8 卡 38.3K 6 图三臂实测（`0` 错）将多轮 TTFT P50 暴降 **`-89.3%`（`5.05s→538.5ms`，`9.37×`）**、QPS **`+97.8%`**、整机省电 **`-310 W`**，叠加 `O31-V2` 单 P 卡再释 **`+1.53 GiB`（`+6.1%`）KV** 且全量 TTFT P50/P95 双优（`1.47s / 9.63s`）；16 卡 `w3-http-url` TTFT P95 **`-41.2%`** / QPS **`+32.3%`**；8 卡 64 并发 Mooncake 多轮（`0` 错）Turn-2..5 TTFT P95 **`-55.6%`**、整机功耗直省 **`-955 W`（`-29.6%`）**、能效 **`+65.7% M tok/MW`** | 守住 `≥ 33.3 tokens/s/user`（30ms SLA）流畅体验的同时，最大化同时服务用户数、压低每百万 token 成本与机房电费 |
 | **轴 2 · 显存与 KV 容量** | • **`O30B v3`**（全语种无损）：D 卡净省 **`803.7 MB/卡`**（KV `+4.6%`，24K 同时服务用户天花板 **`36 → 38 用户/卡`**，8D **`+6.43 GB`** KV）<br>• **`O30B v3 + O34 v2`**（场景词表校准，净省 **`~2.08 GB/卡`** / 8D **`+16.6 GB`** KV）：[§2.10 长文 KV 墙专测](references/benchmark_datasets_and_oracle_spec.md#ds-longctx-kv-and-tidal)同卡三臂实证 KV **`+8.0%`**、**最大同时服务用户数 `36 → 39 用户/卡（+8.3%）` @ `17.5 tokens/s/user`（TPOT P50 `57.2ms`）**、单卡满载 **`349.8 → 387.8 tok/s（+10.9%）`**、全阶梯 `0` 抢占 `0` 错<br>• **`O31 + O31-V2`**（纯 P 无损剪枝）：P 卡累计净省 **`~1.90 GB/卡`**（8P **`+15.2 GB`** KV）+ `40K` 冷 TTFT **`-2.4%`（`-80.3ms`）** | 在长上下文/多轮 Agent 显存先撞墙区间，直接将省出的权重显存转化为更多同时在线用户数与 **`+10.9%`** 实测满载吞吐 |
 | **轴 3 · 闲时变现与秒级弹性** | • **`TP=1` 独立单卡 × `level=1` 热休眠**：低谷 3 秒释放 **`53 GiB/卡`（双卡实测 `111.76 GiB`、4 卡 `212 GiB`）** 干净显存供其他模型/批处理/微调混部赚钱，突发 **`2.68 秒`（单卡）/ `8.20 秒`（双卡并行）** 暖唤醒归队<br>• **非 Eager 原生图 `O35 kv_both` × `proxy_rs` V2.13 全流程实机封榜（上游 `vllm-ascend#27719`）**：原生 `FULL_DECODE_ONLY` 抓图仅 **`4s`（`0.51 GiB`、`10.25×`）**；16 卡持续流 **`8P+8D ↔ 7P+9D` `0.296ms`**（`515/515` 零错、客串 D `16.32ms / 61.3 tok/s/user`）；8 卡完整 4 阶段潮汐闭环（稳态 `4P+4D` → 波谷休眠 `D2/D3` 释 `111.76 GiB` / 降功耗 `-297W` → 波峰唤醒 `8.20s` + `P3 kv_both` `0.316ms` 变身 `3P+5D` → 复位 `0.285ms`）全程 **`557/557` 零错**、`5/5` 恢复后确定性 | 彻底告别“杀进程冷启等 8 分钟 vs 不杀进程闲置 53 GiB”死结，兼得亚毫秒零断流 P↔D 切换与满速原生图解码 |
-| **轴 4 · 透明监控与软硬选型** | • **[客户演示级「推理服务 × 算力池」实时一体化在线监控台](live_elastic_demo_dashboard.html)**（高分内嵌 SVG 零模糊组件 + 默认清爽「商务演示」/「工程诊断」双视图隔离 + `M tok/MW` 物理能效 + 并发抓取防卡死自愈轮询 + 16/16 Die **Tier-2 `libdcmi.so` 原生 C-API 遥测** + V2.13 AIMD 双账本；实流 `/api/snapshot` 全亮：`64` 用户 @ `69.5 tok/s/user` / `4,448 tok/s` / `14.39ms`）<br>• **`mallm ops goal-profile`** 一体化业务目标配置包 + **`mallm hardware-sizing`** 软硬选型 + **`mallm ops auto-calibrate`** 闭环自校准 + **`mallm bench catalog`** 双轨评测体系 + **`mallm bench peer-compare`** 黑盒对比 | 客户现场一键看懂服务能效与算力实况（无空盒、无命令行提示），选定业务目标即一体化下发全栈配置并自校准 |
+| **轴 4 · 透明监控与软硬选型** | • **[客户演示级「推理服务 × 算力池」实时一体化在线监控台](live_console.html)**（高分内嵌 SVG 零模糊组件 + 默认清爽「商务演示」/「工程诊断」双视图隔离 + `M tok/MW` 物理能效 + 并发抓取防卡死自愈轮询 + 16/16 Die **Tier-2 `libdcmi.so` 原生 C-API 遥测** + V2.13 AIMD 双账本；实流 `/api/snapshot` 全亮：`64` 用户 @ `69.5 tok/s/user` / `4,448 tok/s` / `14.39ms`）<br>• **`mallm ops goal-profile`** 一体化业务目标配置包 + **`mallm hardware-sizing`** 软硬选型 + **`mallm ops auto-calibrate`** 闭环自校准 + **`mallm bench catalog`** 双轨评测体系 + **`mallm bench peer-compare`** 黑盒对比 | 客户现场一键看懂服务能效与算力实况（无空盒、无命令行提示），选定业务目标即一体化下发全栈配置并自校准 |
 
 ### 1.6 架构代际升级对比（旧 `v0.34.0` → 过渡 `v0.35.0` → 新一代纯原生云栈）
 
@@ -115,7 +115,7 @@ flowchart TB
 ## 5. 深度技术专题与离线交互看板
 
 - **验证数据集真源（必读·输入/输出/理论缓存命中率）**：[业务场景验证数据集与理论缓存命中率规范](references/benchmark_datasets_and_oracle_spec.md)
-- **离线全栈交互看板（内置按数据集过滤与悬停/点击查三指标）**：[实时监控与全景实证离线看板](live_elastic_demo_dashboard.html)
+- **离线全栈交互看板（内置按数据集过滤与悬停/点击查三指标）**：[实时监控与全景实证离线看板](live_console.html)
 - **全栈核心架构专题**：[State-Asymmetric Serving：面向混合循环-注意力大模型的全栈推理突破](references/state_asymmetric_serving_overview.md)
 - **投机模型增训 ROI 边界思辨（避坑指南）**：[云推理时代的外挂投机模型增训：80% 场景为何是伪需求，以及 20% 窄域真需求的量化边界](references/speculative_draft_retraining_roi_and_boundary.md)
 - **前沿投机解码技术储备（按需启用）**：[并行块投机（`dmtp-cf`）与 Draft-Only INT8 KV（`C8_HeadFold`）昇腾实证分析](references/dmtp_cf_and_c8_headfold_speculative_serving.md)

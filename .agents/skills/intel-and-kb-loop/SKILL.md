@@ -6,9 +6,9 @@ description: Synchronize frontier intelligence sources, watch upstream PR review
 # Frontier Intel, Upstream PRs & KB Write-Back Loop
 
 ## 1. Pre-Experiment Intel & Knowledge Deduplication
-1. Run `python3 intel_sources/sync_intel.py sync && python3 intel_sources/sync_intel.py prune` (with proxy/token env when accessing external feeds) to update mirrors, PR/issue deltas, and retirement/probation status across curated S/A/B sources. On a fresh session lacking an active `0 */6 * * *` intel/PR/heartbeat cron (`manage_task list`), automatically restore it with `schedule(CronExpression="0 */6 * * *", IsDaemon=true)`.
+1. Run `python3 knowledge/sync_intel.py sync && python3 knowledge/sync_intel.py prune` (with proxy/token env when accessing external feeds) to update mirrors, PR/issue deltas, and retirement/probation status across curated S/A/B sources. On a fresh session lacking an active `0 */6 * * *` intel/PR/heartbeat cron (`manage_task list`), automatically restore it with `schedule(CronExpression="0 */6 * * *", IsDaemon=true)`.
 2. Inspect `## [UPSTREAM PR WATCH]` first in `intel_digest_latest.md`: resolve any `[ACTION REQUIRED]` reviewer comments, CI failures, or DCO issues before starting new speculative sweeps.
-3. Consult `knowledge/KNOWLEDGE_INDEX.json` (`K01` `open-op-wiki`, official vLLM/CANN recipes `K03`–`K06`; `K02` is retired) and campaign `TACTICS.md` before launching hardware runs so known discards and covered upstream commits (`cd01a021ee`) are never re-tested blindly.
+3. Consult `knowledge/kb_index.json` (`K01` `open-op-wiki`, official vLLM/CANN recipes `K03`–`K06`; `K02` is retired) and campaign `TACTICS.md` before launching hardware runs so known discards and covered upstream commits (`cd01a021ee`) are never re-tested blindly.
 
 ## 2. Prior Art & Open-Source Attribution Compliance
 - Before opening any external RFC, issue, PR, or landing upstream-inspired optimizations (`RedRSI-Serve`, `RSInfer`, `μSmith`, `vllm-ascend` PRs), verify Apache-2.0 / MIT / `NOTICE` compatibility.

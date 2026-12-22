@@ -15,8 +15,8 @@
 
 1. **安装本仓通用 SDK 与编译纯 Rust PD 网关**：
    ```bash
-   pip install -e ./sdk/mallm_devtools
-   cargo build --release --manifest-path router/proxy_rs/Cargo.toml
+   pip install -e ./.
+   cargo build --release --manifest-path router/Cargo.toml
    ```
 2. **容器内打入无损优化补丁**：
    ```bash
@@ -27,7 +27,7 @@
      👉 [`vllm-ascend@a3/qwen4-35b-a3b: qwen4_a3_opt/README.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md)
 4. **启动纯 Rust 双账本路由网关（`proxy_rs V2.13`）**：
    ```bash
-   ./router/proxy_rs/target/release/rsi-pd-router \
+   ./router/target/release/rsi-pd-router \
      --host 0.0.0.0 --port 18510 \
      --prefillers 127.0.0.1:21700,127.0.0.1:21710,... \
      --decoders   127.0.0.1:21740,127.0.0.1:21750,... \

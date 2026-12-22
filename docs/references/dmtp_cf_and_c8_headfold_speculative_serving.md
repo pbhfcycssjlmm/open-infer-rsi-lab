@@ -33,7 +33,7 @@
 
 ## 3. 面向真实业务数据集的 1 天自动 ROI 评估服务
 
-在缺少客户真实业务分布前，盲目投入训练算力增训专用 Draft 模型的风险极高。我方 `ascend_vllm.devtools` 工具链提供标准化、零猜测的 **1 天投机收益自动测算流程**：
+在缺少客户真实业务分布前，盲目投入训练算力增训专用 Draft 模型的风险极高。我方 `infer_rsi` 工具链提供标准化、零猜测的 **1 天投机收益自动测算流程**：
 
 1. **盈亏线仿真**：`mallm spec breakeven` 基于真实目标模型与候选 Draft 步耗时，精确计算各并发下的接受长度盈亏线 $AL^*$（实机误差 `<3.3%`）；
 2. **KV 容量与硬件防呆**：`mallm spec kv-budget` 与 `mallm spec doctor` 在毫秒级校验 RoPE 几何、Driver 版本（`MALLM-E007`）、`REAL_PAGE_KV` 内存预算（`MALLM-E003`）与 `FA3` PD 约束；

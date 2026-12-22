@@ -113,7 +113,7 @@
 
 ### 5.6 多租户 Agent Cloud 状态非对称双池零偏斜前缀亲和协同路由（`O18 + O18B`，`120` 租户 `1.84M` 工作集，零错 `2,880/2,880`）
 
-当多租户并发工作区总前缀容量超过单 Die KV 上限（`120 × 15,360 = 1.84M` tokens = **`1.87×` 单卡 `988K` HBM**），但远小于 4 Die 聚合池容量（`3.95M` tokens）时，传统前缀盲路由（`least_tokens` / RR）会在每张 Prefill 与 Decode 卡上同步触发 **LRU 抖动坍塌**；而朴素无状态哈希（`hash % 4`）会遭遇球入桶（Balls-into-Bins）偏斜（`[94, 74, 96, 96]`）。在纯 Rust 数据面网关 [sr_bring.rs](../../tools/mm_bench/proxy_rs/src/sr_bring.rs) 进一步引入 **64 分片有界近似 Clock-LRU 前缀驻留均衡表（`dual_balanced`）** 后，于同 8 卡 `4P+4D` 上完成互斥加盐四策略完整消融：
+当多租户并发工作区总前缀容量超过单 Die KV 上限（`120 × 15,360 = 1.84M` tokens = **`1.87×` 单卡 `988K` HBM**），但远小于 4 Die 聚合池容量（`3.95M` tokens）时，传统前缀盲路由（`least_tokens` / RR）会在每张 Prefill 与 Decode 卡上同步触发 **LRU 抖动坍塌**；而朴素无状态哈希（`hash % 4`）会遭遇球入桶（Balls-into-Bins）偏斜（`[94, 74, 96, 96]`）。在纯 Rust 数据面网关 [sr_bring.rs](../../router/src/sr_bring.rs) 进一步引入 **64 分片有界近似 Clock-LRU 前缀驻留均衡表（`dual_balanced`）** 后，于同 8 卡 `4P+4D` 上完成互斥加盐四策略完整消融：
 
 | 路由策略（`120` 真实开源 Agent 工作区，`15.4K / 256`） | 4-Die 分片均衡 (`P / D`) | P-APC | D-APC | **吞吐 (`/die`)** | **TTFT P50 / P95** | **TPOT** | **冷预热耗时 (`P95`)** | **`tok/MW`** |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -138,7 +138,7 @@
 > - **`s = 1.0`（经典二八法则）**：第 1 名流量是第 2 名的 2 倍、第 10 名的 10 倍；
 > - **`s = 1.30`（本节高强度头部爆单档）**：重度偏斜洪峰——在 `120` 个并发租户中，**第 1 名大客户独占 `35.8%` 请求、前 3 名合占 `53.1%`**，其余 117 家中小租户瓜分另一半，严格亲和下会直接触发 `2.88×` 单卡过载。采用国际标准 Zipfian 口径既能贴近真实云 API 流量分布，也便于与学界和工业界调度器横向复现对比。
 
-针对多租户云场景中最尖锐的热点租户洪峰冲击（同 120 真实开源 Agent 工作区 × `Zipf s=1.30` 幂律分布），在同 8 卡 `4P+4D`（`#27261` 共享零偏移缓存 `compile_starts=[0,0,0,0]`）完成 10 组互斥加盐消融，发现了一项全新的 **非对称有界负载定律（Asymmetric Bounded-Load Co-Routing, `P_slack = ∞, D_slack = 8..12`）**，并在纯 Rust 生产网关 `rsi-pd-router` V2.8（[sr_bring.rs](../../tools/mm_bench/proxy_rs/src/sr_bring.rs)）中进一步升级为 **SLO 锚定宽基线自适应 `D_slack` + 256 槽位 `O(1)` 原子 `eligible_mask` + 64 分片 `RwLock` `SR-BRing` 温备位图级联（`Home → Warm Shadow → Fresh Pod / Rendezvous Backup_1..k → Least-Loaded`）**。下面的 **三幕分镜动态架构图** 直观呈现了该机制在“平时稳态 → 大客户爆单 → 退峰回归”全周期的动态流转：
+针对多租户云场景中最尖锐的热点租户洪峰冲击（同 120 真实开源 Agent 工作区 × `Zipf s=1.30` 幂律分布），在同 8 卡 `4P+4D`（`#27261` 共享零偏移缓存 `compile_starts=[0,0,0,0]`）完成 10 组互斥加盐消融，发现了一项全新的 **非对称有界负载定律（Asymmetric Bounded-Load Co-Routing, `P_slack = ∞, D_slack = 8..12`）**，并在纯 Rust 生产网关 `rsi-pd-router` V2.8（[sr_bring.rs](../../router/src/sr_bring.rs)）中进一步升级为 **SLO 锚定宽基线自适应 `D_slack` + 256 槽位 `O(1)` 原子 `eligible_mask` + 64 分片 `RwLock` `SR-BRing` 温备位图级联（`Home → Warm Shadow → Fresh Pod / Rendezvous Backup_1..k → Least-Loaded`）**。下面的 **三幕分镜动态架构图** 直观呈现了该机制在“平时稳态 → 大客户爆单 → 退峰回归”全周期的动态流转：
 
 ```mermaid
 flowchart TB

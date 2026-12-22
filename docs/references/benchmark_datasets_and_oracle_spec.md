@@ -6,7 +6,7 @@
 
 ## 0. 双轨 Bench 管理体系：技术型 Bench vs 商务型 Bench（强制登记）
 
-所有评测与优化验证严格划分为**双轨**，通过 `mallm bench catalog --audit`（源码 `ascend_vllm/devtools/bench/catalog.py`）机械管控——**凡新增优化特性，必须同时登记对应的「技术型 Bench」与「商务型 Bench」，缺一不可**：
+所有评测与优化验证严格划分为**双轨**，通过 `mallm bench catalog --audit`（源码 `infer_rsi/bench/catalog.py`）机械管控——**凡新增优化特性，必须同时登记对应的「技术型 Bench」与「商务型 Bench」，缺一不可**：
 
 | 轨道类型 | 目标受众 | 核心职责与设计原则 | 典型示例（对应实机/零卡入口） | 对外引用红线 |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@
 
 ## 1. 三大核心指标与防虚高核算口径
 
-评测工具链（`ascend_vllm/devtools/bench/v2.py`、`multitenant.py`）对每份验证集强制核算三项固有属性及防作弊门禁：
+评测工具链（`infer_rsi/bench/v2.py`、`multitenant.py`）对每份验证集强制核算三项固有属性及防作弊门禁：
 
 - **输入长度（`Input Tokens`）**：
   - 统一按目标模型真实分词器精确统计（严禁按字符数粗估）；
@@ -103,7 +103,7 @@
 - **数据来源与构造（严格复用开源标准，不重复造轮子）**：
   - 主力：`kvcache-ai/Mooncake`（Apache-2.0）`FAST25-release/traces/toolagent_trace.jsonl`（`23,608` 条真实线上多轮工具调用轨迹）与 `conversation_trace.jsonl`（`12,031` 条多轮对话轨迹）；
   - 补充：`LMCache/lmcache-agent-trace`（OpenHands / mini-SWE-agent 真实长轨迹，支持与 NVIDIA `AIPerf --user-centric-rate` 对齐）；
-  - 通过 `ascend_vllm.devtools.bench.mooncake_trace_adapter` 零依赖解析 `{timestamp, input_length, output_length, hash_ids}` 并还原前缀树拓扑。
+  - 通过 `infer_rsi.bench.mooncake_trace_adapter` 零依赖解析 `{timestamp, input_length, output_length, hash_ids}` 并还原前缀树拓扑。
 - **输入 / 输出长度**：`toolagent_trace` 均值 **`~8,596 / 182 tokens`**；`conversation_trace` 均值 **`~12,035 / 343 tokens`**（长尾递增至 `20K–150K`）
 - **理论缓存命中率上限**：按真实 `hash_ids` 前缀树动态测算（典型多轮 Agent 轨迹达 **`90%–97%`**）
 

@@ -5,12 +5,12 @@ description: Ascend NPU (Atlas A2/A3 arch22 / DAV_2201) operator profiling, tili
 
 # Ascend Kernel Optimization Skill (`ascend-kernel-opt`)
 
-> **Architecture Positioning**: This skill is the **execution entrypoint** for Ascend NPU operator engineering. It stays lean and delegates all external repo URLs, private KB writeback targets, and intelligence polling to `infer-rsi-lab` (`knowledge/KNOWLEDGE_INDEX.json` + `intel_sources/SOURCES_REGISTRY.json`).
+> **Architecture Positioning**: This skill is the **execution entrypoint** for Ascend NPU operator engineering. It stays lean and delegates all external repo URLs, private KB writeback targets, and intelligence polling to `infer-rsi-lab` (`knowledge/kb_index.json` + `knowledge/intel_sources.json`).
 
 ## 1. Mandatory Entry Routing (`infer-rsi-lab` -> KBs & CANN Community)
 
 Before designing or coding ANY operator optimization, resolve these 3 references via `infer-rsi-lab`:
-1. **KB Index & Dedup (`infer-rsi-lab/knowledge/KNOWLEDGE_INDEX.json`)**:
+1. **KB Index & Dedup (`infer-rsi-lab/knowledge/kb_index.json`)**:
    - **`K04` (`ascend-cann-recipes-and-skills`)**:
      - `Atlas-Ascend-Fork/cannbot-skills` (`S14`): official `ops/ascendc-perf-optimize` (4-step pipeline: Tiling -> Inter-Card -> Inter-Core -> Intra-Core), `ops/ascendc-performance-best-practices` (`references/matmul/arch22/`, `flash_attention/arch22/`), `ascendc-tiling-design`, `ascendc-sync-audit`.
      - `Atlas-Ascend-Fork/ops-transformer` (`S15`): official `attention/` (`recurrent_gated_delta_rule`, `nsa_*`, `kv_quant_sparse_flash_attention`), `moe/` (`moe_init_routing_v3`, `moe_gating_top_k_softmax_v2`), `mc2/`.

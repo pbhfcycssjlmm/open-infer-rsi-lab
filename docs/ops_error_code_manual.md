@@ -1,7 +1,7 @@
 
 
 <!-- BEGIN_AUTO_GENERATED_ERROR_CATALOG -->
-> 以下索引表由 [`tools/mm_bench/data/error_code_catalog.json`](../../../tools/mm_bench/data/error_code_catalog.json) 通过 `python3 tools/mm_bench/sync_ops_docs.py --generate` 自动生成，严禁手工改写本区块。
+> 以下索引表由 [`infer_rsi/data/error_code_catalog.json`](../infer_rsi/data/error_code_catalog.json) 通过 `infer-rsi ops docs-sync` 自动生成，严禁手工改写本区块。
 
 <a id="mallm-e001"></a>
 ### `MALLM-E001`：GatherV3Base / aclnnChunkGatedDeltaRuleFwd 507035 异步竞态崩
@@ -64,55 +64,55 @@
 - **日志特征**：`MALLM-E009`、`clips non-final prefill chunks to multiples of block_size`、或开启 Hybrid APC 后冷请求 TTFT 异常暴涨 ~1.9×。
 - **物理根因**：`Scheduler._mamba_block_aligned_split` 将非末尾 prefill chunk 向下取整至 `mamba_block_size` 整数倍（如 `1152`）；常规 `--max-num-batched-tokens 2048` 被截断为 `1152`（每步静默浪费 `43.8%` 预算），实测冷首字延迟从 `1,967 ms` 恶化至 `3,725 ms`（`1.89×`）。
 - **修复与放行**：开启混合模型 `--enable-prefix-caching` 时将 `--max-num-batched-tokens` 设为 `mamba_block_size` 整数倍（如 `2304=2×1152` 或 `4608=4×1152`）：实测 `2304` 冷首字恢复 `1,882 ms`（`-49.5%`，`0.96×` 零冷税）且热命中提速 `6.72×`（上游 PR `vllm-project/vllm#75822`）。
-- **一键复验**：`python3 -m ascend_vllm.devtools doctor --enable-prefix-caching --mamba-block-size 1152 --max-num-batched-tokens 2304`
+- **一键复验**：`python3 -m infer_rsi doctor --enable-prefix-caching --mamba-block-size 1152 --max-num-batched-tokens 2304`
 
 <a id="mallm-e010"></a>
 ### `MALLM-E010`：`vLLM 0.35.0+` Mooncake PD `HND -> BLNHC` 布局回落导致 TP=1 多 KV-Head 启动崩
 - **日志特征**：`MALLM-E010`、`KV connector cache layout HND does not satisfy every supported set; valid layouts: ['BLNHC', 'BLHNC']`、`MooncakeConnector NHD requires exactly one KV head per TP rank`。
 - **物理根因**：`vLLM 0.35.0` 中 `MooncakeConnector` 返回旧别名 `HND`（解析为 `LBHNC`），当模型仅支持块外层布局 `['BLNHC', 'BLHNC']` 时回落为 `BLNHC`（NHD），触发 GQA `num_kv_heads=2`（`TP=1`）在 `register_kv_caches` 崩溃（上游 `vllm#59594`）。
 - **修复与放行**：在 `vLLM 0.35.0+` Mooncake PD 的 Prefill 与 Decode 两侧显式导出 `VLLM_KV_CACHE_LAYOUT=BLHNC`（实测 `O4B/O4C/O5` 一次跑通，且 P+D 双端 Hybrid APC 削减 Mooncake RDMA 流量 `-81.4%`、2×全量 MME `2198.46/2198.20` 无损通过）。
-- **一键复验**：`VLLM_KV_CACHE_LAYOUT=BLHNC python3 -m ascend_vllm.devtools doctor --is-pd --enable-prefix-caching --max-num-batched-tokens 4608`
+- **一键复验**：`VLLM_KV_CACHE_LAYOUT=BLHNC python3 -m infer_rsi doctor --is-pd --enable-prefix-caching --max-num-batched-tokens 4608`
 
 <a id="mallm-e011"></a>
 ### `MALLM-E011`：危险运维指令（`pkill -9` 驱动级 52GB HBM 泄漏 / `fuser` 共享 SFS D-state / 双 Die 整卡复位）
 - **日志特征**：`MALLM-E011`、脚本含 `pkill -9` / `kill -9`、`fuser` 或 `npu-smi set -t reset`。
 - **物理根因**：实机验证（HDK `26.1.3`）表明对 `vllm serve` 使用 `pkill -9` 会在驱动层遗留约 `52 GB` 不可回收 HBM（仅重启宿主机恢复）；在挂载共享 SFS 的宿主机执行 `fuser` 易陷入不可中断 `D`-state；双 Die Atlas A3 整卡复位会误杀同卡邻 Die 业务。
 - **修复与放行**：一律使用优雅退出 `pkill -TERM` / `docker stop`；用 `/proc/*/fd` 或 `docker inspect` 替代 `fuser`；严禁对共享双 Die 卡执行 `npu-smi set -t reset`。
-- **一键复验**：`python3 -m ascend_vllm.devtools selftest --only RED-023`
+- **一键复验**：`python3 -m infer_rsi selftest --only RED-023`
 
 <a id="mallm-e012"></a>
 ### `MALLM-E012`：`enable_npugraph_ex + enable_static_kernel` 在 `capture_model()` 结束后未冻结导致生产态 35s 停顿
 - **日志特征**：`MALLM-E012`、服务就绪后日志出现 `[op_compiler] static kernel compile start`、`Avg generation throughput: 0.0 tokens/s`、Suite 2 单档 `TTFT P95` 突增至 `34–36s`。
 - **物理根因**：`npugraph_ex` 在 `capture_model()` 结束后仍保持 `AclGraph.config['static_kernel_compile']=True`；当线上混合 batch 走 eager 路径命中 `sym_range` 内（例如从 draft-decode 混入的 `4/8/16/32/64`）未捕获 shape 时，会在 EngineCore 业务线程同步调用 `op_compiler` 冻结 `32–36s`。
 - **修复与放行**：在 `NPUWorker.compile_or_warm_up_model()` 完成 `capture_model()` 后调用 `freeze_static_kernel_compilation()` 解除已编译/缓存图上的运行期静态核编译武装，且多 Decode 场景采用每 Decode 独立容器隔离 `/workspace/static_kernel_install`。
-- **一键复验**：`python3 -m ascend_vllm.devtools selftest --only RED-024`
+- **一键复验**：`python3 -m infer_rsi selftest --only RED-024`
 
 <a id="mallm-e013"></a>
 ### `MALLM-E013`：Qwen4 开启 `enable_thinking=true` 但未配 `--reasoning-parser` 导致 `</think>` 被静默删除、答案与思考链粘连
 - **日志特征**：`MALLM-E013`、`avg_reasoning_chars=0.0`、`content` 出现无分隔符粘连（如 `...as requested.Yes`）且 MME 评测 `unparsed_responses` 暴增、Cognition 异常坍塌。
 - **物理根因**：在 Qwen4 的 `tokenizer_config.json` 中 `<think>` (`248068`) 与 `</think>` (`248069`) 被标记为 `special: true`；当 `vllm serve` 未启用 `--reasoning-parser` 时，OpenAI 接口默认 `skip_special_tokens=True` 会静默剥离 `</think>`，将思考过程与最终答案直接拼接为同一字符串。
 - **修复与放行**：在 Prefill 与 Decode 两侧启动参数显式启用 `--reasoning-parser qwen3`（`ParserEngine.adjust_request()` 自动置 `skip_special_tokens=False` 并将思考链拆入 `message.reasoning`，将纯净答案保留在 `message.content`）；客户端需同时兼容 `message.reasoning`（vLLM 0.35+）与 `message.reasoning_content`（vLLM 0.34）。
-- **一键复验**：`python3 -m ascend_vllm.devtools selftest --only RED-025`
+- **一键复验**：`python3 -m infer_rsi selftest --only RED-025`
 
 <a id="mallm-e014"></a>
 ### `MALLM-E014`：Atlas A3 TP=1 `SuperKernel` 场景误开 `multistream_overlap_shared_expert` 导致吞吐大幅回退（非 `npugraph_ex` 新底座除外）
 - **日志特征**：`MALLM-E014`、`multistream_overlap_shared_expert=True` 且处于旧 `npugraph_ex + SuperKernel/static_kernel`（`TP=1`）、NPU Profile 核数激增 `+14,214`。
 - **物理根因**：在旧 `npugraph_ex`（`TP=1` + `enable_static_kernel/enable_super_kernel=True`）下开启 `multistream_overlap_shared_expert` 会在 41 层 MoE 的 `SuperKernel` 边界内插入跨流同步事件，切碎融合（910C 实测 `c=1 -10.3%`、`c=64 -4.6%`）；而在去 `npugraph_ex` 新底座（`enable_npugraph_ex=False`）下无 `SuperKernel` 可碎，开启后反获 `-0.68 ms`（`15.25→14.57 ms`）正收益。
 - **修复与放行**：旧 `SuperKernel` 生产栈显式保持 `"multistream_overlap_shared_expert": false`；或切换至下一代 `enable_npugraph_ex=false` 底座后再开启 `O32` 释放共享专家重叠收益。
-- **一键复验**：`python3 -m unittest tests/devtools/test_cloud_differentiation_and_oracles.py`
+- **一键复验**：`python3 -m unittest tests/test_cloud_differentiation_and_oracles.py`
 
 <a id="mallm-e015"></a>
 ### `MALLM-E015`：多轮 Agent 客户端改写或删除历史消息导致混合 SSM 前缀缓存失效与 TTFT 飙升
 - **日志特征**：`MALLM-E015`、多轮对话中 APC 命中率异常偏低、同一会话前后轮 `messages[0..k]` 发生改写或删减。
 - **物理根因**：客户端在 `system` 提示词中注入动态时间戳/ID、工具定义序列化顺序抖动、或在后续轮次删除/改写历史消息（如临时纠错 note 或旧工具输出），导致最长公共前缀断裂并在混合 GDN/QSA `block_size=640` 周期快照下触发大段重算。
 - **修复与放行**：保持客户端历史消息严格追加式（append-only）：冻结 `system` 提示词与工具定义顺序，动态信息与纠错说明统一追加至尾部新消息，并使用 `audit_agent_harness_history()` 离线体检多轮日志。
-- **一键复验**：`python3 -m unittest tests/devtools/test_cloud_differentiation_and_oracles.py`
+- **一键复验**：`python3 -m unittest tests/test_cloud_differentiation_and_oracles.py`
 
 <a id="mallm-e016"></a>
 ### `MALLM-E016`：PD 分离流式 Function Calling 仅单侧启用 `--tool-call-parser` 导致 HTTP 400 失败
 - **日志特征**：`MALLM-E016`、`"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set`、PD 集群仅 Prefill 或仅 Decode 挂工具调用解析器。
 - **物理根因**：在 PD 分离流式 Function Calling 链路中，携带 `tool_choice: auto` 的请求会依次经过 Prefill（产出首 token 与首块 `delta.tool_calls`）和 Decode（续生成后续参数片段）；两侧 OpenAI Server 均对入参做严格校验且 Decode 需持续解析 `tool_calls`，任一侧缺参数即返回 HTTP 400。
 - **修复与放行**：在 Prefill 与 Decode 两侧对称传入完全一致的 `--enable-auto-tool-choice --tool-call-parser <parser>`，严禁在 PD 代理侧对 Decode 剥离 `tool_choice`。
-- **一键复验**：`python3 -m unittest tests/devtools/test_cloud_differentiation_and_oracles.py`
+- **一键复验**：`python3 -m unittest tests/test_cloud_differentiation_and_oracles.py`
 
 <!-- END_AUTO_GENERATED_ERROR_CATALOG -->
