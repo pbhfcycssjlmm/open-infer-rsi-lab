@@ -1,0 +1,29 @@
+{
+  "schema_version": "open_kb_index_v1",
+  "updated": "2026-12-22",
+  "knowledge_bases": [
+    {
+      "id": "K01",
+      "name": "open-op-wiki",
+      "role": "primary_writable_kb",
+      "upstream_url": "https://github.com/lightnateriver/open-op-wiki",
+      "latest_qwen4_branch_url": "https://github.com/pbhfcycssjlmm/open-op-wiki/tree/harvest/2026-12-22-ascend-910c-qwen4-serving-stack",
+      "local_path_default": "../open-op-wiki",
+      "description": "Heterogeneous hardware (Ascend 910B/910C/950, NVIDIA 5090/H100, x86/ARM64 CPU) empirical optimization cases, negative boundaries, and triage playbooks."
+    },
+    {
+      "id": "K02",
+      "name": "vllm-recipes",
+      "role": "readonly_upstream_reference",
+      "upstream_url": "https://github.com/vllm-project/recipes",
+      "description": "Official vLLM deployment and serving recipes."
+    },
+    {
+      "id": "K03",
+      "name": "cannbot-skills",
+      "role": "readonly_upstream_reference",
+      "upstream_url": "https://gitcode.com/cann/cannbot-skills",
+      "description": "Ascend CANN operator optimization skills and tiling references."
+    }
+  ]
+}
