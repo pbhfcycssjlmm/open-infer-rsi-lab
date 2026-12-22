@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Standalone Interactive Capsule-Pill HTML Renderer for `mallm ops pr-route`.
+"""Standalone Interactive Capsule-Pill HTML Renderer for `infer-rsi ops pr-route`.
 
 Generates a zero-CDN, single-file interactive HTML dashboard where:
   - Committers render as wrapping capsule pills (`flex-wrap`) inside each bucket.
@@ -249,11 +249,11 @@ __APP_SCRIPT_TAG__
 
 
 _APP_JS_TMPL = r"""const DATA = __DATA_JSON__;
-let PRIVATE_DIR = Object.assign({}, DATA.private_dir || {}, window.__MALLM_PRIVATE_COMMITTER_DIR__ || {});
+let PRIVATE_DIR = Object.assign({}, DATA.private_dir || {}, window.__INFER_RSI_PRIVATE_COMMITTER_DIR__ || {});
 let viewMode = 'bucket';
 let greenOnly = true;
 let toastTimer = null;
-const SENT_KEY = 'mallm_pr_route_sent_v1';
+const SENT_KEY = 'infer_rsi_pr_route_sent_v1';
 let sentMap = {};
 try { sentMap = JSON.parse(localStorage.getItem(SENT_KEY) || '{}'); } catch (e) {}
 

@@ -51,7 +51,7 @@ def load_dcmi_library(lib_path: str | None = None) -> Any | None:
     candidates: list[str] = []
     if lib_path:
         candidates.append(lib_path)
-    env_p = os.environ.get("MALLM_DCMI_LIBRARY_PATH", "").strip()
+    env_p = os.environ.get("INFER_RSI_DCMI_LIBRARY_PATH", "").strip()
     if env_p:
         candidates.append(env_p)
     candidates.extend(DEFAULT_DCMI_PATHS)

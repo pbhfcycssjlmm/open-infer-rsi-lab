@@ -60,7 +60,7 @@ def check_mamba_chunk_alignment(
     rec2 = eff + 2 * mamba_block_size
     sev = Severity.ERROR if waste_ratio >= 0.30 else Severity.WARN
     return CheckFinding(
-        code="MALLM-E009",
+        code="INFER-RSI-E009",
         severity=sev,
         title="Mamba block alignment truncates prefill chunk budget",
         message=(
@@ -97,7 +97,7 @@ def advise_deployment(
     blocked: list[str] = []
     dmtp_ok = not drv.startswith("26.1.")
     if not dmtp_ok:
-        warnings.append("MALLM-E007: HDK Driver 26.1.x triggers 507035 on DMTP; DMTP auto-excluded.")
+        warnings.append("INFER-RSI-E007: HDK Driver 26.1.x triggers 507035 on DMTP; DMTP auto-excluded.")
 
     base_env = dict(REQUIRED_ENV_HYGIENE, VLLM_ASCEND_QWEN4_GDN_INDEX_RACE_FIX="1")
     blk_flag = f"--block-size {prof.default_block_size}"
@@ -128,7 +128,7 @@ def advise_deployment(
             topo = "6P+2D Crown V13/V23.1 (8 Dies)" if c >= 32 else "3P+1D Crown V23.1 (low-latency/soak) or V22 (peak QPS)"
             expected = "247-261.44 tok/s/die (C=1 9.34ms, 1.442M tok/MW, 99.99% Soak PASS)"
             flags = [blk_flag]
-        blocked.append("MALLM-E003: V1 PD-DMTP disqualified (FA3xMooncake 0x2a; use V2 C8_HeadFold in R&D).")
+        blocked.append("INFER-RSI-E003: V1 PD-DMTP disqualified (FA3xMooncake 0x2a; use V2 C8_HeadFold in R&D).")
     elif wl in ("mm_longin", "val100", "tier_a", "tier_a_mm_longin") and dmtp_ok:
         spec_mode, k = "dmtp", (3 if c <= 8 else 2)
         tier = "Tier A (Multimodal Long-Input Standalone <=64K)"
@@ -191,10 +191,10 @@ def run_preflight_doctor(
     if plugins is not None:
         # Match vllm.envs.VLLM_PLUGINS exact parsing (split(",") without stripping
         # whitespace, so "ascend, ascend_model" skips ascend_model). Both 'ascend'
-        # and 'ascend_vllm' filter general_plugins as well, so dual-package containers
+        # and 'infer_rsi' filter general_plugins as well, so dual-package containers
         # must include the full general plugin allowlist.
         pset = set(plugins.split(","))
-        plat = "ascend_vllm" if "ascend_vllm" in pset else ("ascend" if "ascend" in pset else "")
+        plat = "infer_rsi" if "infer_rsi" in pset else ("ascend" if "ascend" in pset else "")
         if plat:
             full_list = f"{plat},ascend_model,ascend_model_loader,ascend_service_profiling,ascend_kv_connector"
             missing_req = [p for p in ("ascend_model",) if p not in pset]
@@ -230,7 +230,7 @@ def run_preflight_doctor(
     if not aclnn or (aclnn.isdigit() and int(aclnn) > 4096):
         findings.append(
             CheckFinding(
-                code="MALLM-E005",
+                code="INFER-RSI-E005",
                 severity=Severity.WARN,
                 title="Unbounded ACLNN cache risks host RSS growth",
                 message=f"ACLNN_CACHE_LIMIT={aclnn or 'unset(10000)'} risks +827 MB/h RSS under dynamic shapes.",
@@ -241,7 +241,7 @@ def run_preflight_doctor(
     if req.decode_cg_max is not None and req.decode_cg_max < req.max_num_seqs:
         findings.append(
             CheckFinding(
-                code="MALLM-E006",
+                code="INFER-RSI-E006",
                 severity=Severity.ERROR,
                 title="Decode ACLGraph capture ceiling below max_num_seqs",
                 message=f"decode_cg_max={req.decode_cg_max} < max_num_seqs={req.max_num_seqs}.",
@@ -263,7 +263,7 @@ def run_preflight_doctor(
         if kv_layout in ("NHD", "BLNHC", "LBNHC"):
             findings.append(
                 CheckFinding(
-                    code="MALLM-E010",
+                    code="INFER-RSI-E010",
                     severity=Severity.ERROR,
                     title="NHD/BLNHC KV layout incompatible with Mooncake PD on multi-KV-head TP=1",
                     message=(
@@ -276,7 +276,7 @@ def run_preflight_doctor(
         elif req.enable_prefix_caching and kv_layout not in ("BLHNC", "HND", "LBHNC"):
             findings.append(
                 CheckFinding(
-                    code="MALLM-E010",
+                    code="INFER-RSI-E010",
                     severity=Severity.WARN,
                     title="Unset VLLM_KV_CACHE_LAYOUT risks BLNHC fallback on vLLM 0.35.0+ Mooncake PD",
                     message=(
@@ -323,7 +323,7 @@ def run_preflight_doctor(
                     severity=drift_sev,
                     title="CANN version differs from certified release baseline",
                     message=f"Detected CANN {cann} vs certified {CERTIFIED_CANN_VERSION}; certified SLA is not guaranteed without re-verification.",
-                    remediation="Run `mallm ops fingerprint check --lockfile RELEASE_FINGERPRINT_SEAL.json` and re-run smoke verification.",
+                    remediation="Run `infer-rsi ops fingerprint check --lockfile RELEASE_FINGERPRINT_SEAL.json` and re-run smoke verification.",
                 )
             )
 
@@ -343,7 +343,7 @@ def run_preflight_doctor(
         if dmtp_drv_blocked:
             findings.append(
                 CheckFinding(
-                    code="MALLM-E007",
+                    code="INFER-RSI-E007",
                     severity=Severity.ERROR,
                     title="DMTP unstable on HDK Driver 26.1.x",
                     message=f"Driver {drv} hits error 507035 under DMTP.",
@@ -353,7 +353,7 @@ def run_preflight_doctor(
         if req.is_pd and e.get("VLLM_ASCEND_DMTP_C8_HEADFOLD", "0") != "1":
             findings.append(
                 CheckFinding(
-                    code="MALLM-E003",
+                    code="INFER-RSI-E003",
                     severity=Severity.ERROR,
                     title="PD-DMTP blocked without C8_HeadFold",
                     message="V1 PD-DMTP hits FA3xMooncake 0x2a and loses 2.9x to Crown V22.",
@@ -363,7 +363,7 @@ def run_preflight_doctor(
         if req.max_model_len > 65536 and e.get("VLLM_ASCEND_DMTP_REAL_PAGE_KV", "0") != "1":
             findings.append(
                 CheckFinding(
-                    code="MALLM-E002",
+                    code="INFER-RSI-E002",
                     severity=Severity.ERROR,
                     title="DMTP context exceeds 65536 without REAL_PAGE_KV",
                     message=f"max_model_len={req.max_model_len} exceeds V1 DMTP KV pool ceiling.",
@@ -373,7 +373,7 @@ def run_preflight_doctor(
         if req.max_num_batched_tokens > 2048:
             findings.append(
                 CheckFinding(
-                    code="MALLM-E004",
+                    code="INFER-RSI-E004",
                     severity=Severity.ERROR,
                     title="Standalone DMTP batched tokens > 2048 risks early_eos",
                     message=f"max_num_batched_tokens={req.max_num_batched_tokens} > 2048.",
@@ -383,7 +383,7 @@ def run_preflight_doctor(
         if e.get("VLLM_ASCEND_DMTP_MERGE_SWA_KV_GROUPS", "0") != "1":
             findings.append(
                 CheckFinding(
-                    code="MALLM-E002",
+                    code="INFER-RSI-E002",
                     severity=Severity.ERROR,
                     title="Missing VLLM_ASCEND_DMTP_MERGE_SWA_KV_GROUPS=1",
                     message="Unmerged DMTP SWA layers fragment the KV pool.",

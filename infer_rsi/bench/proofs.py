@@ -32,7 +32,7 @@ _REPEAT_CHAR_RE = re.compile(r"(.)\1{23,}")
 
 @dataclass(frozen=True)
 class BenchProofBundle:
-    """Tri-digest tamper-evident seal attached to ``mallm bench run`` ledgers."""
+    """Tri-digest tamper-evident seal attached to ``infer-rsi bench run`` ledgers."""
 
     harness_sha256: str
     dataset_sha256: str

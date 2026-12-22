@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Active Workload & Expected-Outcome Context Protocol (`mallm` SDK <-> Live Console).
+"""Active Workload & Expected-Outcome Context Protocol (`infer-rsi` SDK <-> Live Console).
 
-Lets any `mallm bench` command or Agent benchmark run publish what dataset/bench is
+Lets any `infer-rsi bench` command or Agent benchmark run publish what dataset/bench is
 currently driving cluster traffic (with its dual-track classification and expected KPI
 targets from `BENCH_CATALOG`) so the Customer Live Operations Console displays live
 progress alongside expected outcomes.
@@ -24,7 +24,7 @@ from urllib.request import Request, urlopen
 from infer_rsi.bench.catalog import BENCH_CATALOG
 
 DEFAULT_ACTIVE_WORKLOAD_PATH = Path(
-    os.environ.get("MALLM_ACTIVE_WORKLOAD_FILE", "/tmp/mallm_active_workload.json")
+    os.environ.get("INFER_RSI_ACTIVE_WORKLOAD_FILE", "/tmp/infer_rsi_active_workload.json")
 )
 
 BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
@@ -266,7 +266,7 @@ def active_workload_scope(
     state_file: Path | str | None = None,
     dashboard_url: str = "",
 ) -> Iterator[dict[str, Any]]:
-    """Context manager marking a `mallm` SDK bench active while running and clearing on exit."""
+    """Context manager marking a `infer-rsi` SDK bench active while running and clearing on exit."""
     payload = build_active_workload_payload(
         bench_id=bench_id,
         custom_label=custom_label,

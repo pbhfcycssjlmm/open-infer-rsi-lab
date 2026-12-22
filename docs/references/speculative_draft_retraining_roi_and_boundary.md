@@ -2,7 +2,7 @@
 
 > **定位**：独立技术思辨与工程方法论专题（Tier-1 技术博客）  
 > **适用读者**：推理云产品负责人、大模型服务架构师、正在评估“要不要自训/增训投机草稿模型（Draft Model）”的客户技术团队  
-> **配套工具与参考**：`mallm spec breakeven` / `mallm spec kv-budget` · [并行块投机 `dmtp-cf` 与 `C8_HeadFold` 实证](dmtp_cf_and_c8_headfold_speculative_serving.md) · [State-Asymmetric Serving 全栈架构](state_asymmetric_serving_overview.md)
+> **配套工具与参考**：`infer-rsi spec breakeven` / `infer-rsi spec kv-budget` · [并行块投机 `dmtp-cf` 与 `C8_HeadFold` 实证](dmtp_cf_and_c8_headfold_speculative_serving.md) · [State-Asymmetric Serving 全栈架构](state_asymmetric_serving_overview.md)
 
 ---
 
@@ -18,7 +18,7 @@ flowchart TD
     G1 -->|"否（云高并发池 c>=8..256）"| R1["伪需求区（~80% 云业务）\n直接选用原生 MTP=1 / MTP=2 + 四层系统优化\n（零训练税、5x KV 容量、高并发反而更快）"]
     G1 -->|"是"| G2{"2. 具备真实生产私有语料且\n原生 MTP 接受率 AR < 0.65？"}
     G2 -->|"否（通用/多模态/合成数据）"| R1
-    G2 -->|"是"| G3{"3. 基座模型版本锁死 >= 6 个月\n且通过 1 天 mallm spec ROI 门禁\n（净增益 >= +15% 且不破 KV 线）？"}
+    G2 -->|"是"| G3{"3. 基座模型版本锁死 >= 6 个月\n且通过 1 天 infer-rsi spec ROI 门禁\n（净增益 >= +15% 且不破 KV 线）？"}
     G3 -->|"否"| R1
     G3 -->|"是"| R2["窄域真需求区（~20% 专线场景）\n立项定向增训 + C8_HeadFold INT8 KV\n严格 opt-in 交付"]
 ```
@@ -58,7 +58,7 @@ flowchart TD
 1. **极致单流延迟 SLA**：业务强绑定低并发专线（`c = 1..4`，如实时语音/IDE 单步补全/高频交互助手，要求 `TPOT < 10–15 ms`），客户愿为低并发延迟支付溢价；
 2. **高度结构化/私有垂类分布**：输出存在强模板或领域先验（私有代码库、医疗/法务/金融固定 Schema 表单抽取、私有工业视觉巡检报告），且实测原生 `MTP` 在该私有分布上的接受率明显偏低（`AR < 0.65`）；
 3. **真实生产脱敏语料 + 版本锁定期**：必须使用客户真实线上采样语料（严禁用模拟/合成基准立项），且客户模型版本锁定期 `>= 6–12` 个月，足以摊平训练与维护成本；
-4. **通过 1 天零猜测自动化 ROI 门禁**：上线前必须先跑通 `mallm spec breakeven`（实机误差 `<3.3%`）与 `mallm spec kv-budget` / `mallm spec doctor`，量化证明在目标并发、目标上下文与 KV 预算约束下净收益 **`>= +15%`**，且如需 PD 部署则叠加 `C8_HeadFold` INT8 Draft KV 防止 KV 坍缩。
+4. **通过 1 天零猜测自动化 ROI 门禁**：上线前必须先跑通 `infer-rsi spec breakeven`（实机误差 `<3.3%`）与 `infer-rsi spec kv-budget` / `infer-rsi spec doctor`，量化证明在目标并发、目标上下文与 KV 预算约束下净收益 **`>= +15%`**，且如需 PD 部署则叠加 `C8_HeadFold` INT8 Draft KV 防止 KV 坍缩。
 
 ---
 

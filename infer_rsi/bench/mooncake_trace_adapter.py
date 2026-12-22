@@ -14,7 +14,7 @@ Provides:
    output_length, hash_ids}` records.
 2. `analyze_agent_trace(records)` -> extracts exact prefix-reuse ceiling, turn-by-turn
    context growth, inter-arrival / think-time quantiles, and prefix-tree fork factor
-   (feeding directly into `mallm hardware-sizing` and `benchmark_datasets_and_oracle_spec.md`).
+   (feeding directly into `infer-rsi hardware-sizing` and `benchmark_datasets_and_oracle_spec.md`).
 3. `synthesize_replay_prompts(records)` -> deterministically maps block `hash_ids`
    to repeatable text chunks so existing OpenAI-compatible serving harnesses replay
    authentic prefix-sharing & fork topology without reinventing a trace format.

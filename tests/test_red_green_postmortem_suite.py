@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Huawei Technologies Co., Ltd. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""CI tests for the Red-Green Postmortem Replay SDK Component (mallm selftest)."""
+"""CI tests for the Red-Green Postmortem Replay SDK Component (infer-rsi selftest)."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ class TestRedGreenPostmortemSuite(unittest.TestCase):
             title="Synthetic guardrail regression",
             incident_ref="synthetic",
             expected_exit_codes=(2,),
-            expected_codes=("MALLM-E006",),
+            expected_codes=("INFER-RSI-E006",),
             run_fn=lambda: CaseExecutionResult(0, (), "incorrectly allowed"),
         )
         rep = run_red_green_selftest(cases=(broken,))

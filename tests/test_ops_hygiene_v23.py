@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Unit tests for V2.3 launcher hygiene (MALLM-E011) and post-capture static-kernel stall audit (MALLM-E012)."""
+"""Unit tests for V2.3 launcher hygiene (INFER-RSI-E011) and post-capture static-kernel stall audit (INFER-RSI-E012)."""
 
 import unittest
 
@@ -18,7 +18,7 @@ class TestOpsHygieneV23(unittest.TestCase):
         rep = audit_launcher_script(bad, label="bad.sh")
         self.assertEqual(int(rep.exit_code), 2)
         err_codes = [f.code for f in rep.findings if f.severity.value == "error"]
-        self.assertEqual(err_codes, ["MALLM-E011", "MALLM-E011", "MALLM-E011"])
+        self.assertEqual(err_codes, ["INFER-RSI-E011", "INFER-RSI-E011", "INFER-RSI-E011"])
 
     def test_launcher_audit_passes_graceful_cleanup(self) -> None:
         good = "#!/usr/bin/env bash\ndocker stop lzp-w2-demo\npkill -TERM -f vllm\n"
@@ -29,7 +29,7 @@ class TestOpsHygieneV23(unittest.TestCase):
         bad = "#!/usr/bin/env bash\npkill -f \"port $PORT\"\n"
         rep_bad = audit_launcher_script(bad, label="restart_p.sh")
         self.assertEqual(int(rep_bad.exit_code), 2)
-        self.assertEqual([f.code for f in rep_bad.findings if f.severity.value == "error"], ["MALLM-E011"])
+        self.assertEqual([f.code for f in rep_bad.findings if f.severity.value == "error"], ["INFER-RSI-E011"])
 
         good = "#!/usr/bin/env bash\nset -euo pipefail\n[[ \"$PORT\" =~ ^[0-9]{4,5}$ ]] || exit 2\npkill -TERM -f \"--port $PORT\"\n"
         rep_good = audit_launcher_script(good, label="safe_restart_p.sh")
@@ -50,7 +50,7 @@ class TestOpsHygieneV23(unittest.TestCase):
         bad_rep = audit_decode_runtime_log(bad_log, label="o9_decode.log")
         self.assertEqual(int(bad_rep.exit_code), 2)
         self.assertEqual(bad_rep.data["post_capture_compiles"], 1)
-        self.assertEqual([f.code for f in bad_rep.findings if f.severity.value == "error"], ["MALLM-E012"])
+        self.assertEqual([f.code for f in bad_rep.findings if f.severity.value == "error"], ["INFER-RSI-E012"])
 
     def test_red_023_through_025_registered_and_passing(self) -> None:
         target = [c for c in BUILTIN_POSTMORTEM_CASES if c.case_id in ("RED-023", "RED-024", "RED-025")]
@@ -68,7 +68,7 @@ class TestOpsHygieneV23(unittest.TestCase):
         }
         bad = audit_reasoning_parser_config(tok_cfg, reasoning_parser="", enable_thinking=True, label="o17")
         self.assertEqual(int(bad.exit_code), 2)
-        self.assertEqual([f.code for f in bad.findings if f.severity.value == "error"], ["MALLM-E013"])
+        self.assertEqual([f.code for f in bad.findings if f.severity.value == "error"], ["INFER-RSI-E013"])
         good = audit_reasoning_parser_config(tok_cfg, reasoning_parser="qwen3", enable_thinking=True, label="o17b")
         self.assertEqual(int(good.exit_code), 0)
         off = audit_reasoning_parser_config(tok_cfg, reasoning_parser="", enable_thinking=False, label="g0")

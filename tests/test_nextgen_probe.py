@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Red-Green unit tests for Stage E `mallm ops nextgen-probe` substrate auditor."""
+"""Red-Green unit tests for Stage E `infer-rsi ops nextgen-probe` substrate auditor."""
 
 from __future__ import annotations
 

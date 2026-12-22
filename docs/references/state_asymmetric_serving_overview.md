@@ -29,7 +29,7 @@
 | **L1 · 调度与前缀语义** | 稀疏保留零截断调度（消除内部块截断）+ `MBT = k·B_mamba` 对齐校验 | `vllm#75865`, `vllm#75822`, `vllm-ascend#27242/#27243` | 默认 `MBT=2048` 冷启动 **`+45.1%`（`c=1`） / `+47.0%`（`c=4`）**，热命中 **`-47.9%`**，全量 MME **`2190.41 (+0.35σ)`** 无损 |
 | **L2 · PD 通信与状态压缩** | 双端（P+D）Hybrid APC + `BLHNC` 布局 + 无损 `BF16` SSM（块尺寸 `1152→640`，KV 块 `+79.6%`）+ MRv2 钩子转发 | `vllm-ascend#27238`, `#27232`, RFC `#27226` | Mooncake 跨机 RDMA **`493.3 → 48.99 MB (-90.1%, 10.07×)`**，传输降至 **`0.84 ms`**；连续 4 次全量 MME（`2177–2192`）无损 |
 | **L3 · 图编译与算子执行** | 捕获后多编译器静态核冻结（覆盖 `backbone + eagle_head`）+ 编译并发控流 + AscendC/Triton 融合算子 + Full 6-Pack 算子栈（`O29A`/`O30A`/`O31`） | **`vllm-ascend#25901` (Merged)**, `#26978` (Co-authored), `#27423`, `#27404`, `#27393`, `#26666`, `#27248`, `#27250`, `#27261`, `#27244`, `Ascend/torchair#4342` | 线上后编译次数 **`0`**，尾延迟 **`-94.3%~-95.1%`**；单卡 Decode `O29A+O30A` **`+8.82% (c=1) / +6.30% (c=64)`**；16 卡 Full 6-Pack **`393.81/die (+54.0%)`** |
-| **L4 · 长稳与可信评测** | `ACLNN_CACHE_LIMIT=2048` 宿主防泄漏 + 零依赖 `mallm-devtools` SDK + `Track G-LC` 统一图生命周期与 `5.6s` 热休眠/唤醒 | `vllm#75955`, `vllm-ascend#27220`, RFC `#27157`, **`InferRSI#1507/#1513` (Merged)** | `30,000/30,000` 零错（`TTE 427.69 h`）；`87/87` 单测 + `34/34` 红绿自检；W4A8 `FRACTAL_NZ` **`5.6s` 热休眠/唤醒（`84.8×`）** |
+| **L4 · 长稳与可信评测** | `ACLNN_CACHE_LIMIT=2048` 宿主防泄漏 + 零依赖 `infer-rsi` SDK + `Track G-LC` 统一图生命周期与 `5.6s` 热休眠/唤醒 | `vllm#75955`, `vllm-ascend#27220`, RFC `#27157`, **`InferRSI#1507/#1513` (Merged)** | `30,000/30,000` 零错（`TTE 427.69 h`）；`87/87` 单测 + `34/34` 红绿自检；W4A8 `FRACTAL_NZ` **`5.6s` 热休眠/唤醒（`84.8×`）** |
 
 ---
 
@@ -94,7 +94,7 @@
 | **`Bench V2` `fim_interactive` (`3.77K/192`, `68%`)** | `268.32/die` · `29.81ms` · `1.968M/MW` | **`313.00/die` (`+16.7%`)** · **`25.56ms`** · **`2.080M/MW` (`+5.7%`)** | 短输入把临界点左推至 `< 68%` |
 | **`Bench V2` `thinking_reasoning` (`79/2048`, `0%`)** | `356.47/die` · `22.44ms` · `3.298M/MW` | **`458.21/die` (`+28.5%`)** · **`17.46ms`** · **`3.564M/MW` (`+8.1%`)** | 长思维链在 `0%` 即由 Decode 主导 |
 
-### 5.5 开启思考（`enable_thinking=true`）全量 2,374 题 MME 实证与 `MALLM-E013` 服务化排雷（`O17` / `O17B`）
+### 5.5 开启思考（`enable_thinking=true`）全量 2,374 题 MME 实证与 `INFER-RSI-E013` 服务化排雷（`O17` / `O17B`）
 
 在 `4P+4D`（`PR #27261` 共享零偏移缓存 `compile_starts=[0,0,0,0]`，`475.6s` 就绪）上完成了 Qwen4-35B-A3B **开启思考模式全量 2,374 题 MME**（`c=64`、`max_tokens=8192`、`0` 错、`0` 截断）并对照捕获了一项极具实战价值的 Qwen4 专属服务化暗坑：
 
@@ -109,7 +109,7 @@
 
 - **逐题净收益与满分项**：相对 `G0_run1` 逐题矩阵 `Wrong→Right = 330` vs `Right→Wrong = 78`（净救回 **`+252` 题**，`macro_mean_acc = 94.00%`）；14 个子类中 12 项提升，**`numerical_calculation`（`+45.0`）与 `color`（`+28.3`）双双拿到 `200.0 / 200.0` 满分**，`posters` (`+47.1`)、`artwork` (`+43.4`)、`celebrity` (`+40.1`)、`landmark` (`+36.5`)、`commonsense_reasoning` (`+34.8`) 增幅居前。
 - **自适应思考算力分配与功耗**：全量产出 `523,475` tokens（`495,801` reasoning 占 `94.7%`；中位 `142`、P95 `694`、最大 `2,245` tok），简单感知题仅用 `69–83` tok（`color/existence/OCR`），复杂视觉知识/推理题自动扩展至 `205–246` tok 中位（`artwork` P95 达 `1,260` tok）；8-Die 聚合吞吐 **`2,582.64 tok/s`**（`322.83 tok/s/die`），平均功耗 **`1,185.2 W`**（Prefill 4D `544.2 W` < Decode 4D `640.9 W`，再次印证长思维链由 Decode 池主导），全量 2,374 题仅耗 **`66.73 Wh`**（`0.028 Wh/题`）。
-- **服务化排雷已固化为 `MALLM-E013` / `RED-025` 并反哺上游 `vllm#75955`**：Qwen4 在 `tokenizer_config.json` 中将 `<think>` (`248068`) 与 `</think>` (`248069`) 标记为 `special: true`；若未配 `--reasoning-parser qwen3`，vLLM 默认 `skip_special_tokens=True` 会静默剥离 `</think>` 导致思考链与答案无分隔符粘连；同时 vLLM `0.35.0+` OpenAI 字段为 `message.reasoning`（兼容 0.34 `reasoning_content`）。已提交上游启动期防呆告警 PR [`vllm-project/vllm#75955`](https://github.com/vllm-project/vllm/pull/75955)（`ParserManager.get_parser()` 自动检测 `special: true` 思考分隔符并单次告警，6 项单测 + CI 全绿）。
+- **服务化排雷已固化为 `INFER-RSI-E013` / `RED-025` 并反哺上游 `vllm#75955`**：Qwen4 在 `tokenizer_config.json` 中将 `<think>` (`248068`) 与 `</think>` (`248069`) 标记为 `special: true`；若未配 `--reasoning-parser qwen3`，vLLM 默认 `skip_special_tokens=True` 会静默剥离 `</think>` 导致思考链与答案无分隔符粘连；同时 vLLM `0.35.0+` OpenAI 字段为 `message.reasoning`（兼容 0.34 `reasoning_content`）。已提交上游启动期防呆告警 PR [`vllm-project/vllm#75955`](https://github.com/vllm-project/vllm/pull/75955)（`ParserManager.get_parser()` 自动检测 `special: true` 思考分隔符并单次告警，6 项单测 + CI 全绿）。
 
 ### 5.6 多租户 Agent Cloud 状态非对称双池零偏斜前缀亲和协同路由（`O18 + O18B`，`120` 租户 `1.84M` 工作集，零错 `2,880/2,880`）
 
@@ -201,7 +201,7 @@ flowchart TB
 - **投机深度选型律（Law 4）**：`MTP=2` 每步需验证 `3B` tokens（较 `MTP=1` 的 `2B` 增加 **`+50%` 验证与 MoE 激活税**）并串行跑 2 次草稿头。当单步首位置接受率 `AR_pos0 >= 95%` 且中并发（`B <= 32/卡`）时 `MTP=2` 占优；当流量跨多域多样化（`AR <= 89%`）或进入高并发满载（`B >= 48–64/卡`）时，**切回 `MTP=1` 同步赢得吞吐（`+2.5% ~ +10.9%`）、能效（`+5.6% ~ +10.5%`）与 `<= 35 ms` SLA 翻转**；而 `MTP=3` 在 `C=1..12` 全线劣于 `MTP=2`（AR 跌至 `47.4%`）。
 - **`O21` `MTP=1` 全量精度认证 + Law 3 × Law 4 叠加新高（`450.5s` 零重编启动 `compile_starts=[0,0,0,0]`）**：
   - **全量 2,374 题 MME 无损认证**：总分 **`2172.53 / 2800`**（`-1.16σ`，`±2σ` 带内，`0` 错，相对 `G0_run1` 逐题 `parsed` 一致 **`91.83%`**、首三字一致 **`81.59%`**，全门禁 PASS）；
-  - **120 租户 Agent Cloud 叠 `MTP=1` 破纪录**：均质 `dual_balanced c=192` 达 **`560.60/die · 4.485M tok/MW`（`5.79×` 基线，`P/D` 相对理论上限 $r_{\text{oracle}}=98.37\%$ 捕获率 **`100.0% / 99.99%`**）**；`Zipf s=1.30` 洪峰非对称 `P严格/D=12 c=192` 达 **`623.24 tok/s/die`（`4,986 tok/s`, `TPOT P99 31.99 ms PASS`）· `4.730M tok/MW`（`6.11×` 基线）**！数据集理论上限 `compute_oracle_prefix_ceiling()` 与捕获率 `evaluate_cache_capture_efficiency()` 已固化入 `mallm-devtools` `Bench V2`。
+  - **120 租户 Agent Cloud 叠 `MTP=1` 破纪录**：均质 `dual_balanced c=192` 达 **`560.60/die · 4.485M tok/MW`（`5.79×` 基线，`P/D` 相对理论上限 $r_{\text{oracle}}=98.37\%$ 捕获率 **`100.0% / 99.99%`**）**；`Zipf s=1.30` 洪峰非对称 `P严格/D=12 c=192` 达 **`623.24 tok/s/die`（`4,986 tok/s`, `TPOT P99 31.99 ms PASS`）· `4.730M tok/MW`（`6.11×` 基线）**！数据集理论上限 `compute_oracle_prefix_ceiling()` 与捕获率 `evaluate_cache_capture_efficiency()` 已固化入 `infer-rsi` `Bench V2`。
 
 ---
 
@@ -222,7 +222,7 @@ flowchart TB
 | **Full 6-Pack 封版（`P: O27F+O28+O31` × `D: 5-Pack`）** | **`393.81`** | **`6,301 tok/s`** | **`2,978 / 6,809 ms`** | **`93.2% / 77.7%`** | **吞吐 `+54.0%`（超 5-Pack `+36.1%`）· TTFT P95 `-45.8%`** |
 
 - **`Track G-LC` Phases 1–3：统一图生命周期与 W4A8 `FRACTAL_NZ` `5.6s` 热休眠/唤醒**：
-  - **全集群零重编审计**：`mallm ops graph-audit` 实测认证 Full 6-Pack 全部 **16/16 节点 `GLC_LOG_AUDIT_OK`、`post_freeze_compiles=0`、`0` 致命信号**；
+  - **全集群零重编审计**：`infer-rsi ops graph-audit` 实测认证 Full 6-Pack 全部 **16/16 节点 `GLC_LOG_AUDIT_OK`、`post_freeze_compiles=0`、`0` 致命信号**；
   - **发现并修复上游 `worker.py` 两项实机缺陷**：
     1. `sleep()` 缺失 Fail-Before-Release `_check_nz_disabled()` 检查，导致默认 `weight_nz_mode=1` 节点被半途释放显存后永久变砖；
     2. 面向 RL 的粗粒度 NZ 拦截误伤了纯推理云服务所需的 `level=1` 原生字节级 `CaMemAllocator` 休眠/恢复路径；

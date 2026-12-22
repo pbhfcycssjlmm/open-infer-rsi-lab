@@ -122,7 +122,7 @@ def load_profile_file(path: str | Path, *, register: bool = True) -> list[ModelP
     return [load_profile_from_dict(item, register=register) for item in items]
 
 
-def register_profiles_from_env(env_var: str = "MALLM_PROFILE_PATHS") -> list[ModelProfile]:
+def register_profiles_from_env(env_var: str = "INFER_RSI_PROFILE_PATHS") -> list[ModelProfile]:
     """Load colon-separated JSON profile files from ``env_var`` if set."""
     val = os.getenv(env_var, "").strip()
     if not val:

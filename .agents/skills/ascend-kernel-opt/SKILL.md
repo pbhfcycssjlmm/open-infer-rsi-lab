@@ -37,7 +37,7 @@ Before designing or coding ANY operator optimization, resolve these 3 references
    - Apply `cannbot-skills` `ascendc-perf-optimize` Step 1 (Tiling) & Step 4 (Single-Core UB/MTE2/Cube Ping-Pong, FRACTAL_NZ 16-alignment padding, double-buffering, `OpCommand::RunOpApiV2` async dispatch) — plus Step 2/3 for MC2/multi-core sync ops.
    - Enforce **Fail-Closed Equivalence Certification** (inspired by `InferGen` `arXiv:2612.18018` & formal verifier frontier `Volta / RESOLVE / SentryWard / TensorRace / TensorLean`): benchmark standalone on 1 idle A3 Die across `M ∈ {1, 16, 32, 64, 128, 512, 2048, 8192}` (both eager & inside `torch.npu.NPUGraph`), verifying `max_abs_diff` and `cosine >= 0.999`. Any kernel failing equivalence or shape alignment MUST fail-closed back to stock. Calibrate exact `MIN_TOKENS` / `MAX_ROWS` dispatch gates so small-M Decode or large-M Prefill is never slowed down.
 3. **Stage 3 · Opt-In Integration & Zero-NPU Unit Tests**:
-   - Wire behind a **default-OFF (`0`)** env switch in `ascend_vllm/patch/platform/patch_mm_opt/` with an explicit `ARMED` + `HIT` execution witness log.
+   - Wire behind a **default-OFF (`0`)** env switch in `infer_rsi/patch/platform/patch_mm_opt/` with an explicit `ARMED` + `HIT` execution witness log.
    - Verify with zero-NPU `pytest` inside `--network none` container before claiming hardware.
 4. **Stage 4 · Single-Variable E2E A/B + Re-Profile**:
    - Run isolated A/B vs same-session Control on `Suite 3` (`10K+16-img`) & `Suite 2` (`mixed_prod`), AND compare `p_trace_top20.md` / `d_trace_top20.md` to confirm the target hotspot physically shrank.

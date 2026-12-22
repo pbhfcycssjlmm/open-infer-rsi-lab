@@ -35,7 +35,7 @@ class TestDevtoolsPhase2SDK(unittest.TestCase):
 
         p261 = adv.advise(ScenarioSpec(host_profile="320vcpu_a3_910c", driver_version="26.1.3", max_model_len=65536, workload="mm_longin"))
         self.assertEqual(p261.spec_mode, "mtp")
-        self.assertTrue(any("MALLM-E007" in w for w in p261.warnings))
+        self.assertTrue(any("INFER-RSI-E007" in w for w in p261.warnings))
 
     def test_system_doctor_catches_plugins_and_cg_cliff(self) -> None:
         adv = DeploymentAdvisor("qwen4-35b-a3b")
@@ -45,7 +45,7 @@ class TestDevtoolsPhase2SDK(unittest.TestCase):
         )
         codes = {f.code for f in bad.findings}
         self.assertEqual(bad.exit_code, ExitCode.FAIL)
-        self.assertTrue({"VLLM-PLUGINS-PARTIAL", "MALLM-E005", "MALLM-E006", "MALLM-E007", "MALLM-E003"} <= codes)
+        self.assertTrue({"VLLM-PLUGINS-PARTIAL", "INFER-RSI-E005", "INFER-RSI-E006", "INFER-RSI-E007", "INFER-RSI-E003"} <= codes)
 
         ok = adv.doctor(
             DoctorRequest(spec_mode="mtp", driver_version="25.5.1", max_num_seqs=16, decode_cg_max=16),

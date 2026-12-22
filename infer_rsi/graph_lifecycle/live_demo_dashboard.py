@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Customer-Facing Live Operations & Elasticity Console (`mallm ops live-dashboard`).
+"""Customer-Facing Live Operations & Elasticity Console (`infer-rsi ops live-dashboard`).
 
 Zero-CDN, Retina-crisp inline-SVG live monitoring & elasticity console with a
 clean **Business Showcase (default)** vs **Engineering Diagnostics** view toggle:

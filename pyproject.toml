@@ -13,7 +13,6 @@ dependencies = []
 
 [project.scripts]
 infer-rsi = "infer_rsi.cli:main"
-mallm = "infer_rsi.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Unified git-style CLI entrypoint (``mallm`` / ``ascend-vllm`` / ``python -m infer_rsi``)."""
+"""Unified git-style CLI entrypoint (``infer-rsi`` / ``ascend-vllm`` / ``python -m infer_rsi``)."""
 
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ def _cmd_selftest(args: argparse.Namespace) -> int:
 def _cmd_profiles(args: argparse.Namespace) -> int:
     if args.action == "show":
         if not args.target:
-            raise SystemExit("mallm profiles show requires a profile name")
+            raise SystemExit("infer-rsi profiles show requires a profile name")
         prof = get_profile(args.target)
         print(json.dumps(prof.to_dict(), indent=2, ensure_ascii=False))
         return int(ExitCode.OK)
     if args.action == "load":
         if not args.target:
-            raise SystemExit("mallm profiles load requires a JSON file path")
+            raise SystemExit("infer-rsi profiles load requires a JSON file path")
         loaded = load_profile_file(args.target, register=True)
         if args.json:
             print(json.dumps([p.to_dict() for p in loaded], indent=2, ensure_ascii=False))
@@ -61,13 +61,13 @@ def _cmd_profiles(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mallm",
+        prog="infer-rsi",
         description="Ascend vLLM Developer Tools SDK CLI (zero-NPU).",
     )
-    parser.add_argument("--version", action="version", version=f"mallm-devtools {__version__}")
+    parser.add_argument("--version", action="version", version=f"infer-rsi {__version__}")
     top = parser.add_subparsers(dest="domain", required=True)
 
-    # profiles (supports `mallm profiles`, `profiles list`, `profiles show <name>`, `profiles load <file>`)
+    # profiles (supports `infer-rsi profiles`, `profiles list`, `profiles show <name>`, `profiles load <file>`)
     p_prof = top.add_parser("profiles", help="Inspect or load declarative ModelProfiles")
     p_prof.add_argument("action", nargs="?", choices=("list", "show", "load"), default="list")
     p_prof.add_argument("target", nargs="?", default="", help="Profile name (show) or JSON path (load)")

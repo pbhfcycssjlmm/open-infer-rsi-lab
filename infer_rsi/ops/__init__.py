@@ -17,7 +17,7 @@ from infer_rsi.ops.docs_sync import (
     scan_code_error_codes,
 )
 from infer_rsi.ops.fingerprint import (
-    DEFAULT_MALLM_FILES,
+    DEFAULT_INFER_RSI_FILES,
     DEFAULT_UPSTREAM_MODULES,
     DRIFT_IMPACT_RULES,
     MANUAL_PATH,
@@ -62,7 +62,7 @@ from infer_rsi.ops.pr_routing_html import (
 )
 from infer_rsi.ops.quality_guard import (
     audit_layer_inversion_and_code_hygiene,
-    audit_mallm_anti_rot,
+    audit_repo_anti_rot,
     audit_patch_lifecycle,
     audit_unit_tests_anti_tautology,
     audit_upstream_architecture_half_life,
@@ -84,7 +84,7 @@ from infer_rsi.ops.warmup_gate import (
 
 __all__ = [
     "BUILTIN_WARMUP_PROFILES",
-    "DEFAULT_MALLM_FILES",
+    "DEFAULT_INFER_RSI_FILES",
     "DEFAULT_UPSTREAM_MODULES",
     "DRIFT_IMPACT_RULES",
     "MANUAL_PATH",
@@ -99,7 +99,7 @@ __all__ = [
     "audit_decode_runtime_log",
     "audit_launcher_script",
     "audit_layer_inversion_and_code_hygiene",
-    "audit_mallm_anti_rot",
+    "audit_repo_anti_rot",
     "audit_patch_lifecycle",
     "audit_reasoning_parser_config",
     "audit_unit_tests_anti_tautology",

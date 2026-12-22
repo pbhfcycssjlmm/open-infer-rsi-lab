@@ -202,9 +202,9 @@ def recommend_state_asymmetric_topology(
 
     guardrails = [
         "Set VLLM_KV_CACHE_LAYOUT=BLHNC on both Prefill and Decode (prevents Mooncake NHD crash).",
-        f"Align --max-num-batched-tokens={recommended_mbt} to k * {mamba_block} (MALLM-E009).",
+        f"Align --max-num-batched-tokens={recommended_mbt} to k * {mamba_block} (INFER-RSI-E009).",
         "Set ACLNN_CACHE_LIMIT=2048 MALLOC_ARENA_MAX=4 MALLOC_TRIM_THRESHOLD_=131072.",
-        "Enable post-capture static-kernel freeze (MALLM-E012) when using enable_static_kernel=true + MTP.",
+        "Enable post-capture static-kernel freeze (INFER-RSI-E012) when using enable_static_kernel=true + MTP.",
         "Mount persistent /workspace/static_kernel_compile_outputs across Decode nodes (~3.4x faster boot).",
     ]
     return StateAsymmetricTopologyAdvice(

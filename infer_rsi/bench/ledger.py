@@ -112,7 +112,7 @@ def _parse_arm_dict(obj: dict[str, Any]) -> BenchArmMetrics:
 
 
 def load_bench_arms(path: str | Path) -> list[BenchArmMetrics]:
-    """Load one or more ``BenchArmMetrics`` from either a flat arm JSON or ``mallm bench run`` envelope."""
+    """Load one or more ``BenchArmMetrics`` from either a flat arm JSON or ``infer-rsi bench run`` envelope."""
     obj: Any = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(obj, list):
         return [_parse_arm_dict(item) for item in obj]
@@ -122,7 +122,7 @@ def load_bench_arms(path: str | Path) -> list[BenchArmMetrics]:
 
 
 def load_bench_proof(path: str | Path) -> dict[str, Any] | None:
-    """Return optional tri-digest ``proof`` dict from a ``mallm bench run`` JSON."""
+    """Return optional tri-digest ``proof`` dict from a ``infer-rsi bench run`` JSON."""
     obj: Any = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(obj, dict) and isinstance(obj.get("data"), dict) and isinstance(obj["data"].get("proof"), dict):
         return dict(obj["data"]["proof"])
@@ -148,7 +148,7 @@ def compare_bench_runs(
     candidate_proof: dict[str, Any] | None = None,
     allow_harness_diff: bool = False,
 ) -> ReportEnvelope:
-    """Compare single-arm or multi-concurrency ``mallm bench run`` outputs with strict host & proof isolation."""
+    """Compare single-arm or multi-concurrency ``infer-rsi bench run`` outputs with strict host & proof isolation."""
     proof_findings = verify_proof_compatibility(
         baseline_proof, candidate_proof, allow_harness_diff=allow_harness_diff
     )

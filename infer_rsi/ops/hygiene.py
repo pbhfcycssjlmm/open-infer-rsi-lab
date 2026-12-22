@@ -210,12 +210,12 @@ _NPU_RESET_RE = re.compile(r"\bnpu-smi\s+set\s+[^\n]*-t\s+reset\b")
 
 
 def audit_launcher_script(script_text: str, *, label: str = "<script>") -> ReportEnvelope:
-    """Audit NPU launcher/cleanup shell scripts against host-crippling hazards (MALLM-E011)."""
+    """Audit NPU launcher/cleanup shell scripts against host-crippling hazards (INFER-RSI-E011)."""
     findings: list[CheckFinding] = []
     if _PKILL_9_RE.search(script_text):
         findings.append(
             CheckFinding(
-                code="MALLM-E011",
+                code="INFER-RSI-E011",
                 severity=Severity.ERROR,
                 title="SIGKILL (kill -9 / pkill -9) risks 52 GB Ascend driver HBM leak",
                 message=(
@@ -228,7 +228,7 @@ def audit_launcher_script(script_text: str, *, label: str = "<script>") -> Repor
     if _PKILL_F_VAR_RE.search(script_text) and not _VAR_GUARD_RE.search(script_text):
         findings.append(
             CheckFinding(
-                code="MALLM-E011",
+                code="INFER-RSI-E011",
                 severity=Severity.ERROR,
                 title="Unguarded shell variable in `pkill -f` risks killing entire cluster",
                 message=(
@@ -242,7 +242,7 @@ def audit_launcher_script(script_text: str, *, label: str = "<script>") -> Repor
     if _FUSER_RE.search(script_text):
         findings.append(
             CheckFinding(
-                code="MALLM-E011",
+                code="INFER-RSI-E011",
                 severity=Severity.ERROR,
                 title="`fuser` on hosts with shared SFS/NFS mounts risks uninterruptible D-state",
                 message=(
@@ -255,7 +255,7 @@ def audit_launcher_script(script_text: str, *, label: str = "<script>") -> Repor
     if _NPU_RESET_RE.search(script_text):
         findings.append(
             CheckFinding(
-                code="MALLM-E011",
+                code="INFER-RSI-E011",
                 severity=Severity.ERROR,
                 title="Card-level `npu-smi set -t reset` disrupts sibling die on dual-die Atlas A3",
                 message=f"{label} resets a full dual-die A3 card, which terminates jobs on the sibling die.",
@@ -275,7 +275,7 @@ def audit_launcher_script(script_text: str, *, label: str = "<script>") -> Repor
 
 
 def audit_decode_runtime_log(log_text: str, *, label: str = "<decode.log>") -> ReportEnvelope:
-    """Detect post-capture synchronous static-kernel compilation stalls during serving (MALLM-E012)."""
+    """Detect post-capture synchronous static-kernel compilation stalls during serving (INFER-RSI-E012)."""
     findings: list[CheckFinding] = []
     lines = log_text.splitlines()
     serving_start_line: int | None = None
@@ -296,7 +296,7 @@ def audit_decode_runtime_log(log_text: str, *, label: str = "<decode.log>") -> R
     if post_capture_compiles:
         findings.append(
             CheckFinding(
-                code="MALLM-E012",
+                code="INFER-RSI-E012",
                 severity=Severity.ERROR,
                 title="Post-capture static kernel compilation stall during live serving",
                 message=(
@@ -337,7 +337,7 @@ def audit_reasoning_parser_config(
     enable_thinking: bool = True,
     label: str = "<vllm serve>",
 ) -> ReportEnvelope:
-    """Detect missing ``--reasoning-parser`` when ``<think>``/``</think>`` are ``special: true`` (MALLM-E013)."""
+    """Detect missing ``--reasoning-parser`` when ``<think>``/``</think>`` are ``special: true`` (INFER-RSI-E013)."""
     decoder = tokenizer_config.get("added_tokens_decoder") or {}
     special_think_tokens: dict[str, str] = {}
     if isinstance(decoder, dict):
@@ -352,7 +352,7 @@ def audit_reasoning_parser_config(
     if enable_thinking and special_think_tokens and not reasoning_parser.strip():
         findings.append(
             CheckFinding(
-                code="MALLM-E013",
+                code="INFER-RSI-E013",
                 severity=Severity.ERROR,
                 title="Thinking mode without `--reasoning-parser` silently strips special `</think>` delimiters",
                 message=(

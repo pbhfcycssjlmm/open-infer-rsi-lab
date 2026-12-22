@@ -41,7 +41,7 @@ class TestCloudDifferentiationAndOracles(unittest.TestCase):
         self.assertEqual(report["break_count"], 1)
         self.assertGreater(report["total_wasted_tokens_hybrid_ssm"], 1000)
         self.assertIsNotNone(report["finding"])
-        self.assertEqual(report["finding"].code, "MALLM-E015")
+        self.assertEqual(report["finding"].code, "INFER-RSI-E015")
 
     def test_superkernel_multistream_guard_e014(self) -> None:
         bad = check_superkernel_multistream_guard(
@@ -50,7 +50,7 @@ class TestCloudDifferentiationAndOracles(unittest.TestCase):
         )
         self.assertIsNotNone(bad)
         assert bad is not None
-        self.assertEqual(bad.code, "MALLM-E014")
+        self.assertEqual(bad.code, "INFER-RSI-E014")
         self.assertIsNone(
             check_superkernel_multistream_guard(
                 {"ascend_compilation_config": {"enable_static_kernel": True}, "multistream_overlap_shared_expert": False},
@@ -78,15 +78,15 @@ class TestCloudDifferentiationAndOracles(unittest.TestCase):
                 ["--enable-auto-tool-choice", "--tool-call-parser=qwen3_coder"],
             )
         )
-        # Prefill-only -> MALLM-E016 ERROR
+        # Prefill-only -> INFER-RSI-E016 ERROR
         p_only = check_pd_tool_parser_parity(
             "--enable-auto-tool-choice --tool-call-parser qwen3_coder",
             "--port 8001",
         )
         self.assertIsNotNone(p_only)
         assert p_only is not None
-        self.assertEqual(p_only.code, "MALLM-E016")
-        # Parser mismatch -> MALLM-E016 ERROR
+        self.assertEqual(p_only.code, "INFER-RSI-E016")
+        # Parser mismatch -> INFER-RSI-E016 ERROR
         mismatch = check_pd_tool_parser_parity(
             prefill_enable_auto_tool_choice=True,
             decode_enable_auto_tool_choice=True,
@@ -95,7 +95,7 @@ class TestCloudDifferentiationAndOracles(unittest.TestCase):
         )
         self.assertIsNotNone(mismatch)
         assert mismatch is not None
-        self.assertEqual(mismatch.code, "MALLM-E016")
+        self.assertEqual(mismatch.code, "INFER-RSI-E016")
 
     def test_decode_roofline_filters_superkernel_and_launch_floor(self) -> None:
         ops = [

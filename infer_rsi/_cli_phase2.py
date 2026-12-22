@@ -174,7 +174,7 @@ def _cmd_bench_run(args: argparse.Namespace) -> int:
         bench_id=getattr(args, "bench_id", "") or "",
         custom_label=f"在线压测 · {args.arm}" + (f" ({ds_name})" if ds_name else ""),
         dataset_spec=f"并发 {args.concurrencies} · max_tokens={args.max_tokens}" + (f" · 数据集 {ds_name}" if ds_name else ""),
-        command_summary=f"mallm bench run --arm {args.arm} --concurrencies {args.concurrencies}",
+        command_summary=f"infer-rsi bench run --arm {args.arm} --concurrencies {args.concurrencies}",
     ):
         rep = run_serving_bench(cfg)
     if args.out:
@@ -223,7 +223,7 @@ def _cmd_bench_multitenant(args: argparse.Namespace) -> int:
     with active_workload_scope(
         bench_id="comm_multitenant_24k_zipf",
         dataset_spec=f"{args.workspaces} 租户 {args.distribution} (s={args.zipf_s}) · c={args.concurrency} · max_tokens={args.max_tokens}",
-        command_summary=f"mallm bench multitenant --workspaces {args.workspaces} --concurrency {args.concurrency}",
+        command_summary=f"infer-rsi bench multitenant --workspaces {args.workspaces} --concurrency {args.concurrency}",
     ):
         rep = run_multitenant_benchmark(
             host=args.host,
@@ -332,7 +332,7 @@ def _cmd_bench_peer_compare(args: argparse.Namespace) -> int:
         ours = probe_openai_endpoint(args.name_ours, args.url_ours, model=args.model, prompts=prompts, max_tokens=args.max_tokens)
         peer = probe_openai_endpoint(args.name_peer, args.url_peer, model=args.peer_model or args.model, prompts=prompts, max_tokens=args.max_tokens)
     else:
-        raise SystemExit("mallm bench peer-compare requires (--ours-json & --peer-json) or (--url-ours & --url-peer)")
+        raise SystemExit("infer-rsi bench peer-compare requires (--ours-json & --peer-json) or (--url-ours & --url-peer)")
     rep = build_peer_comparison_report(ours, peer, dataset_name=args.dataset)
     if args.markdown:
         print(render_peer_comparison_markdown(rep))
@@ -543,7 +543,7 @@ def register_phase2_subparsers(top: argparse._SubParsersAction) -> None:
     b_mt.set_defaults(func=_cmd_bench_multitenant)
 
     b_act = bp.add_parser("active", help="Publish, inspect, or clear active bench context for Live Console")
-    b_act.add_argument("--bench-id", default="", help="Registered bench_id from `mallm bench catalog`")
+    b_act.add_argument("--bench-id", default="", help="Registered bench_id from `infer-rsi bench catalog`")
     b_act.add_argument("--custom-label", default="", help="Custom traffic label if not using a registered bench_id")
     b_act.add_argument("--dataset-spec", default="")
     b_act.add_argument("--expected-effect", default="")

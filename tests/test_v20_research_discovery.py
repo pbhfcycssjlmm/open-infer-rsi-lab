@@ -20,7 +20,7 @@ class TestV20ResearchDiscovery(unittest.TestCase):
         # 2048 vs 1152 -> 43.75% wasted -> hard ERROR recommending 2304
         err = check_mamba_chunk_alignment(2048, 1152, enable_prefix_caching=True)
         self.assertIsNotNone(err)
-        self.assertEqual(err.code, "MALLM-E009")
+        self.assertEqual(err.code, "INFER-RSI-E009")
         self.assertEqual(err.severity.value, "error")
         self.assertEqual(err.evidence["effective_chunk"], 1152)
         self.assertEqual(err.evidence["recommended_mbt"], 2304)
@@ -57,7 +57,7 @@ class TestV20ResearchDiscovery(unittest.TestCase):
             env=clean_env,
         )
         self.assertEqual(int(bad.exit_code), 2)
-        self.assertIn("MALLM-E009", [f.code for f in bad.findings])
+        self.assertIn("INFER-RSI-E009", [f.code for f in bad.findings])
 
         good = run_preflight_doctor(
             DoctorRequest(
@@ -126,7 +126,7 @@ class TestV20ResearchDiscovery(unittest.TestCase):
             env=clean_env,
         )
         self.assertEqual(int(warn_unset.exit_code), 1)
-        self.assertIn("MALLM-E010", [f.code for f in warn_unset.findings])
+        self.assertIn("INFER-RSI-E010", [f.code for f in warn_unset.findings])
 
         ok_blhnc = run_preflight_doctor(
             DoctorRequest(

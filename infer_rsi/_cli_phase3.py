@@ -32,7 +32,7 @@ from infer_rsi.graph_lifecycle import (
 from infer_rsi.graph_lifecycle.elastic_controller import _http_json
 from infer_rsi.ops import (
     O34_DOMAIN_PRESETS,
-    audit_mallm_anti_rot,
+    audit_repo_anti_rot,
     audit_upstream_pr_preflight,
     auto_select_o34_vocab,
     build_bundle_manifest,
@@ -99,7 +99,7 @@ def _cmd_trace_audit_dir(args: argparse.Namespace) -> int:
         err = {
             "gate_pass": False,
             "error": str(exc),
-            "remediation": "Pass a directory containing ASCEND_PROFILER_OUTPUT, or use `mallm trace audit --trace <file.json>` for standalone Chrome traces.",
+            "remediation": "Pass a directory containing ASCEND_PROFILER_OUTPUT, or use `infer-rsi trace audit --trace <file.json>` for standalone Chrome traces.",
         }
         print(json.dumps(err, indent=2, ensure_ascii=False))
         return 2
@@ -157,7 +157,7 @@ def _cmd_ops_docs_sync(args: argparse.Namespace) -> int:
 
 def _cmd_ops_anti_rot(args: argparse.Namespace) -> int:
     root = Path(args.repo_root).resolve() if args.repo_root else resolve_repo_root()
-    rep = audit_mallm_anti_rot(root)
+    rep = audit_repo_anti_rot(root)
     print(json.dumps(rep, indent=2, ensure_ascii=False))
     return 0 if rep["ok"] else 2
 
@@ -462,7 +462,7 @@ def _cmd_ops_calibrate_o34(args: argparse.Namespace) -> int:
         print(json.dumps(O34_DOMAIN_PRESETS, indent=2, ensure_ascii=False))
         return 0
     if not args.input_counts or not args.out:
-        raise SystemExit("mallm ops calibrate-o34 requires --input-counts and --out (or --list-presets)")
+        raise SystemExit("infer-rsi ops calibrate-o34 requires --input-counts and --out (or --list-presets)")
     counts = load_token_counts_json(args.input_counts)
     if args.auto:
         sel = auto_select_o34_vocab(
@@ -507,7 +507,7 @@ def _cmd_ops_warmup_gate(args: argparse.Namespace) -> int:
         print(json.dumps(build_warmup_config_template(args.profile), indent=2, ensure_ascii=False))
         return 0
     if not args.base_url:
-        raise SystemExit("mallm ops warmup-gate requires --base-url unless --list-profiles or --print-config-template is set")
+        raise SystemExit("infer-rsi ops warmup-gate requires --base-url unless --list-profiles or --print-config-template is set")
     res = run_warmup_gate(
         args.base_url,
         model=args.model,
@@ -569,7 +569,7 @@ def _cmd_ops_tidal_bench(args: argparse.Namespace) -> int:
         with active_workload_scope(
             bench_id="comm_tidal_elastic_4phase",
             goal_profile="tidal_elastic",
-            command_summary=f"mallm ops tidal-bench --router-url {args.router_url}",
+            command_summary=f"infer-rsi ops tidal-bench --router-url {args.router_url}",
         ):
             rep = build_demo_tidal_report(cfg)
     else:
@@ -674,7 +674,7 @@ def register_phase3_subparsers(top: argparse._SubParsersAction) -> None:
     o_man.add_argument("--json", action="store_true")
     o_man.set_defaults(func=_cmd_ops_build_manifest)
 
-    o_fp = op.add_parser("fingerprint", help="Capture or verify SHA-256 stack fingerprint (MALLM-E008)")
+    o_fp = op.add_parser("fingerprint", help="Capture or verify SHA-256 stack fingerprint (INFER-RSI-E008)")
     o_fp.add_argument("mode", nargs="?", choices=("capture", "check"), default=None)
     o_fp.add_argument("--lockfile", default="")
     o_fp.add_argument("--out", default="")
@@ -688,7 +688,7 @@ def register_phase3_subparsers(top: argparse._SubParsersAction) -> None:
     o_ds.add_argument("--json", action="store_true")
     o_ds.set_defaults(func=_cmd_ops_docs_sync)
 
-    o_ar = op.add_parser("anti-rot", help="Run mallm patch-lifecycle, layer-inversion, and anti-tautology UT gate")
+    o_ar = op.add_parser("anti-rot", help="Run infer-rsi patch-lifecycle, layer-inversion, and anti-tautology UT gate")
     o_ar.add_argument("--repo-root", default="")
     o_ar.add_argument("--json", action="store_true")
     o_ar.set_defaults(func=_cmd_ops_anti_rot)
@@ -792,7 +792,7 @@ def register_phase3_subparsers(top: argparse._SubParsersAction) -> None:
     o_so.add_argument("--num-spec-tokens", type=int, default=1)
     o_so.set_defaults(func=_cmd_ops_spec_oracle)
 
-    o_pa = op.add_parser("prefix-audit", help="Detect non-append-only Agent history breaks collapsing hybrid-SSM prefix cache (MALLM-E015)")
+    o_pa = op.add_parser("prefix-audit", help="Detect non-append-only Agent history breaks collapsing hybrid-SSM prefix cache (INFER-RSI-E015)")
     o_pa.add_argument("--turns-json", required=True, help="JSON list of multi-turn OpenAI messages lists")
     o_pa.add_argument("--block-size", type=int, default=640)
     o_pa.add_argument("--prefill-tok-s", type=float, default=12000.0)

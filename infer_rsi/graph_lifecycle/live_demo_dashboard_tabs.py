@@ -4,7 +4,7 @@
 
 Provides:
   - Top-level 3-Tab Navigation (`实时监控与弹性` | `能力全景 · Beyond InferenceX` | `数据集与选型白皮书`)
-  - Tab 1 Active Bench & Expected-Outcome Strip (`mallm` SDK auto-report + graceful
+  - Tab 1 Active Bench & Expected-Outcome Strip (`infer-rsi` SDK auto-report + graceful
     `通用在线业务流量（实时自感知）` fallback for unregistered live traffic)
   - Hover-to-inspect & Click-to-jump Dataset Popover (`#ds-pop`) eliminating doc tab switching
   - Tab 2 Beyond InferenceX inline-SVG Pareto Frontier + 3-Generation Cutover Matrix

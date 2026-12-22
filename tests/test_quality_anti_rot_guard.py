@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Red-Green tests for mallm anti-rot governance & upstream PR 7-gate preflight."""
+"""Red-Green tests for infer-rsi anti-rot governance & upstream PR 7-gate preflight."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 from infer_rsi.ops.docs_sync import resolve_repo_root
 from infer_rsi.ops.quality_guard import (
     audit_layer_inversion_and_code_hygiene,
-    audit_mallm_anti_rot,
+    audit_repo_anti_rot,
     audit_patch_lifecycle,
     audit_unit_tests_anti_tautology,
     audit_upstream_architecture_half_life,
@@ -22,8 +22,8 @@ from infer_rsi.ops.quality_guard import (
 
 
 class TestQualityAndAntiRotGuard(unittest.TestCase):
-    def test_live_mallm_repo_passes_anti_rot_gate(self) -> None:
-        rep = audit_mallm_anti_rot(resolve_repo_root())
+    def test_live_repo_passes_anti_rot_gate(self) -> None:
+        rep = audit_repo_anti_rot(resolve_repo_root())
         self.assertTrue(rep["ok"], msg=f"Live anti-rot gate failed: {rep['errors']}")
         self.assertEqual(rep["verdict"], "ANTI_ROT_OK")
         self.assertGreaterEqual(rep["checked_code_files"], 80)

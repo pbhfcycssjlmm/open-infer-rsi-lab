@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Black-Box Peer/Competitor Same-Dataset Comparison Tool (`mallm bench peer-compare`).
+"""Black-Box Peer/Competitor Same-Dataset Comparison Tool (`infer-rsi bench peer-compare`).
 
 Runs identical standardized prompts against two OpenAI-compatible inference
 endpoints (Service A vs Service B) — or compares two saved benchmark JSON

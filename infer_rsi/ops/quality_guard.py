@@ -4,7 +4,7 @@
 
 Distills lessons from upstream vLLM-Ascend reviews and cloud serving maintenance
 into executable, zero-NPU mechanical checks:
-  1. `audit_mallm_anti_rot`: prevents experimental hot-patches from rotting into
+  1. `audit_repo_anti_rot`: prevents experimental hot-patches from rotting into
      permanent debt, blocks layer inversions, and catches tautological CPU UTs.
   2. `audit_upstream_pr_preflight`: 7-gate pre-push check covering prior-art
      overlap, abstraction-layer lift, release notes, markdownlint 4-space rules,
@@ -222,8 +222,8 @@ def audit_unit_tests_anti_tautology(files: list[tuple[str, str]]) -> list[dict[s
     return issues
 
 
-def audit_mallm_anti_rot(repo_root: Path) -> dict[str, Any]:
-    """Run mechanical anti-rot governance across mallm patches, SDK layers, and CPU UTs."""
+def audit_repo_anti_rot(repo_root: Path) -> dict[str, Any]:
+    """Run mechanical anti-rot governance across infer-rsi patches, SDK layers, and CPU UTs."""
     pack_dir = repo_root / "tools/mm_bench/qwen4_lossless_pack"
     issues, n_patches = audit_patch_lifecycle(pack_dir)
 
@@ -319,13 +319,13 @@ _RETIRING_SUBSYSTEM_RULES: tuple[tuple[str, tuple[str, ...], re.Pattern[str], st
         "NPUGRAPH_EX",
         ("vllm_ascend/compilation/static_kernel.py", "vllm_ascend/compilation/npugraph_ex"),
         re.compile(r"\b(npugraph_ex|static_kernel_compile|enable_static_kernel|get_op_hash)\b"),
-        "Retiring backend (npugraph_ex / static_kernel): retain optimization locally in mallm; target expanding VllmInductorPass + Triton-Ascend + native AOT for upstream PRs.",
+        "Retiring backend (npugraph_ex / static_kernel): retain optimization locally in infer-rsi; target expanding VllmInductorPass + Triton-Ascend + native AOT for upstream PRs.",
     ),
     (
         "FIA_HOST_GRAPH",
         ("vllm_ascend/worker/encoder_acl_graph.py",),
         re.compile(r"\b(npu_fused_infer_attention_score|build_fia_params|fia_graph_task|update_fia_params|EncoderGraphParams)\b"),
-        "Retiring attention path (host-updated FIA graph tasks): retain locally in mallm; target expanding device-side tiling flash_attention_v3.py (FA3) or fa_v1.py (DEVICE_LENGTH_FLASH_ATTN) for upstream PRs.",
+        "Retiring attention path (host-updated FIA graph tasks): retain locally in infer-rsi; target expanding device-side tiling flash_attention_v3.py (FA3) or fa_v1.py (DEVICE_LENGTH_FLASH_ATTN) for upstream PRs.",
     ),
     (
         "MRV1",

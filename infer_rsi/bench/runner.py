@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Zero-dependency online OpenAI-compatible serving benchmark runner (``mallm bench run``)."""
+"""Zero-dependency online OpenAI-compatible serving benchmark runner (``infer-rsi bench run``)."""
 
 from __future__ import annotations
 

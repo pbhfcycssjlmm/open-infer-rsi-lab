@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Unified Business-Goal Launch Profiles (`mallm ops goal-profile`).
+"""Unified Business-Goal Launch Profiles (`infer-rsi ops goal-profile`).
 
 Eliminates manual flag cobbling: an Agent or platform selects ONE business goal
 (`cloud_sla_agent`, `long_context_kv`, `tidal_elastic`, `max_throughput`) and
-`mallm` SDK outputs the complete, integrated stack bundle (engine flags, lossless
+`infer-rsi` SDK outputs the complete, integrated stack bundle (engine flags, lossless
 kernel env vars, `proxy_rs` V2.13 router config, Tier-2 `libdcmi.so` telemetry,
 closed-loop `auto-calibrate` policy, and paired Technical/Commercial bench IDs).
 """

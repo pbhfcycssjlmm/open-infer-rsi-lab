@@ -182,7 +182,7 @@ def audit_spec_config(
         raw_plugins = env.get("VLLM_PLUGINS")
         if raw_plugins is not None:
             pset = set(raw_plugins.split(","))
-            plat = "ascend_vllm" if "ascend_vllm" in pset else ("ascend" if "ascend" in pset else "")
+            plat = "infer_rsi" if "infer_rsi" in pset else ("ascend" if "ascend" in pset else "")
             missing = [p for p in ("ascend_model",) if plat and p not in pset]
             if plat and cfg.pd_mode and "ascend_kv_connector" not in pset:
                 missing.append("ascend_kv_connector")

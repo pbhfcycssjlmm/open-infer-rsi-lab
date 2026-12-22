@@ -85,7 +85,7 @@ def format_red_green_markdown(report: RedGreenReport) -> str:
     """Render a concise human-readable Red-Green verification matrix."""
     verdict = "ALL_PASS" if report.all_passed else "REGRESSION_DETECTED"
     lines = [
-        f"### mallm SDK Red-Green Postmortem Replay ({verdict})",
+        f"### infer-rsi SDK Red-Green Postmortem Replay ({verdict})",
         f"- **RED (Must-Block)**: `{report.red_passed}/{report.red_total}`",
         f"- **GREEN (Must-Pass)**: `{report.green_passed}/{report.green_total}`",
         "",

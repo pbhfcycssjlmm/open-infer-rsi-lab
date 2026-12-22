@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""CLI subparsers for ``mallm campaign`` (ledger, Pareto frontier, Markdown export)."""
+"""CLI subparsers for ``infer-rsi campaign`` (ledger, Pareto frontier, Markdown export)."""
 
 from __future__ import annotations
 

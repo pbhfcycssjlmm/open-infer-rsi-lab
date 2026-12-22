@@ -54,7 +54,7 @@
 拿到登录方式后，请 Agent 自主上机探明：
 - 加速卡型号与数量（`npu-smi info` 或 `nvidia-smi`）、主机 DRAM 与可用磁盘分区、当前驱动/固件/容器环境；
 - 若探测为 **Atlas A3 + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 核验驱动/镜像基线，版本不匹配时由 Agent 给出升级建议并在获准后自主升级适配；
-- 若探测为 **Atlas A5 / NVIDIA GPU / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `mallm hardware-sizing`（屋顶线诊断），自动生成适配该硬件特性的部署与调优计划（例如 A5 优先原生图与新量化特性，NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
+- 若探测为 **Atlas A5 / NVIDIA GPU / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `infer-rsi hardware-sizing`（屋顶线诊断），自动生成适配该硬件特性的部署与调优计划（例如 A5 优先原生图与新量化特性，NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
 
 ### 2.3 第三步：一次性向用户展示清单，用极简选择题拍板（每题必带推荐默认项）
 
@@ -88,13 +88,13 @@
 
 ## 五、Step 3 · 部署模型与快速体验 / 自主调优
 
-1. **安装零依赖通用工具链（提供 `infer-rsi` 命令及兼容别名 `mallm`）与编译纯 Rust 路由网关**：
+1. **安装零依赖通用工具链（提供 `infer-rsi` 命令）与编译纯 Rust 路由网关**：
    ```bash
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
 2. **若为 Atlas A3 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 与 [`vllm-ascend@a3/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md) 拉起 **最强较稳纯原生版本**（`v0.35.0` 无 `npugraph_ex` + 认证无损 5-Pack + `proxy_rs V2.13`），先快速跑通对话与目标场景体验，再按需逐步开启弹性休眠、`kv_both` 热切。
-3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `mallm bench v2` / `mallm hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
+3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
 ---
 
@@ -103,7 +103,7 @@
 部署完成后，请 Agent 一键拉起在线控制台并将可访问 URL 呈现给用户：
 
 ```bash
-mallm ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --port 18610
+infer-rsi ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --port 18610
 ```
 
 一屏聚合四大能力：**实时算力监控与弹性演示（Tab 1）× 能力全景与帕累托对比（Tab 2）× 交互式用户手册与数据集悬浮白皮书（Tab 3）× 研发路线演进实况与上游情报雷达（Tab 4，切至「工程诊断」解锁）**——并根据 `workspace_profile.json` 自动切换对应硬件/模型视图（非 A3×Qwen4 环境时，内置 A3×Qwen4 数据自动标注为官方参考样板）。

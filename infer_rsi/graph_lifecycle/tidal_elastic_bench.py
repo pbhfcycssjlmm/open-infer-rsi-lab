@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Tidal Elasticity Dedicated Benchmark (`mallm bench tidal-elastic`).
+"""Tidal Elasticity Dedicated Benchmark (`infer-rsi bench tidal-elastic`).
 
 Drives realistic 4-phase cloud tidal workloads (Steady -> Night Trough Sleep ->
 Traffic Spike Wake + 1ms P<->D Role Rebind -> Cool-down Recovery) and records a
@@ -148,7 +148,7 @@ def _make_demo_dies(
 def build_demo_tidal_report(cfg: TidalElasticBenchConfig | None = None) -> TidalElasticBenchReport:
     """Build a calibrated 4-phase 16-die tidal elasticity trace grounded in verified 910C metrics.
 
-    Used both for `mallm bench tidal-elastic --dry-run` verification and as the
+    Used both for `infer-rsi bench tidal-elastic --dry-run` verification and as the
     interactive customer demo playback trace when running off-cluster.
     """
     cfg = cfg or TidalElasticBenchConfig()
@@ -323,7 +323,7 @@ def build_demo_tidal_report(cfg: TidalElasticBenchConfig | None = None) -> Tidal
                 bench_id="comm_tidal_elastic_4phase",
                 status="running",
                 goal_profile="tidal_elastic",
-                command_summary="mallm ops tidal-bench --router-url <live>",
+                command_summary="infer-rsi ops tidal-bench --router-url <live>",
             ),
         )
         frames.append(snap.to_dict())

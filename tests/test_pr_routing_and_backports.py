@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Red-Green tests for ACM-ICPC PR routing (`mallm ops pr-route`) and community review back-ports."""
+"""Red-Green tests for ACM-ICPC PR routing (`infer-rsi ops pr-route`) and community review back-ports."""
 
 from __future__ import annotations
 

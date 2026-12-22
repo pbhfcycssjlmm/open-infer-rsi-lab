@@ -176,7 +176,7 @@ class TestLiveDemoDashboardAndTidalBench(unittest.TestCase):
         self.assertIn("J/tok", html)
         self.assertIn("商务演示", html)
         self.assertIn("工程诊断", html)
-        self.assertNotIn("运行 mallm ops", html)
+        self.assertNotIn("运行 infer-rsi ops", html)
         self.assertIn("AbortController", html)
         self.assertIn("visibilitychange", html)
         self.assertIn("能力全景 · Beyond InferenceX", html)

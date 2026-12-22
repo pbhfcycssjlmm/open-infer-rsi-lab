@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Dual-Track Benchmark Taxonomy & Feature-to-Bench Governance Catalog (`mallm bench catalog`).
+"""Dual-Track Benchmark Taxonomy & Feature-to-Bench Governance Catalog (`infer-rsi bench catalog`).
 
 Enforces two strictly separated benchmark tracks:
   1. Technical Bench (`technical`): Fast, single-variable diagnostic micro-benchmarks for engineers
@@ -51,7 +51,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="W1 24K 去重长文 KV 显存墙三臂消融",
         purpose="关闭前缀复用放大单卡 HBM KV 上限，验证权重减负(O30B/O34)向并发与吞吐的转化率",
         dataset_anchor="ds-longctx-kv-and-tidal",
-        entrypoint="mallm bench run --dataset 24k_unique_anti_apc --concurrencies 16,32,64",
+        entrypoint="infer-rsi bench run --dataset 24k_unique_anti_apc --concurrencies 16,32,64",
         key_metrics=("kv_tokens_capacity", "max_running", "tok_s_c64", "preemptions"),
         features_covered=("O30B_v3_O34_v2",),
         status="live_verified",
@@ -73,7 +73,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="O35 kv_both 持续流量亚毫秒原子热切探针",
         purpose="验证持续并发下 P<->D 角色热切时延、跨卡 RDMA KV Pull 精度一致性与零持久 HBM 泄漏",
         dataset_anchor="ds-longctx-kv-and-tidal",
-        entrypoint="mallm ops rebind-role + 8-thread continuous verifier",
+        entrypoint="infer-rsi ops rebind-role + 8-thread continuous verifier",
         key_metrics=("rebind_ms", "http_errors", "bit_exact_ratio", "hbm_delta_mb"),
         features_covered=("O35_kv_both", "Stage_E5_D2P_kv"),
         status="live_verified",
@@ -95,7 +95,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="多模态媒体 URL 前缀加权路由诊断微基准 (aibrix#3914)",
         purpose="构造共享多图/视频 URL + 短变化提问对抗流，对比纯字节切块与 0.90 媒体加权的亲和匹配率",
         dataset_anchor="synthetic_multimodal_shared_media_urls",
-        entrypoint="mallm bench catalog --run-media-url-bench",
+        entrypoint="infer-rsi bench catalog --run-media-url-bench",
         key_metrics=("raw_byte_match_ratio", "weighted_media_match_ratio", "affinity_gain_pp"),
         features_covered=("aibrix_3914_media_url_weight",),
         status="live_verified",
@@ -106,7 +106,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="Track G-LC 热休眠/暖唤醒与 0 重编图审计探针",
         purpose="测量 level=1 释放 HBM 容量、同片/跨片 DMA 唤醒耗时与 ACLGraph 0 重编守恒",
         dataset_anchor="ds-longctx-kv-and-tidal",
-        entrypoint="mallm ops sleep-cycle && mallm ops graph-audit",
+        entrypoint="infer-rsi ops sleep-cycle && infer-rsi ops graph-audit",
         key_metrics=("freed_hbm_gib", "wake_s", "recapture_count"),
         features_covered=("Track_GLC_sleep_wake", "O27E_to_O30A_pack"),
         status="live_verified",
@@ -118,7 +118,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="16 卡多租户 24K Zipf 真实开源 Agent 云集群基准",
         purpose="真实 5 大开源 Agent + 代码仓 120/240 租户洪峰，展示集群满载吞吐、防爆单与能效",
         dataset_anchor="ds-multitenant-24k",
-        entrypoint="mallm bench v2 --archetype multitenant_24k_zipf",
+        entrypoint="infer-rsi bench v2 --archetype multitenant_24k_zipf",
         key_metrics=("max_users", "tok_s_per_user", "tok_s_per_die", "tok_per_mw", "ttft_p95_ms"),
         features_covered=("O27E_to_O30A_pack", "proxy_rs_v213_dual_ledger", "O30B_v3_O34_v2"),
         status="live_verified",
@@ -129,7 +129,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="Suite 2 综合生产混合流量 + 30,000 请求 99.99% 长稳金印",
         purpose="模拟线上对话+Coding+RAG 混合流量与 7x24 长稳零错 SLA 准入",
         dataset_anchor="ds-suite2-mixed-prod",
-        entrypoint="python3 tools/mm_bench/qwen4_prod_bench.py --profile mixed_prod && mallm verify soak",
+        entrypoint="python3 tools/mm_bench/qwen4_prod_bench.py --profile mixed_prod && infer-rsi verify soak",
         key_metrics=("qps_sla_pass", "max_users", "tok_s_per_user", "tte_hours", "error_rate"),
         features_covered=("FA3_native_substrate", "O27E_to_O30A_pack"),
         status="live_verified",
@@ -140,7 +140,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="40K 重多模态多图 + 工具调用多轮生产基准",
         purpose="贴合真实视觉 Agent 生产(6-8 图 + 50-54% APC + 流式 FC + xgrammar)，检验图片路由与 P 侧提速",
         dataset_anchor="ds-suite3-mm-10k",
-        entrypoint="mallm bench v2 --archetype multimodal_40k_agent",
+        entrypoint="infer-rsi bench v2 --archetype multimodal_40k_agent",
         key_metrics=("max_users", "tok_s_per_user", "ttft_p95_ms", "p_apc_hit_pct", "fc_valid_pct"),
         features_covered=("aibrix_3914_media_url_weight", "O31_O31_V2_prefill"),
         status="live_verified",
@@ -151,7 +151,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="4 阶段潮汐弹性真实流量压测(波谷休眠 -> P/D 洪峰热切)",
         purpose="面向客户看板演示真实早晚潮汐下显存释放变现、暖唤醒与 0.26ms P<->D 角色重配 SLA 曲线",
         dataset_anchor="ds-longctx-kv-and-tidal",
-        entrypoint="mallm ops tidal-bench --router-url <url>",
+        entrypoint="infer-rsi ops tidal-bench --router-url <url>",
         key_metrics=("max_users", "tok_s_per_user", "freed_hbm_gib", "rebind_ms", "zero_err"),
         features_covered=("O35_kv_both", "Track_GLC_sleep_wake", "proxy_rs_v213_dual_ledger"),
         status="live_verified",
@@ -162,7 +162,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="FAST'25 Mooncake 真实多轮有状态 Agent 轨迹复现",
         purpose="零造轮子接入开源多轮 Agent 轨迹(含递增轮次/Think Time/历史回复)，验证 D->P 双向 KV 收益",
         dataset_anchor="ds-open-agent-multiturn",
-        entrypoint="mallm bench v2 --mooncake-trace <jsonl>",
+        entrypoint="infer-rsi bench v2 --mooncake-trace <jsonl>",
         key_metrics=("max_users", "tok_s_per_user", "turn_ttft_p50_ms", "effective_kv_reuse_pct"),
         features_covered=("Stage_E5_D2P_kv", "O30B_v3_O34_v2"),
         status="live_verified",

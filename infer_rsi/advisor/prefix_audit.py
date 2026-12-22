@@ -5,7 +5,7 @@
 Prior-art attribution:
 - Agent append-only prefix-cache discipline inspired by `agent-harness-cacheable-history`
   in `lxe/inference-optimization` (CC0-1.0).
-- Atlas A3 SuperKernel boundary rule (`MALLM-E014`) empirically verified on 910C.
+- Atlas A3 SuperKernel boundary rule (`INFER-RSI-E014`) empirically verified on 910C.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def audit_agent_harness_history(
     finding: CheckFinding | None = None
     if breaks:
         finding = CheckFinding(
-            code="MALLM-E015",
+            code="INFER-RSI-E015",
             severity=Severity.WARN if total_wasted_ssm < 8192 else Severity.ERROR,
             title="Agent harness broke append-only prefix cache history",
             message=(
@@ -170,7 +170,7 @@ def check_superkernel_multistream_guard(
     if tp_size != 1 or not (static_kern or super_kern):
         return None
     return CheckFinding(
-        code="MALLM-E014",
+        code="INFER-RSI-E014",
         severity=Severity.WARN,
         title="multistream_overlap_shared_expert fragments TP=1 Atlas A3 SuperKernel",
         message=(
@@ -244,7 +244,7 @@ def check_pd_tool_parser_parity(
         return None
 
     return CheckFinding(
-        code="MALLM-E016",
+        code="INFER-RSI-E016",
         severity=Severity.ERROR,
         title="Asymmetric Function Calling tool-call parser flags across PD Prefill and Decode",
         message=(

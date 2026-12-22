@@ -35,6 +35,6 @@
 
 在缺少客户真实业务分布前，盲目投入训练算力增训专用 Draft 模型的风险极高。我方 `infer_rsi` 工具链提供标准化、零猜测的 **1 天投机收益自动测算流程**：
 
-1. **盈亏线仿真**：`mallm spec breakeven` 基于真实目标模型与候选 Draft 步耗时，精确计算各并发下的接受长度盈亏线 $AL^*$（实机误差 `<3.3%`）；
-2. **KV 容量与硬件防呆**：`mallm spec kv-budget` 与 `mallm spec doctor` 在毫秒级校验 RoPE 几何、Driver 版本（`MALLM-E007`）、`REAL_PAGE_KV` 内存预算（`MALLM-E003`）与 `FA3` PD 约束；
+1. **盈亏线仿真**：`infer-rsi spec breakeven` 基于真实目标模型与候选 Draft 步耗时，精确计算各并发下的接受长度盈亏线 $AL^*$（实机误差 `<3.3%`）；
+2. **KV 容量与硬件防呆**：`infer-rsi spec kv-budget` 与 `infer-rsi spec doctor` 在毫秒级校验 RoPE 几何、Driver 版本（`INFER-RSI-E007`）、`REAL_PAGE_KV` 内存预算（`INFER-RSI-E003`）与 `FA3` PD 约束；
 3. **同机实测定型**：待客户接入真实业务数据集后，直接同机跑通原生 `MTP` 与 `dmtp-cf` 的吞吐/延迟/精度对照，用硬数据定型最具性价比的训推协同路线。

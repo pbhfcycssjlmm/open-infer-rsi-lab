@@ -28,10 +28,10 @@ DEFAULT_UPSTREAM_MODULES: tuple[str, ...] = (
     "vllm.v1.spec_decode.dflash",
 )
 
-DEFAULT_MALLM_FILES: tuple[str, ...] = (
-    "ascend_vllm/patch/platform/patch_mm_opt/qwen4_patch_registry.py",
-    "ascend_vllm/patch/platform/patch_mm_opt/qwen4_backbone_opt.py",
-    "ascend_vllm/patch/platform/patch_mm_opt/_backbone_gdn.py",
+DEFAULT_INFER_RSI_FILES: tuple[str, ...] = (
+    "infer_rsi/patch/platform/patch_mm_opt/qwen4_patch_registry.py",
+    "infer_rsi/patch/platform/patch_mm_opt/qwen4_backbone_opt.py",
+    "infer_rsi/patch/platform/patch_mm_opt/_backbone_gdn.py",
     "tools/mm_bench/auto_rsi_pipeline.py",
     "tools/mm_bench/infer_soak_guard.py",
     "docs/source/scripts/models/qwen4-35b-a3b/a3/w4a8/run_pd.sh",
@@ -39,8 +39,8 @@ DEFAULT_MALLM_FILES: tuple[str, ...] = (
 
 DRIFT_IMPACT_RULES: dict[str, dict[str, Any]] = {
     "cann_version": {
-        "error_codes": ["MALLM-E005", "MALLM-E007"],
-        "manual_anchors": [f"{MANUAL_PATH}#mallm-e005", f"{MANUAL_PATH}#mallm-e007"],
+        "error_codes": ["INFER-RSI-E005", "INFER-RSI-E007"],
+        "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e005", f"{MANUAL_PATH}#infer-rsi-e007"],
         "action": (
             "CANN toolkit version changed: verify ACLNN_CACHE_LIMIT=2048 MALLOC_ARENA_MAX=4 RSS slope "
             "(E005) and run c=4 spec-decode compatibility smoke for open DMTP weights (E007)."
@@ -48,35 +48,35 @@ DRIFT_IMPACT_RULES: dict[str, dict[str, Any]] = {
         "verify_cmd": "python3 tools/mm_bench/auto_rsi_pipeline.py safety-guard --spec-mode dmtp --max-num-seqs 12 --max-model-len 65536 --max-num-batched-tokens 2048",
     },
     "hdk_driver_version": {
-        "error_codes": ["MALLM-E007", "MALLM-E008"],
-        "manual_anchors": [f"{MANUAL_PATH}#mallm-e007", f"{MANUAL_PATH}#mallm-e008"],
+        "error_codes": ["INFER-RSI-E007", "INFER-RSI-E008"],
+        "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e007", f"{MANUAL_PATH}#infer-rsi-e008"],
         "action": "HDK Driver version changed: never mix pre/post-upgrade benchmark deltas; re-certify parallel A/B equivalence.",
         "verify_cmd": "python3 tools/mm_bench/auto_rsi_pipeline.py preflight",
     },
     "vllm_ascend.attention.gdn_attn_builder": {
-        "error_codes": ["MALLM-E001"],
-        "manual_anchors": [f"{MANUAL_PATH}#mallm-e001"],
+        "error_codes": ["INFER-RSI-E001"],
+        "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e001"],
         "action": (
             "Upstream GDN attention builder changed (SHA-256 drift): inspect real source diff & run "
             "qwen4_patch_registry --audit-layers to verify whether PR #25863 is native or bridge stays active."
         ),
-        "verify_cmd": "python3 -m ascend_vllm.patch.platform.patch_mm_opt.qwen4_patch_registry --audit-layers",
+        "verify_cmd": "python3 -m infer_rsi.patch.platform.patch_mm_opt.qwen4_patch_registry --audit-layers",
     },
     "vllm_ascend.attention.fa3_backend": {
-        "error_codes": ["MALLM-E004"],
-        "manual_anchors": [f"{MANUAL_PATH}#mallm-e004"],
+        "error_codes": ["INFER-RSI-E004"],
+        "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e004"],
         "action": "Upstream FA3 backend changed: re-verify DFLASH_FA3=0 isolation in disaggregated PD Mooncake mode (0x2a).",
         "verify_cmd": "python3 tools/mm_bench/auto_rsi_pipeline.py safety-guard --spec-mode dmtp --pd-mode",
     },
     "vllm_ascend.worker.v2.worker": {
-        "error_codes": ["MALLM-E008"],
-        "manual_anchors": [f"{MANUAL_PATH}#mallm-e008"],
+        "error_codes": ["INFER-RSI-E008"],
+        "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e008"],
         "action": "Upstream NPUWorker changed: check PR #26135 ACLGraph recapture auto-yield and worker patch compatibility.",
-        "verify_cmd": "python3 -m ascend_vllm.patch.platform.patch_mm_opt.qwen4_patch_registry --audit-layers",
+        "verify_cmd": "python3 -m infer_rsi.patch.platform.patch_mm_opt.qwen4_patch_registry --audit-layers",
     },
     "vllm.v1.spec_decode.dflash": {
-        "error_codes": ["MALLM-E006"],
-        "manual_anchors": [f"{MANUAL_PATH}#mallm-e006"],
+        "error_codes": ["INFER-RSI-E006"],
+        "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e006"],
         "action": "Upstream DFlash speculator changed: verify PR #75580 FULL ACLGraph capture sizes cover max concurrency.",
         "verify_cmd": "python3 tools/mm_bench/auto_rsi_pipeline.py preflight",
     },
@@ -195,7 +195,7 @@ def capture_env_fingerprint(
     repo_root: Path | None = None,
     *,
     upstream_modules: tuple[str, ...] = DEFAULT_UPSTREAM_MODULES,
-    mallm_files: tuple[str, ...] = DEFAULT_MALLM_FILES,
+    infer_rsi_files: tuple[str, ...] = DEFAULT_INFER_RSI_FILES,
     frozen_release: bool = False,
 ) -> dict[str, Any]:
     """Capture cryptographic SHA-256 fingerprint of image/CANN + hooked files + local code."""
@@ -207,12 +207,12 @@ def capture_env_fingerprint(
         "torch_npu_version": _pkg_version("torch-npu"),
         "cann_version": _detect_cann_version(),
         "hdk_driver_version": _detect_driver_version(),
-        "mallm_git": _git_info(root),
+        "infer_rsi_git": _git_info(root),
         "upstream_hooked_modules": {m: _module_source_sha(m) for m in upstream_modules},
-        "mallm_guarded_files": {rel: sha256_file(root / rel) for rel in mallm_files},
+        "infer_rsi_guarded_files": {rel: sha256_file(root / rel) for rel in infer_rsi_files},
     }
     gdn_contract: dict[str, Any] = {"status": "SKIPPED_REGISTRY_UNAVAILABLE", "safe": None}
-    reg_path = root / "ascend_vllm" / "patch" / "platform" / "patch_mm_opt" / "qwen4_patch_registry.py"
+    reg_path = root / "infer_rsi" / "patch" / "platform" / "patch_mm_opt" / "qwen4_patch_registry.py"
     if reg_path.is_file():
         try:
             spec = importlib.util.spec_from_file_location("_qwen4_patch_registry_sideeffect_free", reg_path)
@@ -265,38 +265,38 @@ def diff_fingerprints(baseline: dict[str, Any], current: dict[str, Any]) -> dict
         if rule and rule_key not in seen_rules:
             seen_rules.add(rule_key)
             actions.append({"trigger": key, **rule})
-        elif key.startswith("mallm_guarded_files:") or key.startswith("mallm_git:"):
-            if "mallm_local_code" not in seen_rules:
-                seen_rules.add("mallm_local_code")
+        elif key.startswith("infer_rsi_guarded_files:") or key.startswith("infer_rsi_git:"):
+            if "infer_rsi_local_code" not in seen_rules:
+                seen_rules.add("infer_rsi_local_code")
                 actions.append({
-                    "trigger": key, "error_codes": ["MALLM-E008"],
-                    "manual_anchors": [f"{MANUAL_PATH}#mallm-e008"],
-                    "action": "Local mallm patch/guard code changed: re-run zero-NPU unit tests + safety-guard and refresh lockfile after verification.",
+                    "trigger": key, "error_codes": ["INFER-RSI-E008"],
+                    "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e008"],
+                    "action": "Local infer-rsi patch/guard code changed: re-run zero-NPU unit tests + safety-guard and refresh lockfile after verification.",
                     "verify_cmd": "python3 -m unittest tests/mm/test_auto_rsi_pipeline.py tests/mm/test_env_fingerprint.py -v",
                 })
         elif "default_generic" not in seen_rules:
             seen_rules.add("default_generic")
             actions.append({
-                "trigger": key, "error_codes": ["MALLM-E008"],
-                "manual_anchors": [f"{MANUAL_PATH}#mallm-e008"],
+                "trigger": key, "error_codes": ["INFER-RSI-E008"],
+                "manual_anchors": [f"{MANUAL_PATH}#infer-rsi-e008"],
                 "action": f"Stack component `{key}` drifted from verified lockfile: inspect diff and run preflight + safety-guard before launch.",
                 "verify_cmd": "python3 tools/mm_bench/auto_rsi_pipeline.py preflight",
             })
     drifted = len(changed) > 0
     return {
         "verdict": "FINGERPRINT_DRIFT" if drifted else "FINGERPRINT_MATCH",
-        "drifted": drifted, "error_code": "MALLM-E008" if drifted else None,
+        "drifted": drifted, "error_code": "INFER-RSI-E008" if drifted else None,
         "baseline_sha256": baseline.get("stack_sha256"), "current_sha256": current.get("stack_sha256"),
         "changed_count": len(changed), "changed_components": changed,
-        "agent_action_items": actions, "manual_ref": f"{MANUAL_PATH}#mallm-e008",
+        "agent_action_items": actions, "manual_ref": f"{MANUAL_PATH}#infer-rsi-e008",
     }
 
 
 def format_agent_alert_card(diff_rep: dict[str, Any]) -> str:
     if not diff_rep["drifted"]:
-        return f"[MALLM-BEACON:FINGERPRINT-OK] stack_sha256={str(diff_rep['current_sha256'])[:16]} matches verified lockfile."
+        return f"[INFER-RSI-BEACON:FINGERPRINT-OK] stack_sha256={str(diff_rep['current_sha256'])[:16]} matches verified lockfile."
     lines = [
-        f"[MALLM-CODE:E008][FINGERPRINT-DRIFT] {diff_rep['changed_count']} stack component(s) changed "
+        f"[INFER-RSI-CODE:E008][FINGERPRINT-DRIFT] {diff_rep['changed_count']} stack component(s) changed "
         f"({str(diff_rep['baseline_sha256'])[:12]} -> {str(diff_rep['current_sha256'])[:12]}).",
         f"  Manual: {diff_rep['manual_ref']}",
         "  Changed:",

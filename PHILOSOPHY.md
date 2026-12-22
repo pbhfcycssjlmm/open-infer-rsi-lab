@@ -29,7 +29,7 @@
 - 开工第一步必须自动采集软硬件栈指纹；清晰分离可移植控制面与芯片相关内核，动态探测 CPU / NUMA 拓扑而非硬编码绑核，并在每台新机型/新主机画像上重新锚定同源基线，严禁跨机混算增量。
 
 ## 7. 目标 × 手段 × 底座三元协同（70/30 配比与每小时社区闭环）
-- **70% P0 主线（目标与手段）**：绝对最高优先级投入云推理服务核心竞争力（真实场景性价比、洪峰弹性 SLA、多模型多机型快速迁移）与自动化优化工程体系（`mallm` 零 NPU 工具底座、纯 Rust 网关、自动化压测与寻优闭环）。
+- **70% P0 主线（目标与手段）**：绝对最高优先级投入云推理服务核心竞争力（真实场景性价比、洪峰弹性 SLA、多模型多机型快速迁移）与自动化优化工程体系（`infer-rsi` 零 NPU 工具底座、纯 Rust 网关、自动化压测与寻优闭环）。
 - **30% P1 基础（社区与下一代底座）**：绝不远离开源社区——对全部**未过时**的社区 PR 保持**每小时巡检与积极响应**，以高质量贡献反哺视野、磨炼代码上限并削减本地补丁债；但其执行优先级严格服从 P0 云服务主线，绝不本末倒置。
 
 ## 8. `1 + N + 1` 对外表达与受众严格隔离
@@ -44,7 +44,7 @@
 
 1. **只追求特性可信级，零标题党、零人为造景**：坚持同源对照与真实负载；哪怕实测得出负结果（如实证 `level=1` 休眠是百 GiB 显存弹性容量释放而非空载静态节电），也第一时间按物理本质修正口径并反哺架构设计。
 2. **拒绝在过时架构上雕花，评估有利即果断“改朝换代”**：客户虽不关心底层技术名字，但过时、散乱的底座会直接锁死优化上限，并阻碍能力向新机型（A5/A6）与新模型快速迁移。正如我们在投入 C++ 一段时间后看准 Rust 长期潜力即果断全面拥抱 Rust：
-   - 对预计退场的过渡底座（如 FIA、`npugraph_ex`），已有成果**留存本地 `mallm` 变现、上游停止演进**；
+   - 对预计退场的过渡底座（如 FIA、`npugraph_ex`），已有成果**留存本地 `infer-rsi` 变现、上游停止演进**；
    - 对下一代先进底座（`FA3`/`FA_v1` 设备侧 tiling、纯 `VllmInductorPass` + `Triton-Ascend` + 原生 AOT 序列化、不依赖 `npugraph_ex` 的统一图与内存池生命周期 `Track G-LC`），积极跟踪并实机评估——**一旦证实对云服务有利，即不遗余力推进底座升级与上游共建**。
 
 ## 10. 哲学落地与机械门禁联动矩阵（反空谈红线）
@@ -53,12 +53,12 @@
 
 | 原则 | 自动触发时机 | 机械门禁 / 可执行代码（违反直接拦截） | 对应真源产物 |
 |---|---|---|---|
-| **§1 定位先行与双轨 Bench** | 接入新模型 / 新优化入库前 | `mallm bench v2`（模型-场景适配）+ `mallm bench catalog --audit`（强制每特性配齐**技术型诊断 Bench** + **商务型真实生产 Bench**） | `《For 客户》§2`、`benchmark_datasets_and_oracle_spec.md` §0 |
-| **§2 三维铁三角** | 候选晋级与交付验收 | `mallm verify mme`（`±2σ` + `FiniteBettingCS`）+ `soak_9999` + `MALLM-E001..E015` + `mallm selftest`（`34/34`） | 排障手册、长稳与精度台账 |
-| **§3 第一性原理与 SLA 口径** | 每次架构诊断 / 对外展示 | `mallm hardware-sizing`（双墙帕累托 + `最大用户数 @ tokens/s/user`）+ `roofline_oracle.classify_live_roofline_regime`（在线看板实时屋顶线）+ `mallm ops auto-calibrate` | 实时监控看板、`《For 客户》§1.5` |
-| **§4 实证与防腐** | 每次提交 / 新增热补丁 | `mallm ops anti-rot`（`PATCH_LIFECYCLE.json` 退场条款 + 变异体单测检查）+ `mallm ops sanitize` + `106/106` Python & `9/9` Rust 单测 | `PATCH_LIFECYCLE.json`、单测套件 |
+| **§1 定位先行与双轨 Bench** | 接入新模型 / 新优化入库前 | `infer-rsi bench v2`（模型-场景适配）+ `infer-rsi bench catalog --audit`（强制每特性配齐**技术型诊断 Bench** + **商务型真实生产 Bench**） | `《For 客户》§2`、`benchmark_datasets_and_oracle_spec.md` §0 |
+| **§2 三维铁三角** | 候选晋级与交付验收 | `infer-rsi verify mme`（`±2σ` + `FiniteBettingCS`）+ `soak_9999` + `INFER-RSI-E001..E015` + `infer-rsi selftest`（`34/34`） | 排障手册、长稳与精度台账 |
+| **§3 第一性原理与 SLA 口径** | 每次架构诊断 / 对外展示 | `infer-rsi hardware-sizing`（双墙帕累托 + `最大用户数 @ tokens/s/user`）+ `roofline_oracle.classify_live_roofline_regime`（在线看板实时屋顶线）+ `infer-rsi ops auto-calibrate` | 实时监控看板、`《For 客户》§1.5` |
+| **§4 实证与防腐** | 每次提交 / 新增热补丁 | `infer-rsi ops anti-rot`（`PATCH_LIFECYCLE.json` 退场条款 + 变异体单测检查）+ `infer-rsi ops sanitize` + `106/106` Python & `9/9` Rust 单测 | `PATCH_LIFECYCLE.json`、单测套件 |
 | **§5 实验效率** | 每次实机实验前 | `rsi-experiment-velocity`（AST 热切定级 + 持久缓存 + `60s` 快速失败）+ `kernel-artifact` | `campaign_ledger.jsonl` |
-| **§6 指纹隔离** | 跨机开工第一步 | `mallm preflight`（`env_fingerprint.py`、`check_agent_capabilities.py`）+ `host_profile` 强隔离 | `RELEASE_FINGERPRINT_SEAL.json` |
-| **§7 70/30 协同与分层开源** | 日常排期与每小时巡检 | 主线 P0 云服务队列优先 + `0 * * * *` 社区巡检 + **3 档开源边界**（引擎底座必推 `vllm/vllm-ascend`；同栈 `vllm-router` 仅做轻量协议对齐；异构 `aibrix/llm-d/3FS` 只吸收借鉴、核心路由与防爆单护城河留在 `mallm`） | `ROADMAP.md` Stage E、《检视》路由台 |
-| **§8 受众隔离** | 每次文档变更提交 | `mallm ops docs-sync`（`check_philosophy_and_references` 机械拦截客户文档内部话术、断链与孤儿文档）+ `test_philosophy_linkage.py` | `《For 客户》`/`《For 开发者》`/`references/` |
+| **§6 指纹隔离** | 跨机开工第一步 | `infer-rsi preflight`（`env_fingerprint.py`、`check_agent_capabilities.py`）+ `host_profile` 强隔离 | `RELEASE_FINGERPRINT_SEAL.json` |
+| **§7 70/30 协同与分层开源** | 日常排期与每小时巡检 | 主线 P0 云服务队列优先 + `0 * * * *` 社区巡检 + **3 档开源边界**（引擎底座必推 `vllm/vllm-ascend`；同栈 `vllm-router` 仅做轻量协议对齐；异构 `aibrix/llm-d/3FS` 只吸收借鉴、核心路由与防爆单护城河留在 `infer-rsi`） | `ROADMAP.md` Stage E、《检视》路由台 |
+| **§8 受众隔离** | 每次文档变更提交 | `infer-rsi ops docs-sync`（`check_philosophy_and_references` 机械拦截客户文档内部话术、断链与孤儿文档）+ `test_philosophy_linkage.py` | `《For 客户》`/`《For 开发者》`/`references/` |
 | **§9 改朝换代** | 底座选型与架构演进 | 纯 Rust `proxy_rs` V2.11 替代 C++ 过渡代理；架构半衰期审查（FIA/`npugraph_ex` 留存本地、上游停演）；实机 A/B 评估 `FA3`/原生 FX-Triton/`Track G-LC` | `proxy_rs` V2.11、`ascend_unified_graph_lifecycle_rfc.md` |

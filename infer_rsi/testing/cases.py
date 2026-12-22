@@ -78,9 +78,9 @@ def _red_002_whitespace_plugins() -> CaseExecutionResult:
 def _red_015_dual_pkg_platform_only_plugins() -> CaseExecutionResult:
     rep = run_preflight_doctor(
         DoctorRequest(spec_mode="mtp", max_num_seqs=16, decode_cg_max=16, is_pd=True),
-        env=_clean_env(VLLM_PLUGINS="ascend_vllm"),
+        env=_clean_env(VLLM_PLUGINS="infer_rsi"),
     )
-    return CaseExecutionResult(int(rep.exit_code), _codes_of(rep), "dual-pkg VLLM_PLUGINS=ascend_vllm blocked")
+    return CaseExecutionResult(int(rep.exit_code), _codes_of(rep), "dual-pkg VLLM_PLUGINS=infer_rsi blocked")
 
 
 def _red_016_employee_id_leak() -> CaseExecutionResult:
@@ -217,7 +217,7 @@ def _green_008_bundle_manifest_and_verify() -> CaseExecutionResult:
 
 
 def _green_007_full_dual_pkg_plugin_allowlist() -> CaseExecutionResult:
-    full = "ascend_vllm,ascend_model,ascend_model_loader,ascend_service_profiling,ascend_kv_connector"
+    full = "infer_rsi,ascend_model,ascend_model_loader,ascend_service_profiling,ascend_kv_connector"
     rep = run_preflight_doctor(
         DoctorRequest(spec_mode="mtp", max_num_seqs=16, decode_cg_max=16, is_pd=True),
         env=_clean_env(VLLM_PLUGINS=full),
@@ -310,7 +310,7 @@ def _red_013_fingerprint_drift() -> CaseExecutionResult:
     mutated["components"]["cann_version"] = "9.9.9-simulated-drift"
     rep = diff_fingerprints(base, mutated)
     codes = (rep["error_code"],) if rep.get("error_code") else ()
-    return CaseExecutionResult(3 if rep["drifted"] else 0, codes, "CANN version drift -> MALLM-E008")
+    return CaseExecutionResult(3 if rep["drifted"] else 0, codes, "CANN version drift -> INFER-RSI-E008")
 
 
 def _red_014_sanitize_leak() -> CaseExecutionResult:
@@ -414,29 +414,29 @@ def _green_006_clean_fingerprint_and_hygiene() -> CaseExecutionResult:
 BUILTIN_POSTMORTEM_CASES: tuple[PostmortemCase, ...] = (
     PostmortemCase("RED-001", "RED", "advisor", "Partial VLLM_PLUGINS=ascend drops ascend_model", "192-TierD / PR#27156", (2,), ("VLLM-PLUGINS-PARTIAL",), _red_001_partial_plugins),
     PostmortemCase("RED-002", "RED", "advisor", "Comma-space VLLM_PLUGINS='ascend, ascend_model' skips ascend_model", "PR#27156 review", (2,), ("VLLM-PLUGINS-PARTIAL",), _red_002_whitespace_plugins),
-    PostmortemCase("RED-003", "RED", "advisor", "Decode ACLGraph ceiling < max_num_seqs causes latency cliff", "MALLM-E006 / 192-TierB", (2,), ("MALLM-E006",), _red_003_aclgraph_cliff),
-    PostmortemCase("RED-004", "RED", "advisor", "HDK Driver 26.1.3 unstable under DMTP (507035)", "MALLM-E007 / new1", (2,), ("MALLM-E007",), _red_004_driver_2613_dmtp),
-    PostmortemCase("RED-005", "RED", "advisor", "V1 PD-DMTP blocked without C8_HeadFold", "MALLM-E003 / 3-Walls", (2,), ("MALLM-E003",), _red_005_pd_dmtp_v1),
-    PostmortemCase("RED-006", "RED", "advisor", "Standalone DMTP batched>2048 risks early_eos / 507035", "MALLM-E004 / TierA", (2,), ("MALLM-E004",), _red_006_dmtp_batched_4096),
+    PostmortemCase("RED-003", "RED", "advisor", "Decode ACLGraph ceiling < max_num_seqs causes latency cliff", "INFER-RSI-E006 / 192-TierB", (2,), ("INFER-RSI-E006",), _red_003_aclgraph_cliff),
+    PostmortemCase("RED-004", "RED", "advisor", "HDK Driver 26.1.3 unstable under DMTP (507035)", "INFER-RSI-E007 / new1", (2,), ("INFER-RSI-E007",), _red_004_driver_2613_dmtp),
+    PostmortemCase("RED-005", "RED", "advisor", "V1 PD-DMTP blocked without C8_HeadFold", "INFER-RSI-E003 / 3-Walls", (2,), ("INFER-RSI-E003",), _red_005_pd_dmtp_v1),
+    PostmortemCase("RED-006", "RED", "advisor", "Standalone DMTP batched>2048 risks early_eos / 507035", "INFER-RSI-E004 / TierA", (2,), ("INFER-RSI-E004",), _red_006_dmtp_batched_4096),
     PostmortemCase("RED-007", "RED", "spec", "C8_HeadFold without REAL_PAGE_KV causes 1020 MiB FIA copy OOM", "V2 Track-C Arm1", (2,), ("SPEC_C8_REQUIRES_REAL_PAGE_KV",), _red_007_c8_missing_real_page_kv),
     PostmortemCase("RED-008", "RED", "spec", "Disaggregated PD with DFLASH_FA3=1 triggers 0x2a", "Mooncake PD 0x2a", (2,), ("SPEC_FA3_MOONCAKE_0X2A",), _red_008_pd_fa3_0x2a),
     PostmortemCase("RED-009", "RED", "spec", "Draft head_dim=64 partial_rotary_factor=0.5 RoPE mismatch", "V2 Draft-Studio", (2,), ("SPEC_ROPE_DIM_MISMATCH",), _red_009_rope_geometry_mismatch),
     PostmortemCase("RED-010", "RED", "bench", "Cross-host 320vcpu vs 192vcpu delta mixing forbidden", "Multi-Host Isolation", (2,), ("BENCH_HOST_PROFILE_MISMATCH",), _red_010_cross_host_bench_mix),
     PostmortemCase("RED-011", "RED", "verify", "MME -3% hard drop and outside ±2sigma lossless claim blocked", "MME Lossless Gate", (2,), ("VERIFY_MME_HARD_GATE", "VERIFY_MME_LOSSLESS_BAND"), _red_011_mme_gate_and_lossless),
-    PostmortemCase("RED-012", "RED", "verify", "Unbounded ACLNN cache +827 MB/h RSS leak breaches 168h TTE", "MALLM-E005 / Soak", (2,), ("VERIFY_SOAK_TTE",), _red_012_soak_rss_leak),
-    PostmortemCase("RED-013", "RED", "ops", "Stack/CANN SHA-256 drift triggers MALLM-E008 Action Card", "MALLM-E008 / Seal", (3,), ("MALLM-E008",), _red_013_fingerprint_drift),
+    PostmortemCase("RED-012", "RED", "verify", "Unbounded ACLNN cache +827 MB/h RSS leak breaches 168h TTE", "INFER-RSI-E005 / Soak", (2,), ("VERIFY_SOAK_TTE",), _red_012_soak_rss_leak),
+    PostmortemCase("RED-013", "RED", "ops", "Stack/CANN SHA-256 drift triggers INFER-RSI-E008 Action Card", "INFER-RSI-E008 / Seal", (3,), ("INFER-RSI-E008",), _red_013_fingerprint_drift),
     PostmortemCase("RED-014", "RED", "ops", "Private IP or local path leak blocked by sanitization redline", "Git Redline Guard", (2,), ("OPS_PRIVATE_IPV4",), _red_014_sanitize_leak),
-    PostmortemCase("RED-015", "RED", "advisor", "Dual-package VLLM_PLUGINS=ascend_vllm drops general plugins", "192-TierD #207", (2,), ("VLLM-PLUGINS-PARTIAL",), _red_015_dual_pkg_platform_only_plugins),
+    PostmortemCase("RED-015", "RED", "advisor", "Dual-package VLLM_PLUGINS=infer_rsi drops general plugins", "192-TierD #207", (2,), ("VLLM-PLUGINS-PARTIAL",), _red_015_dual_pkg_platform_only_plugins),
     PostmortemCase("RED-016", "RED", "ops", "Employee ID literal blocked by sanitization redline", "Git/GitHub Privacy Guard", (2,), ("OPS_EMPLOYEE_ID",), _red_016_employee_id_leak),
     PostmortemCase("RED-017", "RED", "trace", "Wrapper-only PyTorch Profiler trace flagged instead of false 100% compute PASS", "old SDK E2E", (1,), ("TRACE_EMPTY_WRAPPER_ONLY",), _red_017_wrapper_only_trace_false_pass),
     PostmortemCase("RED-018", "RED", "advisor", "Unsupported CANN<9.2 & strict HDK driver drift blocked at pre-flight", "Env Preflight Seal", (2,), ("ENV-CANN-UNSUPPORTED", "ENV-DRIVER-DRIFT"), _red_018_env_cann_and_strict_driver_drift),
     PostmortemCase("RED-019", "RED", "bench", "Bench harness/dataset digest drift and output repetition loops blocked", "Anti-Reward-Hacking V1.3", (2,), ("BENCH_HARNESS_DRIFT", "BENCH_DATASET_DRIFT"), _red_019_bench_proof_drift_and_degenerate_output),
     PostmortemCase("RED-020", "RED", "ops", "Floating :nightly container tag blocked in certified release bundle", "Image Repro Guard", (2,), ("OPS_BUNDLE_MUTABLE_IMAGE",), _red_020_mutable_nightly_bundle_tag),
-    PostmortemCase("RED-021", "RED", "advisor", "Hybrid APC MBT=2048 Mamba block truncation & 3x cold-JIT TTFT spike caught", "O3B / O2 Discovery", (2,), ("MALLM-E009", "ANOMALY_COLD_JIT_CONTAMINATION"), _red_021_mamba_chunk_truncation_and_cold_jit),
-    PostmortemCase("RED-022", "RED", "advisor", "Mooncake PD BLNHC layout blocked & MME >+2sigma passes lossless gate", "O4 / ArmE Discovery", (2,), ("MALLM-E010",), _red_022_mooncake_pd_nhd_layout_and_mme_upper_tail),
-    PostmortemCase("RED-023", "RED", "ops", "SIGKILL (52GB driver HBM leak) & fuser (SFS D-state) hazards blocked", "HDK 26.1.3 #253 / old SFS", (2,), ("MALLM-E011",), _red_023_sigkill_fuser_launcher_hazards),
-    PostmortemCase("RED-024", "RED", "ops", "Post-capture live-serving static_kernel_compile 35s stall detected", "O9 6P+2D / PR#28", (2,), ("MALLM-E012",), _red_024_post_capture_static_kernel_stall),
-    PostmortemCase("RED-025", "RED", "ops", "Thinking mode without --reasoning-parser silently strips special </think>", "O17 Qwen4 MME", (2,), ("MALLM-E013",), _red_025_special_think_tokens_missing_reasoning_parser),
+    PostmortemCase("RED-021", "RED", "advisor", "Hybrid APC MBT=2048 Mamba block truncation & 3x cold-JIT TTFT spike caught", "O3B / O2 Discovery", (2,), ("INFER-RSI-E009", "ANOMALY_COLD_JIT_CONTAMINATION"), _red_021_mamba_chunk_truncation_and_cold_jit),
+    PostmortemCase("RED-022", "RED", "advisor", "Mooncake PD BLNHC layout blocked & MME >+2sigma passes lossless gate", "O4 / ArmE Discovery", (2,), ("INFER-RSI-E010",), _red_022_mooncake_pd_nhd_layout_and_mme_upper_tail),
+    PostmortemCase("RED-023", "RED", "ops", "SIGKILL (52GB driver HBM leak) & fuser (SFS D-state) hazards blocked", "HDK 26.1.3 #253 / old SFS", (2,), ("INFER-RSI-E011",), _red_023_sigkill_fuser_launcher_hazards),
+    PostmortemCase("RED-024", "RED", "ops", "Post-capture live-serving static_kernel_compile 35s stall detected", "O9 6P+2D / PR#28", (2,), ("INFER-RSI-E012",), _red_024_post_capture_static_kernel_stall),
+    PostmortemCase("RED-025", "RED", "ops", "Thinking mode without --reasoning-parser silently strips special </think>", "O17 Qwen4 MME", (2,), ("INFER-RSI-E013",), _red_025_special_think_tokens_missing_reasoning_parser),
     PostmortemCase("GREEN-001", "GREEN", "advisor", "320vcpu 3P+1D Crown V23.1 certified hygiene passes", "Crown V23.1", (0,), (), _green_001_320vcpu_crown_v23),
     PostmortemCase("GREEN-002", "GREEN", "advisor", "192vcpu prod PD routes to multi-cell 3P+1D sweet spot", "192vcpu TierB", (0,), (), _green_002_192vcpu_multicell_sweet_spot),
     PostmortemCase("GREEN-003", "GREEN", "spec", "C8_HeadFold + REAL_PAGE_KV + FA3=0 passes spec doctor", "V2 Track-C PD", (0,), (), _green_003_c8_real_page_kv_safe),

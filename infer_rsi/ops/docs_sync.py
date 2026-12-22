@@ -12,7 +12,7 @@ from typing import Any
 
 BEGIN_MARKER = "<!-- BEGIN_AUTO_GENERATED_ERROR_CATALOG -->"
 END_MARKER = "<!-- END_AUTO_GENERATED_ERROR_CATALOG -->"
-CODE_RE = re.compile(r"MALLM-(?:CODE:)?(E\d{3})")
+CODE_RE = re.compile(r"INFER-RSI-(?:CODE:)?(E\d{3})")
 
 DEFAULT_CODE_GLOBS: tuple[str, ...] = (
     "infer_rsi/**/*.py",
@@ -35,7 +35,7 @@ def load_catalog(repo_root: Path) -> dict[str, Any]:
 
 
 def render_error_catalog_md(catalog: dict[str, Any]) -> str:
-    """Deterministically render the 1-to-1 MALLM-E001..E00N manual sections."""
+    """Deterministically render the 1-to-1 INFER-RSI-E001..E00N manual sections."""
     lines: list[str] = [
         BEGIN_MARKER,
         "> 以下索引表由 [`infer_rsi/data/error_code_catalog.json`](../infer_rsi/data/error_code_catalog.json) 通过 `infer-rsi ops docs-sync` 自动生成，严禁手工改写本区块。",
@@ -74,7 +74,7 @@ def apply_rendered_catalog(manual_text: str, rendered_block: str) -> str:
 
 
 def scan_code_error_codes(repo_root: Path, globs: tuple[str, ...] = DEFAULT_CODE_GLOBS) -> dict[str, list[str]]:
-    """Return {MALLM-E00X: [relative_paths...]} for all codes emitted in code/scripts."""
+    """Return {INFER-RSI-E00X: [relative_paths...]} for all codes emitted in code/scripts."""
     found: dict[str, set[str]] = {}
     for pattern in globs:
         for p in sorted(repo_root.glob(pattern)):
@@ -83,7 +83,7 @@ def scan_code_error_codes(repo_root: Path, globs: tuple[str, ...] = DEFAULT_CODE
             txt = p.read_text(encoding="utf-8", errors="ignore")
             rel = str(p.relative_to(repo_root))
             for m in CODE_RE.finditer(txt):
-                code = f"MALLM-{m.group(1)}"
+                code = f"INFER-RSI-{m.group(1)}"
                 found.setdefault(code, set()).add(rel)
     return {k: sorted(v) for k, v in sorted(found.items())}
 
@@ -260,7 +260,7 @@ def run_docs_sync_cli(argv: list[str] | None = None, *, default_repo_root: Path 
         cur_txt = manual_p.read_text(encoding="utf-8") if manual_p.is_file() else ""
         updated = apply_rendered_catalog(cur_txt, render_error_catalog_md(catalog))
         manual_p.write_text(updated, encoding="utf-8")
-        print(f"[MALLM-BEACON:DOCS-GENERATED] synced {len(catalog['entries'])} error codes -> {manual_p}")
+        print(f"[INFER-RSI-BEACON:DOCS-GENERATED] synced {len(catalog['entries'])} error codes -> {manual_p}")
         return 0
     rep = check_docs_pipeline(root)
     print(json.dumps(rep, indent=2, ensure_ascii=False))

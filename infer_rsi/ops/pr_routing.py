@@ -3,7 +3,7 @@
 """ACM-ICPC Optimal Committer Aggregation & Fault-Tolerant PR Routing Tool.
 
 Extracts exact minimum-reviewer PR routing into a standalone zero-dependency
-mallm CLI (`mallm ops pr-route`) combining three classic algorithms:
+infer-rsi CLI (`infer-rsi ops pr-route`) combining three classic algorithms:
   1. Exact Bitmask Branch-and-Bound Minimum Set Cover (dominated-set pruning +
      MRV branching + admissible fractional lower bound ceil(|U'| / max_gain)).
   2. Binary Search + Dinic Max-Flow (provably optimal min-max reviewer load L*).

@@ -6,7 +6,7 @@
 
 ## 0. 双轨 Bench 管理体系：技术型 Bench vs 商务型 Bench（强制登记）
 
-所有评测与优化验证严格划分为**双轨**，通过 `mallm bench catalog --audit`（源码 `infer_rsi/bench/catalog.py`）机械管控——**凡新增优化特性，必须同时登记对应的「技术型 Bench」与「商务型 Bench」，缺一不可**：
+所有评测与优化验证严格划分为**双轨**，通过 `infer-rsi bench catalog --audit`（源码 `infer_rsi/bench/catalog.py`）机械管控——**凡新增优化特性，必须同时登记对应的「技术型 Bench」与「商务型 Bench」，缺一不可**：
 
 | 轨道类型 | 目标受众 | 核心职责与设计原则 | 典型示例（对应实机/零卡入口） | 对外引用红线 |
 |---|---|---|---|---|
@@ -113,14 +113,14 @@
   - `Arm A（Arm1+O32 基线）`：`KV=1,220,805 tokens`、`max_running=36`、满载 `c=64` **`349.8 tok/s`**（`TPOT p50 56.13ms`）；
   - `Arm B（+O30B v3, -803.7MB）`：`KV=1,277,160 (+4.6%)`、`max_running=38 (+5.6%)`、满载 `c=64` **`356.0 tok/s (+1.8%)`**（`TPOT p50 55.65ms`）；
   - `Arm C（+O30B v3 + O34 v2, -2.08GB）`：`KV=1,318,318 (+8.0%)`、`max_running=39 (+8.3%)`、满载 `c=64` **`387.8 tok/s (+10.9%)`**（`TPOT p50 57.20ms`）— `O30B` 贡献并发头裕主力，`O34 v2` 叠加草稿计算加速贡献 `+9.1pp` 吞吐主力。
-- **潮汐弹性 4 阶段集（`mallm ops tidal-bench`）**：`阶段 1 稳态 8P+8D → 阶段 2 低谷 4 卡 level=1 休眠释 212 GiB → 阶段 3 突发洪峰 2.68s 暖唤醒 + 0.8ms kv_both 切 7P+9D → 阶段 4 退峰回归 8P+8D`，全程零报错零断流并直连实时监控看板回放
+- **潮汐弹性 4 阶段集（`infer-rsi ops tidal-bench`）**：`阶段 1 稳态 8P+8D → 阶段 2 低谷 4 卡 level=1 休眠释 212 GiB → 阶段 3 突发洪峰 2.68s 暖唤醒 + 0.8ms kv_both 切 7P+9D → 阶段 4 退峰回归 8P+8D`，全程零报错零断流并直连实时监控看板回放
 
 ---
 
 ## 3. 客户自有业务数据集 1 天快速接入
 
 - **接入方式**：提供脱敏真实业务回放样本（标准 JSONL，每行含 `prompt` / `messages` 与 `max_tokens`）；
-- **自动产出**：通过 `mallm bench v2` 与 `compute_oracle_prefix_ceiling()` 在 **1 天内** 自动测算：
+- **自动产出**：通过 `infer-rsi bench v2` 与 `compute_oracle_prefix_ceiling()` 在 **1 天内** 自动测算：
   1. 真实业务的输入/输出长度分位数分布（P50 / P90 / P99）；
   2. 不同 KV 块大小（`640` vs `1152`）下的固有理论缓存命中率上限 $r_{\text{oracle}}$ 与工作集 HBM 压力；
   3. 实测双端缓存捕获率 $\eta_P / \eta_D$、最优 `P:D` 拓扑配比及 `MTP=1/2` 性价比选型。

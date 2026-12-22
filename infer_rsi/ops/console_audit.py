@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Mechanical Self-Audit Gate preventing rot in the All-in-One Live Console.
 
-Enforces 5 deterministic invariants wired straight into `mallm ops anti-rot`:
+Enforces 5 deterministic invariants wired straight into `infer-rsi ops anti-rot`:
   C1. Catalog <-> Expected-Outcome 100% parity (zero orphan or missing bench targets).
   C2. Dataset anchor integrity (`points` & `sizing_guide` -> `dataset_cards` D1..D8).
   C3. Executive UI hygiene (zero `<canvas>`, zero raw CLI hints, inline SVG, self-healing
@@ -68,7 +68,7 @@ def audit_console_anti_rot(repo_root: Path) -> list[dict[str, Any]]:
 
     # C3: Executive UI hygiene & JS syntax check
     html = render_live_dashboard_html(live=False)
-    for forbidden, code in (("<canvas", "CONSOLE_LEGACY_CANVAS"), ("运行 mallm ops", "CONSOLE_RAW_CLI_HINT")):
+    for forbidden, code in (("<canvas", "CONSOLE_LEGACY_CANVAS"), ("运行 infer-rsi ops", "CONSOLE_RAW_CLI_HINT")):
         if forbidden in html:
             issues.append(_err(code, "live_demo_dashboard.py", f"Forbidden pattern {forbidden!r} found in rendered console HTML"))
     required = (
@@ -105,7 +105,7 @@ def audit_console_anti_rot(repo_root: Path) -> list[dict[str, Any]]:
         scan_targets.append((export_rel, exp_txt))
         for marker in ('id="nt-rd" class="tech-only"', "showDsPop", "通用在线业务流量（实时自感知）"):
             if marker not in exp_txt:
-                issues.append(_err("CONSOLE_EXPORT_STALE", export_rel, f"Exported HTML missing {marker!r}; re-run `mallm ops live-dashboard --export-html`"))
+                issues.append(_err("CONSOLE_EXPORT_STALE", export_rel, f"Exported HTML missing {marker!r}; re-run `infer-rsi ops live-dashboard --export-html`"))
     for name, txt in scan_targets:
         if _PRIVATE_KB_TOKEN in txt.lower():
             issues.append(_err("CONSOLE_PRIVATE_KB_LEAK", name, "Private internal KB identifier leaked into public console"))

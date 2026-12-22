@@ -1,6 +1,6 @@
 # 可选参考手册：昇腾 Atlas A3 (`910C`) × `Qwen4-35B-A3B` 最强较稳体验指南
 
-> **适用前提**：仅当 Agent 探测到目标服务器为 **昇腾 Atlas A3（`Ascend 910C`）** 且准备体验或继续调优 **`Qwen4-35B-A3B`** 时查阅本手册；若您使用的是 Atlas A5、NVIDIA GPU（H100 / B200 / 5090）或其他模型，请跳过本页，直接结合 `open-op-wiki/wiki/hardware/` 与 `mallm hardware-sizing` 生成适配该硬件的调优方案。
+> **适用前提**：仅当 Agent 探测到目标服务器为 **昇腾 Atlas A3（`Ascend 910C`）** 且准备体验或继续调优 **`Qwen4-35B-A3B`** 时查阅本手册；若您使用的是 Atlas A5、NVIDIA GPU（H100 / B200 / 5090）或其他模型，请跳过本页，直接结合 `open-op-wiki/wiki/hardware/` 与 `infer-rsi hardware-sizing` 生成适配该硬件的调优方案。
 
 ## 1. 实测验证的稳定环境基线（供 Agent 自动核对与升级参考）
 
@@ -37,6 +37,6 @@
    ```
 5. **一键热身与场景体验**：
    ```bash
-   mallm ops warmup --url http://127.0.0.1:18510 --model qwen4-35b-a3b --preset agent
-   mallm ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --port 18610
+   infer-rsi ops warmup --url http://127.0.0.1:18510 --model qwen4-35b-a3b --preset agent
+   infer-rsi ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --port 18610
    ```

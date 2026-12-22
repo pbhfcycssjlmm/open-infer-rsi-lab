@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Stage E Next-Gen Ascend Substrate & Multi-Model Readiness Probe (`mallm ops nextgen-probe`).
+"""Stage E Next-Gen Ascend Substrate & Multi-Model Readiness Probe (`infer-rsi ops nextgen-probe`).
 
 Evaluates whether a local host/container exposes expanding next-generation Ascend
 substrates (FA3 `flash_attn_npu_3`, CANN `FA_v1`, pure `VllmInductorPass` +

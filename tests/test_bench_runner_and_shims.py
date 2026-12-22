@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Zero-NPU loopback HTTP tests for ``mallm bench run`` and thin-shim compatibility."""
+"""Zero-NPU loopback HTTP tests for ``infer-rsi bench run`` and thin-shim compatibility."""
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ class TestBenchRunnerLoopback(unittest.TestCase):
             self.assertEqual(saved["data"]["arms"][0]["arm"], "comp_arm")
             self.assertAlmostEqual(saved["data"]["arms"][0]["al"], 2.5, places=2)
 
-            # Verify multi-concurrency `mallm bench run` envelopes pipe directly into `mallm bench compare`
+            # Verify multi-concurrency `infer-rsi bench run` envelopes pipe directly into `infer-rsi bench compare`
             base_p = Path(td) / "base_run.json"
             cand_p = Path(td) / "cand_run.json"
             base_p.write_text(rep.to_json(), encoding="utf-8")

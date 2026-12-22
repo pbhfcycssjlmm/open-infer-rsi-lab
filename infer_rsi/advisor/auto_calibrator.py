@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Closed-loop Autonomous Serving Optimizer (`mallm ops auto-calibrate`).
+"""Closed-loop Autonomous Serving Optimizer (`infer-rsi ops auto-calibrate`).
 
 Stage 1 (Prior Analytical Init):
   Derive an optimal initial deployment plan from known SLA/traffic priors via
@@ -12,7 +12,7 @@ Stage 2 (Live Online Traffic Calibration):
   KV-wall profile, level=1 sleep sharing, V2.13 dual-ledger routing).
 Stage 3 (Live Console Visualization):
   Emit a structured `calibration_trail` rendered directly on the Customer Live
-  Operations Console (`mallm ops live-dashboard`) so operators and customers
+  Operations Console (`infer-rsi ops live-dashboard`) so operators and customers
   watch the entire Prior -> Traffic Probe -> Calibration -> Verified Gain loop.
 """
 from __future__ import annotations
