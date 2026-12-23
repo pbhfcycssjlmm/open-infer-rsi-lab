@@ -8,22 +8,33 @@ Decode occupancy), and bounded-load spillover across N=8..128 nodes comparing:
   1. ``least-total-load``  — load-only P & D routing (prefix-blind baseline)
   2. ``apc-kv-aware``      — symmetric KV-aware bounded routing (identical P/D slack)
   3. ``sticky-dual``       — stateless consistent hash on both P & D (no spill)
-  4. ``sr-bring``          — state-asymmetric bounded-load dual-pool co-routing
-                             (zero-skew LRU home + high P_slack + tight D_slack
-                             + bitwise warm-shadow cascade + non-destructive snapback)
+  4. ``sr-bring``            — state-asymmetric bounded-load dual-pool co-routing
+                               (zero-skew LRU home + high P_slack + tight D_slack
+                               + bitwise warm-shadow cascade + non-destructive snapback)
+  5. ``entropy-auto-fanout`` — online sliding-window top-1 concentration gate: engages
+                               balanced-replica P+D fanout when top-1 share >= 60%
+                               (shared-schema cockpit) and stays pure ``sr-bring`` under
+                               multi-tenant Zipf / Mooncake FAST'25 traces.
 """
 from __future__ import annotations
 
 import argparse
-from collections import OrderedDict
+from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass, field
 import heapq
 import json
 import math
+from pathlib import Path
 import random
-from typing import Iterable
+from typing import Any, Iterable
 
-_STRATEGIES = ("least-total-load", "apc-kv-aware", "sticky-dual", "sr-bring")
+_STRATEGIES = (
+    "least-total-load",
+    "apc-kv-aware",
+    "sticky-dual",
+    "sr-bring",
+    "entropy-auto-fanout",
+)
 
 
 @dataclass(frozen=True)
@@ -44,6 +55,10 @@ class SimConfig:
     d_slack: int = 4
     sym_slack: int = 4                  # symmetric KV-aware slack applied to both P & D
     hot_prefix_threshold: int = 8
+    concentration_threshold: float = 0.60
+    concentration_disarm: float = 0.45
+    concentration_window: int = 64
+    die_block_slots: int = 2048         # ~1.05M tok/die at 512-tok blocks (Mooncake FAST25)
     kv_transfer_cost_per_token: float = 1.0
     seed: int = 1234
 
@@ -121,6 +136,11 @@ def _simulate(strategy: str, cfg: SimConfig, requests: list[tuple[float, int]]) 
     p_home: dict[int, int] = {}
     d_home: dict[int, int] = {}
     d_shadows: dict[int, set[int]] = {}
+    p_fanout_rr: dict[int, int] = {}
+    d_fanout_rr: dict[int, int] = {}
+    win: deque[int] = deque()
+    win_cnt: Counter[int] = Counter()
+    fanout_armed = False
     p_events: list[tuple[float, int]] = []
     d_events: list[tuple[float, int]] = []
     p_hits = d_hits = 0
@@ -137,8 +157,26 @@ def _simulate(strategy: str, cfg: SimConfig, requests: list[tuple[float, int]]) 
             _, idx = heapq.heappop(d_events)
             D[idx].active = max(0, D[idx].active - 1)
 
+        top_key = -1
+        if strategy == "entropy-auto-fanout":
+            win.append(key)
+            win_cnt[key] += 1
+            if len(win) > cfg.concentration_window:
+                old = win.popleft()
+                win_cnt[old] -= 1
+                if win_cnt[old] <= 0:
+                    del win_cnt[old]
+            if len(win) >= min(16, cfg.concentration_window):
+                top_key, top_c = win_cnt.most_common(1)[0]
+                share = top_c / len(win)
+                if not fanout_armed and share >= cfg.concentration_threshold:
+                    fanout_armed = True
+                elif fanout_armed and share < cfg.concentration_disarm:
+                    fanout_armed = False
+
         min_p = min(x.active for x in P)
         min_d = min(x.active for x in D)
+        auto_hot = strategy == "entropy-auto-fanout" and fanout_armed and key == top_key
 
         # ---- Prefill routing ----
         if strategy == "least-total-load":
@@ -148,7 +186,15 @@ def _simulate(strategy: str, cfg: SimConfig, requests: list[tuple[float, int]]) 
         elif strategy == "apc-kv-aware":
             holders = [i for i in range(cfg.n_p) if P[i].has(key) and P[i].active <= min_p + cfg.sym_slack]
             p = min(holders, key=lambda i: (P[i].active, i)) if holders else _argmin_active(P)
-        elif strategy == "sr-bring":
+        elif auto_hot:
+            cold = [i for i in range(cfg.n_p) if not P[i].has(key)]
+            if cold:
+                p = min(cold, key=lambda i: (P[i].active, i))
+            else:
+                rr = p_fanout_rr.get(key, 0) % cfg.n_p
+                p_fanout_rr[key] = rr + 1
+                p = min(range(cfg.n_p), key=lambda i: (P[i].active, (i - rr) % cfg.n_p))
+        elif strategy in ("sr-bring", "entropy-auto-fanout"):
             if key not in p_home:
                 h = min(range(cfg.n_p), key=lambda i: (P[i].home_count, P[i].active, i))
                 p_home[key] = h
@@ -184,7 +230,15 @@ def _simulate(strategy: str, cfg: SimConfig, requests: list[tuple[float, int]]) 
         elif strategy == "apc-kv-aware":
             holders = [i for i in range(cfg.n_d) if D[i].has(key) and D[i].active <= min_d + cfg.sym_slack]
             d = min(holders, key=lambda i: (D[i].active, i)) if holders else _argmin_active(D)
-        elif strategy == "sr-bring":
+        elif auto_hot:
+            cold = [i for i in range(cfg.n_d) if not D[i].has(key)]
+            if cold:
+                d = min(cold, key=lambda i: (D[i].active, i))
+            else:
+                rr = d_fanout_rr.get(key, 0) % cfg.n_d
+                d_fanout_rr[key] = rr + 1
+                d = min(range(cfg.n_d), key=lambda i: (D[i].active, (i - rr) % cfg.n_d))
+        elif strategy in ("sr-bring", "entropy-auto-fanout"):
             if key not in d_home:
                 h = min(range(cfg.n_d), key=lambda i: (D[i].home_count, D[i].active, i))
                 d_home[key] = h
@@ -231,6 +285,20 @@ def _simulate(strategy: str, cfg: SimConfig, requests: list[tuple[float, int]]) 
     }
 
 
+from infer_rsi.bench.pd_router_trace import load_fast25_trace, simulate_trace
+
+
+def run_trace_sim(
+    strategy: str,
+    records: Iterable[dict[str, Any]],
+    cfg: SimConfig | None = None,
+    *,
+    ts_scale_ms: float = 1.0,
+) -> dict[str, float]:
+    c = cfg or SimConfig()
+    return simulate_trace(strategy, c, list(records), ts_scale_ms=ts_scale_ms)
+
+
 def run_sim(strategy: str, cfg: SimConfig | None = None) -> dict[str, float]:
     c = cfg or SimConfig()
     return _simulate(strategy, c, _sample_requests(c))
@@ -264,11 +332,17 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Physically calibrated discrete-event PD router simulator")
     ap.add_argument("--nodes", default="8,16,32,64,128")
     ap.add_argument("--zipf", default="0,1.0,1.30,1.35")
+    ap.add_argument("--trace", default="", help="Mooncake FAST'25 JSONL trace path")
     ap.add_argument("--requests", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     ns = [int(x) for x in args.nodes.split(",") if x.strip()]
+    if args.trace:
+        recs = load_fast25_trace(args.trace)
+        out = {f"N{n}": {s: run_trace_sim(s, recs, SimConfig(n_nodes=n, seed=args.seed)) for s in _STRATEGIES} for n in ns}
+        print(json.dumps(out, indent=2))
+        return 0
     zs = [float(x) for x in args.zipf.split(",") if x.strip()]
     res = sweep(ns, zs, n_requests=args.requests, seed=args.seed)
     if args.json:
@@ -279,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"== {nk} {zk} ==")
                 for s, m in smap.items():
                     print(
-                        f"  {s:<18} P-Hit={m['p_hit']:.3f} D-Hit={m['d_hit']:.3f} "
+                        f"  {s:<20} P-Hit={m['p_hit']:.3f} D-Hit={m['d_hit']:.3f} "
                         f"D-PeakSkew={m['d_skew']:.2f}x RDMA={m['rdma_ratio']:.3f} P-TTFT95={m['queue_p95_ms']:.0f}ms"
                     )
     return 0

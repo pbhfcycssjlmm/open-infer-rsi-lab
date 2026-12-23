@@ -8,7 +8,9 @@ import unittest
 from infer_rsi.bench.pd_router_sim import (
     SimConfig,
     compare_strategies,
+    load_fast25_trace,
     run_sim,
+    run_trace_sim,
     sweep,
     _STRATEGIES,
 )
@@ -76,6 +78,35 @@ class TestPDRouterSim(unittest.TestCase):
             self.assertGreaterEqual(m["rdma_ratio"], 0.0)
             self.assertGreaterEqual(m["d_skew"], 0.0)
             self.assertGreaterEqual(m["queue_p95_ms"], 0.0)
+
+    def test_entropy_auto_fanout_adapts_cockpit_and_zipf(self) -> None:
+        # Shared cockpit schema (1 dominant prefix): auto-fanout balances across all D dies
+        cockpit_cfg = SimConfig(n_nodes=16, n_tenants=1, zipf_s=0.0, n_requests=400)
+        auto_c = run_sim("entropy-auto-fanout", cockpit_cfg)
+        sticky_c = run_sim("sticky-dual", cockpit_cfg)
+        self.assertLess(auto_c["d_skew"], sticky_c["d_skew"])
+        self.assertGreater(auto_c["p_hit"], 0.90)
+        # Multi-tenant Zipf: auto-fanout stays disciplined without thrashing P-Hit
+        zipf_cfg = SimConfig(n_nodes=16, n_tenants=64, zipf_s=1.30, n_requests=600)
+        auto_z = run_sim("entropy-auto-fanout", zipf_cfg)
+        sr_z = run_sim("sr-bring", zipf_cfg)
+        self.assertAlmostEqual(auto_z["p_hit"], sr_z["p_hit"], delta=0.05)
+
+    def test_fast25_block_trace_replay(self) -> None:
+        import random
+        rng = random.Random(42)
+        lines = [
+            json.dumps({"timestamp": i * 25, "input_length": 4096, "output_length": 128,
+                        "hash_ids": [0, 100 + t, 200 + t, 300 + t, 1000 + i]})
+            for i in range(400) for t in (rng.randrange(32),)
+        ]
+        recs = load_fast25_trace(lines)
+        self.assertEqual(len(recs), 400)
+        cfg = SimConfig(n_nodes=8, die_block_slots=40)
+        sr = run_trace_sim("entropy-auto-fanout", recs, cfg)
+        naive = run_trace_sim("least-total-load", recs, cfg)
+        self.assertGreater(sr["p_hit"], naive["p_hit"])
+        self.assertLess(sr["rdma_ratio"], naive["rdma_ratio"])
 
 
 if __name__ == "__main__":

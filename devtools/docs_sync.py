@@ -129,7 +129,8 @@ def check_philosophy_and_references(dev_guide: Path) -> list[dict[str, str]]:
             })
 
     cited_refs: set[str] = set()
-    for p in (cust_p, dev_p, hub_p):
+    cockpit_p = cust_p.parent / "smart_cockpit_for_customers.md"
+    for p in (cust_p, cockpit_p, dev_p, hub_p):
         if not p.is_file():
             continue
         txt = p.read_text(encoding="utf-8")
