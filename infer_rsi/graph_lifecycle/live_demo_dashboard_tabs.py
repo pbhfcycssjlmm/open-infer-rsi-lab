@@ -98,6 +98,16 @@ _TAB2_HTML = """
       </div>
       <div class="box">
         <div class="box-head">
+          <span class="box-title">商业 SLA 并发容量总览（场景 × 最大上下文 × SLA 门禁 × 最大同时服务用户 × 单用户实享速率）</span>
+          <span class="pill-tag" style="color:#38bdf8;border-color:var(--d-bd)">A5 950DT &amp; A3 910C 统一商业口径</span>
+        </div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr>
+          <th class="l">硬件与拓扑</th><th class="l">业务场景（同集 P50/P95/Max）</th><th>最大上下文</th>
+          <th class="l">SLA 门禁</th><th>最大并发用户</th><th>单用户实享速率</th><th class="l">节点总 Goodput / 备注</th>
+        </tr></thead><tbody id="ov-sla-body"></tbody></table></div>
+      </div>
+      <div class="box">
+        <div class="box-head">
           <span class="box-title">三代架构代际跃迁总览（旧 v0.34.0 → 过渡 v0.35.0 → 新一代纯原生云栈）</span>
           <span class="pill-tag" style="color:#34d399;border-color:var(--p-bd)">🏆 新一代纯原生栈已全面超越</span>
         </div>
@@ -323,6 +333,14 @@ function renderOverview(){
       +'<td class="l">'+esc(p.label)+'</td><td><b>'+p.out_c+'</b></td><td>'+(p.mw?p.mw+'M':'—')+'</td>'
       +'<td>'+p.user_tps+'</td><td>'+p.tpot+'ms</td><td>'+p.ttft+'ms</td>'
       +'<td><span class="badge '+(p.sla?'b-P':'b-DRAINING')+'">'+(p.sla?'PASS':'RAW')+'</span></td></tr>'
+    ).join('');
+  }
+  const sbSla = document.getElementById('ov-sla-body');
+  if(sbSla){
+    sbSla.innerHTML = (OV.sla_capacity || []).map(r =>
+      '<tr><td class="l"><b>'+esc(r.hw)+'</b></td><td class="l">'+esc(r.scene)+'</td><td><span class="badge b-D">'+esc(r.ctx)+'</span></td>'
+      +'<td class="l" style="color:var(--muted)">'+esc(r.sla)+'</td><td style="color:#34d399;font-weight:700">'+esc(r.users)+'</td>'
+      +'<td style="color:#38bdf8;font-weight:700">'+esc(r.utps)+'</td><td class="l">'+esc(r.goodput)+'</td></tr>'
     ).join('');
   }
   const gb = document.getElementById('ov-gen-body');

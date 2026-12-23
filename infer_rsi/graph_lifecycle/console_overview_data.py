@@ -172,11 +172,22 @@ _ROADMAP_STAGES: list[dict[str, str]] = [
     {"stage": "Stage E · 四座高 ROI 金矿", "status": "🏆 四金矿 60/60 封榜 · Wave 4C", "cls": "b-P", "detail": "金矿1(kv_both+潮汐557/557零错)、金矿2(38.3K 6图TTFT -89.3%+Mooncake省电955W)、金矿3(64GB Host DRAM L2 KV池24K捞针60/60逐字无损/TTFT -86.8%/7.76x/索引器内存省32x)与金矿4(30K金印)全封榜，推进8P+8D 512GiB集群MultiConnector"},
 ]
 
+_SLA_CAPACITY_MATRIX: list[dict[str, str]] = [
+    {"hw": "A5 8×950DT (DP=8+MTP2)", "scene": "在线对话 online_chat (入 512/1.8K/4K)", "ctx": "64K", "sla": "TTFT≤1.5s · TPOT≤35ms · ITL≤150ms", "users": "1,024 用户", "utps": "P50 ~87 / P95 73.7 tok/s", "goodput": "10,928.6 tok/s PASS"},
+    {"hw": "A5 8×950DT (DP=8+MTP2)", "scene": "代码代理 coding_agent (入 5.7K/20.8K/28.8K)", "ctx": "64K", "sla": "TTFT≤3.0s · TPOT≤30ms · ITL≤150ms", "users": "512 用户", "utps": "P50 ~93 / P95 80.3 tok/s", "goodput": "8,832.1 tok/s PASS"},
+    {"hw": "A5 8×950DT (5P+3D+MTP2)", "scene": "长文 RAG rag_longctx (入 16K–34K)", "ctx": "64K", "sla": "TTFT≤4.0s · TPOT≤40ms · ITL≤200ms", "users": "256 用户", "utps": "P50 ~87 / P95 75.8 tok/s", "goodput": "3,517.4 tok/s PASS (ITL99 43ms)"},
+    {"hw": "A5 8×950DT (DP=8+MTP1)", "scene": "高并发离线/批量洪峰 (短文 384/卡)", "ctx": "64K", "sla": "吞吐优先 (0 错)", "users": "3,072 并发流", "utps": "离线总吞吐优先", "goodput": "71,598.5 tok/s · 13.18M/MW"},
+    {"hw": "A5 1×950DT (TP=1+MTP2)", "scene": "单卡超长文 246K 捞针 (19K→246K)", "ctx": "256K", "sla": "21/21 捞针无损", "users": "按 1.35M KV/卡共享", "utps": "222.2 tok/s (O(1) 恒定)", "goodput": "246.1K TTFT 12.66s"},
+    {"hw": "A3 16×910C (8P+8D 6-Pack)", "scene": "大规模多租户 24K Agent (Zipf 洪峰)", "ctx": "64K", "sla": "TPOT≤30ms 流畅档", "users": "120 活跃租户", "utps": "59.5 tok/s (64路 68.6/u)", "goodput": "6,301 tok/s (+L2 扩 480 租户)"},
+    {"hw": "A3 8×910C (4P+4D 双APC)", "scene": "多租户 15.4K 洪峰 / 短文极限", "ctx": "64K", "sla": "TPOT≤35ms 流畅档", "users": "192 / 256 用户", "utps": "36.5–39.1 / 36.3 tok/s", "goodput": "4,986 / 7,994 tok/s (7.60M/MW)"},
+    {"hw": "A3 1×910C (TP=1 直通)", "scene": "超长文档 1M 扫描 (128K→1M 纯冷)", "ctx": "1M", "sla": "线性无损无崩", "users": "满 1M 约 1 并发/卡", "utps": "48.8–51.5 tok/s", "goodput": "单卡免 TP 直通 1M (TTFT 121–139s)"},
+]
+
 _PUBLIC_INTEL_SOURCES: list[dict[str, str]] = [
-    {"group": "推理引擎主干", "sources": "vllm-project/vllm · vllm-project/vllm-ascend (含 RFC 雷达)", "cadence": "每 6h 同步 + 每 1h PR 巡检", "impact": "原生 ACLGraph / FA3 / Inductor / L2 选择性准入 (#76227) / kv_both (#27719)"},
-    {"group": "分布式路由与弹性控制面", "sources": "vllm-project/router · aibrix · llm-d (含 RFC 雷达)", "cadence": "每 6h 同步", "impact": "非对称双池路由 (#741) · 媒体 URL 权重 (aibrix#3914) · D→P 双向 KV (llm-d#5279)"},
-    {"group": "存储与分级 KV 池", "sources": "Mooncake Store · DeepSeek 3FS · LMCache / UMBP", "cadence": "每 6h 同步", "impact": "L1 HBM + L2 1.47TB Host DRAM 分级池与 PCIe 带宽准入控制"},
-    {"group": "昇腾算子与评测基准", "sources": "Ascend CANN / torchair / mstt · InferRSI · arXiv (cs.DC/CL)", "cadence": "每 6h 同步 + 自动深度研判", "impact": "静态核冻结 (#4342) · 抗刷榜序贯检验 (#1805) · 混合架构与量化前沿论文"},
+    {"group": "推理引擎主干", "sources": "vllm-project/vllm · vllm-project/vllm-ascend (含 RFC 雷达)", "cadence": "每 2h 同步 + 每 1h PR 巡检", "impact": "原生 ACLGraph / FA3 / Inductor / Pinned Slab (#27820) / kv_both (#27719)"},
+    {"group": "分布式路由与弹性控制面", "sources": "vllm-project/router · aibrix · llm-d (含 RFC 雷达)", "cadence": "每 2h 同步", "impact": "非对称双池路由 (#741) · 媒体 URL 权重 (aibrix#3914) · D→P 双向 KV (llm-d#5279)"},
+    {"group": "存储与分级 KV 池", "sources": "Mooncake Store · DeepSeek 3FS · LMCache / UMBP", "cadence": "每 2h 同步", "impact": "L1 HBM + L2 1.47TB Host DRAM 分级池与 PCIe 带宽准入控制"},
+    {"group": "昇腾算子与评测基准", "sources": "Ascend CANN / torchair / mstt · InferRSI · arXiv (cs.DC/CL)", "cadence": "每 2h 同步 + 自动深度研判", "impact": "静态核冻结 (#4342) · 抗刷榜序贯检验 (#1805) · 混合架构与量化前沿论文"},
 ]
 
 
@@ -261,6 +272,7 @@ def build_console_overview_payload() -> dict[str, Any]:
         "dataset_cards": _DATASET_CARDS,
         "sizing_guide": _SIZING_GUIDE,
         "points": points,
+        "sla_capacity": _SLA_CAPACITY_MATRIX,
         "generations": _GENERATION_MATRIX,
         "benches": benches,
         "roadmap_stages": _ROADMAP_STAGES,
