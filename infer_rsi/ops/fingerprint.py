@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from infer_rsi.ops.docs_sync import resolve_repo_root
+from infer_rsi.core.paths import resolve_repo_root
 
 MANUAL_PATH = "docs/source/developer_guide/qwen4/qwen4_ops_troubleshoot_manual.md"
 
