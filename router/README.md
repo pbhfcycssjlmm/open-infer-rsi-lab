@@ -24,6 +24,14 @@ High-performance, `#![forbid(unsafe_code)]` Rust Prefill/Decode (PD) disaggregat
 - **1M Context Fail-Fast & Long/Short Lane Isolation**: `--max-model-len`, `--max-body-mb 64`, `--long-request-token-threshold`, `--long-request-p-slots`, `--long-request-max-inflight` (zero stranded cards when no giant request is active).
 - **Zero-Downtime Elastic Lifecycle**: `/instances/{add,drain,remove,rebind-role,invalidate}` with monotonic `slot_epoch` invalidation and fail-closed drain guards.
 
+## V2.17 Lean Evolution & Multi-Cluster Boundary
+
+- **Scope Boundary (No Duplicate Control Plane)**: `rsi-pd-router` stays a lean, zero-external-dependency single binary for 1–2 node rapid validation, open-source turnkey delivery, and sub-millisecond tail latency. Heavy multi-cluster HA, Etcd leader election, full 5-layer health-probe state machines, and EPD/Layerwise orchestration belong to production Go control planes such as [`InferTurbo/RouteServer`](https://gitcode.com/InferTurbo/RouteServer) (Apache-2.0) — proven `rsi-pd-router` scheduling algorithms (`SR-BRing`, symmetric `P+D` hot-prefix fanout, dual-ledger, `kv_both` role rebind) upstream directly as `ScheduleAlgorithm` plugins and community RFCs (`vllm-project/router#741`).
+- **Planned V2.17 Lean Guardrails (`<120` LOC, Apache-2.0 prior art attributed to `InferTurbo/RouteServer`)**:
+  1. Lightweight SSE inter-token stall timeout (prevents hung streams during single/dual-node stress tests without spawning probe daemons);
+  2. Transient connection / 5xx short-window link backoff on P→D handoffs;
+  3. Lightweight local L1 HBM + L2 Host DRAM exclusive-hit scoring credit.
+
 ## Build & Test
 
 ```bash
