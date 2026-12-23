@@ -135,7 +135,7 @@ class TestGraphLifecyclePhase2(unittest.TestCase):
 
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                rc_ok = cli_main(["ops", "graph-audit", "--log", str(good_log), "--json"])
+                rc_ok = cli_main(["elastic", "graph-audit", "--log", str(good_log), "--json"])
             self.assertEqual(rc_ok, 0)
             self.assertEqual(json.loads(buf.getvalue())["verdict"], "GLC_LOG_AUDIT_OK")
 
@@ -148,7 +148,7 @@ class TestGraphLifecyclePhase2(unittest.TestCase):
             )
             buf2 = io.StringIO()
             with contextlib.redirect_stdout(buf2):
-                rc_bad = cli_main(["ops", "graph-audit", "--log", str(bad_log), "--json"])
+                rc_bad = cli_main(["elastic", "graph-audit", "--log", str(bad_log), "--json"])
             self.assertEqual(rc_bad, 2)
             out_bad = json.loads(buf2.getvalue())
             self.assertFalse(out_bad["ok"])
@@ -168,7 +168,7 @@ class TestGraphLifecyclePhase2(unittest.TestCase):
             )
             buf3 = io.StringIO()
             with contextlib.redirect_stdout(buf3):
-                rc_snap = cli_main(["ops", "graph-audit", "--snapshot", str(snap), "--json"])
+                rc_snap = cli_main(["elastic", "graph-audit", "--snapshot", str(snap), "--json"])
             self.assertEqual(rc_snap, 0)
             self.assertEqual(json.loads(buf3.getvalue())["verdict"], "GLC_POOL_AUDIT_OK")
 

@@ -142,7 +142,7 @@ class TestGlcElasticController(unittest.TestCase):
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
                     rc = cli_main([
-                        "ops", "sleep-cycle",
+                        "elastic", "sleep-cycle",
                         "--router-url", mc.url,
                         "--worker-host", "127.0.0.1",
                         "--worker-port", str(mc.port),
@@ -209,7 +209,7 @@ class TestGlcElasticController(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = cli_main([
-                    "ops", "rebind-role",
+                    "elastic", "rebind-role",
                     "--router-url", mc_v211.url,
                     "--worker-host", "127.0.0.1",
                     "--worker-port", str(mc_v211.port),

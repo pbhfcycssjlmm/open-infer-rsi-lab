@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Zero-NPU tests for Step 3 SDK upgrades: Dual-Wall Hardware Sizing, Adaptive O34, Black-Box Peer Compare."""
+"""Zero-NPU tests for Dual-Wall Hardware Sizing, Adaptive Vocab Calibration, and Black-Box Peer Compare."""
 from __future__ import annotations
 
 import io
@@ -20,9 +20,9 @@ from infer_rsi.bench import (
     render_peer_comparison_markdown,
 )
 from infer_rsi.cli import main as cli_main
-from infer_rsi.ops import (
-    auto_select_o34_vocab,
-    compute_adaptive_o34_gate,
+from infer_rsi.spec import (
+    auto_select_draft_vocab,
+    compute_adaptive_vocab_gate,
 )
 
 
@@ -57,22 +57,38 @@ class TestStep3SdkUpgrades(unittest.TestCase):
 
         buf = io.StringIO()
         with patch("sys.stdout", buf):
-            rc = cli_main(["hardware-sizing", "--qps", "16", "--context-tokens", "32768"])
+            rc = cli_main(["advise", "hardware-sizing", "--qps", "16", "--context-tokens", "32768"])
         self.assertEqual(rc, 0)
         cli_data = json.loads(buf.getvalue())
         self.assertIn("recommended_hardware", cli_data)
 
-    def test_adaptive_o34_cross_model_selection(self) -> None:
-        g_c1 = compute_adaptive_o34_gate(full_vocab_size=128000, draft_vocab_size=16384, concurrency=1)
-        g_c64 = compute_adaptive_o34_gate(full_vocab_size=128000, draft_vocab_size=16384, concurrency=64)
-        self.assertGreater(g_c64, g_c1)  # higher concurrency tightens required coverage
+    def test_adaptive_vocab_cross_model_selection_and_cli(self) -> None:
+        g_c1 = compute_adaptive_vocab_gate(full_vocab_size=128000, draft_vocab_size=16384, concurrency=1)
+        g_c64 = compute_adaptive_vocab_gate(full_vocab_size=128000, draft_vocab_size=16384, concurrency=64)
+        self.assertGreater(g_c64, g_c1)
 
-        # Heavy-head histogram on a 128K Llama-like vocab (12,000 unique tokens concentrated in top 8,192)
         counts = {i: (2000 if i < 8000 else 1) for i in range(12000)}
-        sel = auto_select_o34_vocab(counts, full_vocab_size=128000, concurrency=64, min_vocab_size=8192)
+        sel = auto_select_draft_vocab(counts, full_vocab_size=128000, concurrency=64, min_vocab_size=8192)
         self.assertTrue(sel["selected"])
         self.assertEqual(sel["recommended_draft_vocab_size"] % 256, 0)
         self.assertLessEqual(sel["recommended_draft_vocab_size"], 16384)
+
+        with tempfile.TemporaryDirectory() as td:
+            cnt_p = Path(td) / "counts.json"
+            out_p = Path(td) / "vocab_map.json"
+            cnt_p.write_text(json.dumps(counts), encoding="utf-8")
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc = cli_main([
+                    "spec", "calibrate-vocab",
+                    "--input-counts", str(cnt_p),
+                    "--out", str(out_p),
+                    "--full-vocab-size", "128000",
+                    "--auto",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out_p.exists())
+            self.assertTrue(json.loads(buf.getvalue())["selected"])
 
     def test_blackbox_peer_compare_and_cli(self) -> None:
         ours = PeerEndpointMetrics("open-infer", "http://a", 50, 0, 820.0, 1380.0, 12.1, 14.6, 393.8)

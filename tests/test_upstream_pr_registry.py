@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-from infer_rsi.ops.upstream_pr_registry import (
+from devtools.upstream_pr_registry import (
     FLAGSHIP_UPSTREAM_ENTRIES,
     UpstreamPREntry,
     UpstreamPRState,

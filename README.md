@@ -33,9 +33,9 @@
 
 | 公开仓库 | 职责定位 | Fork 建议 |
 | :--- | :--- | :--- |
-| **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、31 源前沿情报引擎、零依赖通用 SDK、纯 Rust PD 路由网关与自适应四合一控制台 | **必 Fork** |
+| **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、31 源前沿情报引擎、7 域结构化零依赖 SDK、纯 Rust PD 路由网关（[`router/README.md`](router/README.md)）与自适应四合一控制台 | **必 Fork** |
 | **2. [`lightnateriver/open-op-wiki`（社区异构知识库）](https://github.com/lightnateriver/open-op-wiki)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例（含全套 Qwen4 A3/A5 案例）、无收益避坑账本与排障剧本 | **必 Fork** |
-| **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（分支 `a3/qwen4-35b-a3b` · `a5/qwen4-35b-a3b`） | **可选专用框架**：按卡型拆分的昇腾 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化补丁包；若您使用其他卡型或模型，可跳过本仓直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
+| **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（分支 `a3/qwen4-35b-a3b` · `a5/qwen4-35b-a3b`） | **统一昇腾推理框架分支**：按代际对齐的 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化栈（原生 ACLGraph + Triton + FA3 + Slab L2 KV + `kv_both`）；其他机型或模型可直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
 
 - **推荐分支命名规范**：Fork 后建议在您自己的仓库里按 **`<机型>/<模型名>`** 拉取专属工作分支（例如 `a3/qwen4-35b-a3b`、`a5/deepseek-v3`、`h100/qwen3-32b`），保留同步上游的基线分支纯净以便日后一键拉取新优化。
 - **欢迎反哺开源共建**：如果您在自己的硬件或模型上探索出新的性能突破、避坑经验或工具改进，**非常欢迎向以上仓库提交 PR 合入共建！**
@@ -55,7 +55,7 @@
 - 加速卡型号与数量（`npu-smi info` 或 `nvidia-smi`）、主机 DRAM 与可用磁盘分区、当前驱动/固件/容器环境；
 - 若探测为 **Atlas A3 (`910C`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 核验驱动/镜像基线，版本不匹配时由 Agent 给出升级建议并在获准后自主升级适配；
 - 若探测为 **Atlas A5 (`950DT`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与 [`vllm-ascend@a5/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/tree/a5/qwen4-35b-a3b) 直接复用认证无损 5 层加速包（单卡峰值 `9,439 tok/s`、8 卡 `71.6K tok/s` / `13.18M tok/MW`，并按场景自动选择 `DP=8` vs `4P+4D DEVICE_URMA` PD）；
-- 若探测为 **NVIDIA GPU / 其他昇腾机型 / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `infer-rsi hardware-sizing`（屋顶线诊断），自动生成适配该硬件特性的部署与调优计划（例如 NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
+- 若探测为 **NVIDIA GPU / 其他昇腾机型 / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `infer-rsi advise hardware-sizing`（屋顶线诊断）与 `infer-rsi ops npu-probe`（统一 DSMI/DCMI 硬件探测），自动生成适配该硬件特性的部署与调优计划（例如 NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
 
 ### 2.3 第三步：一次性向用户展示清单，用极简选择题拍板（每题必带推荐默认项）
 
@@ -94,8 +94,8 @@
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
-2. **若为 Atlas A3 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 与 [`vllm-ascend@a3/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md) 拉起 **最强较稳纯原生版本**（`v0.35.0` 无 `npugraph_ex` + 认证无损 5-Pack + `proxy_rs V2.13`），先快速跑通对话与目标场景体验，再按需逐步开启弹性休眠、`kv_both` 热切。
-3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
+2. **若为 Atlas A3 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 与 [`vllm-ascend@a3/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md) 拉起 **认证无损原生栈**（原生 ACLGraph + 认证无损优化 + [`rsi-pd-router` V2.15](router/README.md)），先快速跑通对话与目标场景体验，再按需逐步开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cockpit` 座舱基准验证。
+3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi advise hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
 ---
 
@@ -104,7 +104,7 @@
 部署完成后，请 Agent 一键拉起在线控制台并将可访问 URL 呈现给用户：
 
 ```bash
-infer-rsi ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --port 18610
+infer-rsi elastic dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 --port 18610
 ```
 
 一屏聚合四大能力：**实时算力监控与弹性演示（Tab 1）× 能力全景与帕累托对比（Tab 2）× 交互式用户手册与数据集悬浮白皮书（Tab 3）× 研发路线演进实况与上游情报雷达（Tab 4，切至「工程诊断」解锁）**——并根据 `workspace_profile.json` 自动切换对应硬件/模型视图（非 A3×Qwen4 环境时，内置 A3×Qwen4 数据自动标注为官方参考样板）。
@@ -117,17 +117,18 @@ infer-rsi ops live-dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 
 
 ```text
 open-infer-rsi-lab/
-├── infer_rsi/     # 统一零依赖自动优化与监控工具链（CLI / 诊断 / 压测 / 弹性 / 看板 / 内置数据）
-├── router/        # 纯 Rust 零 unsafe 前缀感知 PD 路由网关（直接 Cargo.toml + src/）
+├── infer_rsi/     # 零依赖 7 域客户 SDK（advise / bench / spec / verify / trace / elastic / ops + 统一 hardware 遥测）
+├── router/        # 纯 Rust 零 unsafe 模块化 PD 路由网关 V2.15（详见 router/README.md）
+├── devtools/      # 仓库维护者治理工具（docs-sync / quality-guard / pr-route / pr-registry，与客户 SDK 解耦）
 ├── knowledge/     # 统一知识库路由（kb_index.json）+ 31 源前沿情报引擎（intel_sources.json / sync_intel.py）
 ├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
-├── docs/          # 客户实证白皮书、实验提速协议、参考架构、错误码手册、离线控制台与技术专题
+├── docs/          # 通用云推理白皮书、智能座舱白皮书、参考手册、错误码手册、离线控制台与技术专题
 ├── tests/         # 全量零加速卡 CPU 单元测试
 └── .agents/       # Agent 原子技能库（7 个标准 Skills）
 ```
 
-- 工程哲学与审美原则：[PHILOSOPHY.md](PHILOSOPHY.md) · Agent 协作契约：[AGENTS.md](AGENTS.md)
-- 实验提速协议：[docs/experiment_velocity_protocol.md](docs/experiment_velocity_protocol.md)
-- Atlas A3 / A5 × Qwen4 商业实证与参考手册：[docs/inference_cloud_for_customers.md](docs/inference_cloud_for_customers.md) · [docs/a3_qwen4_reference_guide.md](docs/a3_qwen4_reference_guide.md) · [docs/a5_qwen4_reference_guide.md](docs/a5_qwen4_reference_guide.md)
+- 工程哲学与审美原则：[PHILOSOPHY.md](PHILOSOPHY.md) · Agent 协作契约：[AGENTS.md](AGENTS.md) · 路由网关手册：[router/README.md](router/README.md)
+- 客户商业白皮书：**[通用推理云白皮书](docs/inference_cloud_for_customers.md)** · **[智能座舱云端推理白皮书 (`Auto-Bench 1.0`)](docs/smart_cockpit_for_customers.md)**
+- 参考部署与实验协议：[docs/a3_qwen4_reference_guide.md](docs/a3_qwen4_reference_guide.md) · [docs/a5_qwen4_reference_guide.md](docs/a5_qwen4_reference_guide.md) · [docs/experiment_velocity_protocol.md](docs/experiment_velocity_protocol.md)
 - 业务场景验证集构造规范（无实体文件）：[docs/references/benchmark_datasets_and_oracle_spec.md](docs/references/benchmark_datasets_and_oracle_spec.md)
 - 知识与情报中心：[knowledge/kb_index.json](knowledge/kb_index.json) · [knowledge/intel_sources.json](knowledge/intel_sources.json)

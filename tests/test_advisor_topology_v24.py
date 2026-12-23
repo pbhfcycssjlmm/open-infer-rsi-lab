@@ -65,7 +65,7 @@ class TestStateAsymmetricTopologyAdvisor(unittest.TestCase):
             recommend_state_asymmetric_topology(total_dies=8, apc_hit_rate=1.2)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = cli_main(["topology", "--dies", "8", "--apc-hit", "0.78", "--json"])
+            rc = cli_main(["advise", "topology", "--dies", "8", "--apc-hit", "0.78", "--json"])
         self.assertEqual(rc, 0)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["topology_label"], "4P+4D")

@@ -4,21 +4,24 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
-from infer_rsi.ops.docs_sync import resolve_repo_root
-from infer_rsi.ops.quality_guard import (
+from devtools.cli import main as devtools_cli_main
+from devtools.quality_guard import (
     audit_layer_inversion_and_code_hygiene,
-    audit_repo_anti_rot,
     audit_patch_lifecycle,
+    audit_repo_anti_rot,
     audit_unit_tests_anti_tautology,
     audit_upstream_architecture_half_life,
     audit_upstream_pr_preflight,
 )
+from infer_rsi.core.paths import resolve_repo_root
 
 
 class TestQualityAndAntiRotGuard(unittest.TestCase):
@@ -166,6 +169,19 @@ class TestQualityAndAntiRotGuard(unittest.TestCase):
         warn_only = audit_upstream_architecture_half_life(retiring[:1], allow_retiring_subsystem=True)
         self.assertEqual(len(warn_only), 1)
         self.assertEqual(warn_only[0]["severity"], "warning")
+
+    def test_devtools_cli_quality_guard_and_console_audit(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = devtools_cli_main(["quality-guard", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(json.loads(buf.getvalue())["ok"])
+
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            rc2 = devtools_cli_main(["console-audit", "--json"])
+        self.assertEqual(rc2, 0)
+        self.assertTrue(json.loads(buf2.getvalue())["ok"])
 
 
 if __name__ == "__main__":

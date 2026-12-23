@@ -96,7 +96,7 @@ class TestAutoCalibratorAndRooflinePanel(unittest.TestCase):
     def test_cli_auto_calibrate(self) -> None:
         buf = io.StringIO()
         with patch("sys.stdout", buf):
-            rc = cli_main(["ops", "auto-calibrate", "--dry-run"])
+            rc = cli_main(["advise", "auto-calibrate", "--dry-run"])
         self.assertEqual(rc, 0)
         data = json.loads(buf.getvalue())
         self.assertTrue(data["ok"])
@@ -105,7 +105,7 @@ class TestAutoCalibratorAndRooflinePanel(unittest.TestCase):
     def test_cli_unified_goal_profile(self) -> None:
         buf = io.StringIO()
         with patch("sys.stdout", buf):
-            rc = cli_main(["ops", "goal-profile", "--goal", "cloud_sla_agent"])
+            rc = cli_main(["advise", "goal-profile", "--goal", "cloud_sla_agent"])
         self.assertEqual(rc, 0)
         prof = json.loads(buf.getvalue())
         self.assertEqual(prof["goal_id"], "cloud_sla_agent")
@@ -116,7 +116,7 @@ class TestAutoCalibratorAndRooflinePanel(unittest.TestCase):
 
         buf2 = io.StringIO()
         with patch("sys.stdout", buf2):
-            rc2 = cli_main(["ops", "goal-profile", "--goal", "list"])
+            rc2 = cli_main(["advise", "goal-profile", "--goal", "list"])
         self.assertEqual(rc2, 0)
         listed = json.loads(buf2.getvalue())
         self.assertGreaterEqual(len(listed["goals"]), 4)

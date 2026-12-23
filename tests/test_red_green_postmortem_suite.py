@@ -62,7 +62,7 @@ class TestRedGreenPostmortemSuite(unittest.TestCase):
     def test_cli_selftest_json_and_markdown(self) -> None:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = devtools_cli_main(["selftest", "--json"])
+            rc = devtools_cli_main(["verify", "selftest", "--json"])
         self.assertEqual(rc, 0)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["status"], "PASS")

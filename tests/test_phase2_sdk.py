@@ -104,7 +104,7 @@ class TestDevtoolsPhase2SDK(unittest.TestCase):
     def test_cli_phase2_end_to_end(self) -> None:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = cli_main(["advise", "--host-profile", "192vcpu_a3_910c", "--workload", "prod_pd", "--json"])
+            rc = cli_main(["advise", "scenario", "--host-profile", "192vcpu_a3_910c", "--workload", "prod_pd", "--json"])
         self.assertEqual(rc, 0)
         self.assertIn("Multi-Cell 3P+1D", json.loads(buf.getvalue())["recommendation"]["topology"])
 

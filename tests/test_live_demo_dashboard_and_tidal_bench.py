@@ -296,11 +296,19 @@ class TestLiveDemoDashboardAndTidalBench(unittest.TestCase):
             self.assertEqual(cleared["title_zh"], "通用在线业务流量（实时自感知）")
 
     def test_console_anti_rot_self_audit_passes(self) -> None:
-        from infer_rsi.ops import audit_console_anti_rot
+        from devtools.console_audit import audit_console_anti_rot
 
         repo_root = Path(__file__).resolve().parents[1]
         issues = audit_console_anti_rot(repo_root)
         self.assertEqual(issues, [], f"Console anti-rot audit found issues: {issues}")
+
+    def test_console_overview_gracefully_handles_missing_devtools(self) -> None:
+        from infer_rsi.graph_lifecycle.console_overview_data import build_console_overview_payload
+
+        with patch("infer_rsi.graph_lifecycle.console_overview_data.importlib.import_module", side_effect=ModuleNotFoundError("no devtools")):
+            ov = build_console_overview_payload()
+        self.assertEqual(ov["upstream_portfolio"]["rows"], [])
+        self.assertGreaterEqual(len(ov["hero_cards"]), 5)
 
     def test_physical_die_slot_stability_on_kv_both_rebind(self) -> None:
         from infer_rsi.graph_lifecycle.live_demo_telemetry import _assign_physical_die_slots
@@ -328,7 +336,7 @@ class TestLiveDemoDashboardAndTidalBench(unittest.TestCase):
             ht = Path(td) / "dash.html"
             buf = io.StringIO()
             with patch("sys.stdout", buf):
-                rc = cli_main(["ops", "tidal-bench", "--dry-run", "--out", str(tr), "--export-html", str(ht)])
+                rc = cli_main(["bench", "tidal-bench", "--dry-run", "--out", str(tr), "--export-html", str(ht)])
             self.assertEqual(rc, 0)
             self.assertTrue(tr.exists() and ht.exists())
             data = json.loads(buf.getvalue())

@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from devtools.cli import main as devtools_cli_main
 from infer_rsi import (
     BenchArmMetrics,
     ExitCode,
@@ -96,10 +97,9 @@ class TestDevtoolsPhase3SDK(unittest.TestCase):
             self.assertEqual(rc2, 0)
             self.assertEqual(json.loads(buf2.getvalue())["status"], "PASS")
 
-            # Combat ergonomics & defensive CLI guards (from old 8-domain live-fire)
             buf3 = io.StringIO()
             with redirect_stdout(buf3):
-                rc3 = cli_main(["profiles", "--json"])
+                rc3 = cli_main(["ops", "profiles", "--json"])
             self.assertEqual(rc3, 0)
             self.assertGreaterEqual(len(json.loads(buf3.getvalue())), 1)
 
@@ -116,7 +116,7 @@ class TestDevtoolsPhase3SDK(unittest.TestCase):
 
             buf6 = io.StringIO()
             with redirect_stdout(buf6):
-                rc6 = cli_main(["ops", "docs-sync", "--json"])
+                rc6 = devtools_cli_main(["docs-sync", "--json"])
             self.assertEqual(rc6, 0)
             self.assertTrue(json.loads(buf6.getvalue())["ok"])
 

@@ -217,6 +217,7 @@ class TestSDKV21StandaloneAndCampaign(unittest.TestCase):
             ledger = str(Path(td) / "cli_camp.jsonl")
             rc = cli_main(
                 [
+                    "ops",
                     "campaign",
                     "record",
                     "--ledger",
@@ -233,17 +234,17 @@ class TestSDKV21StandaloneAndCampaign(unittest.TestCase):
                 ]
             )
             self.assertEqual(rc, 0)
-            rc2 = cli_main(["campaign", "frontier", "--ledger", ledger, "--host-profile", "320vcpu_a3_910c", "--json"])
+            rc2 = cli_main(["ops", "campaign", "frontier", "--ledger", ledger, "--host-profile", "320vcpu_a3_910c", "--json"])
             self.assertEqual(rc2, 0)
-            rc3 = cli_main(["campaign", "frontier", "--ledger", ledger, "--host-profile", "320vcpu_a3_910c"])
+            rc3 = cli_main(["ops", "campaign", "frontier", "--ledger", ledger, "--host-profile", "320vcpu_a3_910c"])
             self.assertEqual(rc3, 0)
 
-        # Verify zero-dependency import without torch/vllm
+        # Verify zero-dependency import without torch/vllm/devtools
         env = dict(os.environ)
         env["PYTHONPATH"] = str(REPO_ROOT)
         code = (
-            "import sys; sys.modules['torch'] = None; sys.modules['vllm'] = None; "
-            "from infer_rsi.cli import main; assert main(['profiles', 'list', '--json']) == 0"
+            "import sys; sys.modules['torch'] = None; sys.modules['vllm'] = None; sys.modules['devtools'] = None; "
+            "from infer_rsi.cli import main; assert main(['ops', 'profiles', 'list', '--json']) == 0"
         )
         proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)

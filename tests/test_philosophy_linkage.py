@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from infer_rsi.ops.docs_sync import (
+from devtools.docs_sync import (
     check_docs_pipeline,
     check_philosophy_and_references,
-    resolve_repo_root,
 )
+from infer_rsi.core.paths import resolve_repo_root
 
 
 class TestPhilosophyLinkage(unittest.TestCase):

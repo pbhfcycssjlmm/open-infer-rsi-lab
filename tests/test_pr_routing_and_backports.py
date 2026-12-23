@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Red-Green tests for ACM-ICPC PR routing (`infer-rsi ops pr-route`) and community review back-ports."""
+"""Red-Green tests for ACM-ICPC PR routing (`python3 -m devtools pr-route`) and community review back-ports."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import subprocess
 import tempfile
 import unittest
 
-from infer_rsi.cli import main as cli_main
-from infer_rsi.ops.pr_routing import (
+from devtools.cli import main as devtools_cli_main
+from devtools.pr_routing import (
     build_committer_routing_plan,
     exact_min_set_cover,
     match_codeowners,
@@ -23,7 +23,7 @@ from infer_rsi.ops.pr_routing import (
     parse_codeowners,
     render_committer_routing_markdown,
 )
-from infer_rsi.ops.pr_routing_html import (
+from devtools.pr_routing_html import (
     load_private_directory,
     render_committer_routing_assets,
     render_committer_routing_html,
@@ -91,15 +91,15 @@ class TestPrRoutingAndBackports(unittest.TestCase):
             co_file.write_text(co_text, encoding="utf-8")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                rc = cli_main(["ops", "pr-route", "--input", str(inp), "--codeowners", str(co_file), "--out", str(out_md)])
+                rc = devtools_cli_main(["pr-route", "--input", str(inp), "--codeowners", str(co_file), "--out", str(out_md)])
             self.assertEqual(rc, 0)
             self.assertTrue(out_md.exists())
             self.assertIn("@dave all", out_md.read_text(encoding="utf-8"))
 
             buf2 = io.StringIO()
             with contextlib.redirect_stdout(buf2):
-                rc_h = cli_main(
-                    ["ops", "pr-route", "--input", str(inp), "--codeowners", str(co_file), "--format", "html", "--out", str(out_html)]
+                rc_h = devtools_cli_main(
+                    ["pr-route", "--input", str(inp), "--codeowners", str(co_file), "--format", "html", "--out", str(out_html)]
                 )
             self.assertEqual(rc_h, 0)
             html_txt = out_html.read_text(encoding="utf-8")
@@ -123,9 +123,9 @@ class TestPrRoutingAndBackports(unittest.TestCase):
             out_priv = Path(td) / "route_priv.html"
             buf3 = io.StringIO()
             with contextlib.redirect_stdout(buf3):
-                rc_p = cli_main(
+                rc_p = devtools_cli_main(
                     [
-                        "ops", "pr-route",
+                        "pr-route",
                         "--input", str(inp),
                         "--codeowners", str(co_file),
                         "--format", "html",
@@ -142,9 +142,9 @@ class TestPrRoutingAndBackports(unittest.TestCase):
             out_split_html = Path(td) / "route_split.html"
             buf4 = io.StringIO()
             with contextlib.redirect_stdout(buf4):
-                rc_s = cli_main(
+                rc_s = devtools_cli_main(
                     [
-                        "ops", "pr-route",
+                        "pr-route",
                         "--input", str(inp),
                         "--codeowners", str(co_file),
                         "--format", "html",

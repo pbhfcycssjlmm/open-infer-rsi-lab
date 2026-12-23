@@ -1,7 +1,7 @@
 
 
 <!-- BEGIN_AUTO_GENERATED_ERROR_CATALOG -->
-> 以下索引表由 [`infer_rsi/data/error_code_catalog.json`](../infer_rsi/data/error_code_catalog.json) 通过 `infer-rsi ops docs-sync` 自动生成，严禁手工改写本区块。
+> 以下索引表由 [`infer_rsi/data/error_code_catalog.json`](../infer_rsi/data/error_code_catalog.json) 通过 `python3 -m devtools docs-sync` 自动生成，严禁手工改写本区块。
 
 <a id="infer-rsi-e001"></a>
 ### `INFER-RSI-E001`：GatherV3Base / aclnnChunkGatedDeltaRuleFwd 507035 异步竞态崩
@@ -64,35 +64,35 @@
 - **日志特征**：`INFER-RSI-E009`、`clips non-final prefill chunks to multiples of block_size`、或开启 Hybrid APC 后冷请求 TTFT 异常暴涨 ~1.9×。
 - **物理根因**：`Scheduler._mamba_block_aligned_split` 将非末尾 prefill chunk 向下取整至 `mamba_block_size` 整数倍（如 `1152`）；常规 `--max-num-batched-tokens 2048` 被截断为 `1152`（每步静默浪费 `43.8%` 预算），实测冷首字延迟从 `1,967 ms` 恶化至 `3,725 ms`（`1.89×`）。
 - **修复与放行**：开启混合模型 `--enable-prefix-caching` 时将 `--max-num-batched-tokens` 设为 `mamba_block_size` 整数倍（如 `2304=2×1152` 或 `4608=4×1152`）：实测 `2304` 冷首字恢复 `1,882 ms`（`-49.5%`，`0.96×` 零冷税）且热命中提速 `6.72×`（上游 PR `vllm-project/vllm#75822`）。
-- **一键复验**：`python3 -m infer_rsi doctor --enable-prefix-caching --mamba-block-size 1152 --max-num-batched-tokens 2304`
+- **一键复验**：`python3 -m infer_rsi advise doctor --enable-prefix-caching --mamba-block-size 1152 --max-num-batched-tokens 2304`
 
 <a id="infer-rsi-e010"></a>
 ### `INFER-RSI-E010`：`vLLM 0.35.0+` Mooncake PD `HND -> BLNHC` 布局回落导致 TP=1 多 KV-Head 启动崩
 - **日志特征**：`INFER-RSI-E010`、`KV connector cache layout HND does not satisfy every supported set; valid layouts: ['BLNHC', 'BLHNC']`、`MooncakeConnector NHD requires exactly one KV head per TP rank`。
 - **物理根因**：`vLLM 0.35.0` 中 `MooncakeConnector` 返回旧别名 `HND`（解析为 `LBHNC`），当模型仅支持块外层布局 `['BLNHC', 'BLHNC']` 时回落为 `BLNHC`（NHD），触发 GQA `num_kv_heads=2`（`TP=1`）在 `register_kv_caches` 崩溃（上游 `vllm#59594`）。
 - **修复与放行**：在 `vLLM 0.35.0+` Mooncake PD 的 Prefill 与 Decode 两侧显式导出 `VLLM_KV_CACHE_LAYOUT=BLHNC`（实测 `O4B/O4C/O5` 一次跑通，且 P+D 双端 Hybrid APC 削减 Mooncake RDMA 流量 `-81.4%`、2×全量 MME `2198.46/2198.20` 无损通过）。
-- **一键复验**：`VLLM_KV_CACHE_LAYOUT=BLHNC python3 -m infer_rsi doctor --is-pd --enable-prefix-caching --max-num-batched-tokens 4608`
+- **一键复验**：`VLLM_KV_CACHE_LAYOUT=BLHNC python3 -m infer_rsi advise doctor --is-pd --enable-prefix-caching --max-num-batched-tokens 4608`
 
 <a id="infer-rsi-e011"></a>
 ### `INFER-RSI-E011`：危险运维指令（`pkill -9` 驱动级 52GB HBM 泄漏 / `fuser` 共享 SFS D-state / 双 Die 整卡复位）
 - **日志特征**：`INFER-RSI-E011`、脚本含 `pkill -9` / `kill -9`、`fuser` 或 `npu-smi set -t reset`。
 - **物理根因**：实机验证（HDK `26.1.3`）表明对 `vllm serve` 使用 `pkill -9` 会在驱动层遗留约 `52 GB` 不可回收 HBM（仅重启宿主机恢复）；在挂载共享 SFS 的宿主机执行 `fuser` 易陷入不可中断 `D`-state；双 Die Atlas A3 整卡复位会误杀同卡邻 Die 业务。
 - **修复与放行**：一律使用优雅退出 `pkill -TERM` / `docker stop`；用 `/proc/*/fd` 或 `docker inspect` 替代 `fuser`；严禁对共享双 Die 卡执行 `npu-smi set -t reset`。
-- **一键复验**：`python3 -m infer_rsi selftest --only RED-023`
+- **一键复验**：`python3 -m infer_rsi verify selftest --domain ops`
 
 <a id="infer-rsi-e012"></a>
 ### `INFER-RSI-E012`：`enable_npugraph_ex + enable_static_kernel` 在 `capture_model()` 结束后未冻结导致生产态 35s 停顿
 - **日志特征**：`INFER-RSI-E012`、服务就绪后日志出现 `[op_compiler] static kernel compile start`、`Avg generation throughput: 0.0 tokens/s`、Suite 2 单档 `TTFT P95` 突增至 `34–36s`。
 - **物理根因**：`npugraph_ex` 在 `capture_model()` 结束后仍保持 `AclGraph.config['static_kernel_compile']=True`；当线上混合 batch 走 eager 路径命中 `sym_range` 内（例如从 draft-decode 混入的 `4/8/16/32/64`）未捕获 shape 时，会在 EngineCore 业务线程同步调用 `op_compiler` 冻结 `32–36s`。
 - **修复与放行**：在 `NPUWorker.compile_or_warm_up_model()` 完成 `capture_model()` 后调用 `freeze_static_kernel_compilation()` 解除已编译/缓存图上的运行期静态核编译武装，且多 Decode 场景采用每 Decode 独立容器隔离 `/workspace/static_kernel_install`。
-- **一键复验**：`python3 -m infer_rsi selftest --only RED-024`
+- **一键复验**：`python3 -m infer_rsi verify selftest --domain ops`
 
 <a id="infer-rsi-e013"></a>
 ### `INFER-RSI-E013`：Qwen4 开启 `enable_thinking=true` 但未配 `--reasoning-parser` 导致 `</think>` 被静默删除、答案与思考链粘连
 - **日志特征**：`INFER-RSI-E013`、`avg_reasoning_chars=0.0`、`content` 出现无分隔符粘连（如 `...as requested.Yes`）且 MME 评测 `unparsed_responses` 暴增、Cognition 异常坍塌。
 - **物理根因**：在 Qwen4 的 `tokenizer_config.json` 中 `<think>` (`248068`) 与 `</think>` (`248069`) 被标记为 `special: true`；当 `vllm serve` 未启用 `--reasoning-parser` 时，OpenAI 接口默认 `skip_special_tokens=True` 会静默剥离 `</think>`，将思考过程与最终答案直接拼接为同一字符串。
 - **修复与放行**：在 Prefill 与 Decode 两侧启动参数显式启用 `--reasoning-parser qwen3`（`ParserEngine.adjust_request()` 自动置 `skip_special_tokens=False` 并将思考链拆入 `message.reasoning`，将纯净答案保留在 `message.content`）；客户端需同时兼容 `message.reasoning`（vLLM 0.35+）与 `message.reasoning_content`（vLLM 0.34）。
-- **一键复验**：`python3 -m infer_rsi selftest --only RED-025`
+- **一键复验**：`python3 -m infer_rsi verify selftest --domain ops`
 
 <a id="infer-rsi-e014"></a>
 ### `INFER-RSI-E014`：Atlas A3 TP=1 `SuperKernel` 场景误开 `multistream_overlap_shared_expert` 导致吞吐大幅回退（非 `npugraph_ex` 新底座除外）

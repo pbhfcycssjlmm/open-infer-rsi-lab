@@ -130,11 +130,11 @@ class TestCloudDifferentiationAndOracles(unittest.TestCase):
 
             b1, b2, b3 = io.StringIO(), io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(b1):
-                rc1 = cli_main(["ops", "roofline-audit", "--ops-json", str(ops_p), "--total-kern-ms", "1000"])
+                rc1 = cli_main(["advise", "roofline-audit", "--ops-json", str(ops_p), "--total-kern-ms", "1000"])
             with contextlib.redirect_stdout(b2):
-                rc2 = cli_main(["ops", "spec-oracle", "--step-ms", "20.9", "--accept-rate", "0.85", "--draft-saving-ms", "0.262", "--draft-coverage", "1.0"])
+                rc2 = cli_main(["spec", "oracle", "--step-ms", "20.9", "--accept-rate", "0.85", "--draft-saving-ms", "0.262", "--draft-coverage", "1.0"])
             with contextlib.redirect_stdout(b3):
-                rc3 = cli_main(["ops", "prefix-audit", "--turns-json", str(turns_p)])
+                rc3 = cli_main(["advise", "prefix-audit", "--turns-json", str(turns_p)])
             self.assertEqual(rc1, 0)
             self.assertEqual(json.loads(b1.getvalue())["eligible_count"], 1)
             self.assertEqual(rc2, 0)
