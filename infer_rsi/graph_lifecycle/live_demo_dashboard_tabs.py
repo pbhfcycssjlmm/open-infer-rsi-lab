@@ -133,8 +133,8 @@ _TAB3_HTML = """
   <div class="tab-pane" id="tab-docs">
     <div class="ov-stack">
       <div class="box" style="padding:10px 14px"><div class="box-head" style="margin-bottom:0">
-        <span class="box-title">《For 客户》专题白皮书信息页（自动解析自 docs/*_for_customers.md → for_docs_data.js，零手抄）</span>
-        <div class="seg" role="tablist" aria-label="白皮书专题"><button id="ft-gen" class="active" onclick="setForTopic('general')">通用云推理专题</button><button id="ft-auto" onclick="setForTopic('cockpit')">智能座舱专题 · Auto-Bench 1.0</button></div>
+        <span class="box-title">《For 客户》唯一信息真源（docs/for_docs_data.js · 支持一键导出带分钟时间戳 Markdown 压缩包）</span>
+        <div class="ctrl"><div class="seg" role="tablist" aria-label="白皮书专题"><button id="ft-gen" class="active" onclick="setForTopic('general')">通用云推理专题</button><button id="ft-auto" onclick="setForTopic('cockpit')">智能座舱专题 · Auto-Bench 1.0</button></div><button class="btn" onclick="triggerForZipExport()">导出 Markdown 包 (.zip)</button></div>
       </div></div>
       <div id="doc-cockpit-wrap" class="ov-stack" style="display:none"></div><div id="doc-general-wrap" class="ov-stack">
       <div class="box">
@@ -205,6 +205,7 @@ const FOR_DOCS = (typeof window !== 'undefined' && window.FOR_DOCS_DATA) || OV.f
 const DS_MAP = {};
 (OV.dataset_cards || []).forEach(c => { DS_MAP[c.id] = c; });
 let activeTab = 'live', forTopic = 'general', ovDs = 'ALL', ovY = 'out_c', ovShown = [];
+function triggerForZipExport(){ if(typeof window!=='undefined'&&window.ForDocsExporter) window.ForDocsExporter.exportForDocsZip(FOR_DOCS, OV.dataset_cards||[]); }
 function setForTopic(tp){
   forTopic = tp === 'cockpit' ? 'cockpit' : 'general';
   ['gen','auto'].forEach((k,i)=>{ const b=document.getElementById('ft-'+k); if(b) b.classList.toggle('active', (i===0)===(forTopic==='general')); });

@@ -50,3 +50,33 @@ def test_console_overview_hydrates_for_docs() -> None:
     assert "for_docs" in ov
     assert len(ov["for_docs"]["cockpit"]["dual_gen_proofs"]) >= 6
     assert len(ov["sla_capacity"]) >= 6
+
+
+def test_browser_js_zip_exporter_produces_valid_minute_zip() -> None:
+    import zipfile
+    from infer_rsi.graph_lifecycle.for_docs_exporter import export_for_docs_exporter_js
+
+    repo_root = Path(__file__).resolve().parents[1]
+    if not shutil.which("node"):
+        return
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        data_js = export_for_docs_js(repo_root, td_p / "for_docs_data.js")
+        exp_js = export_for_docs_exporter_js(td_p / "for_docs_exporter.js")
+        runner = td_p / "run.js"
+        runner.write_text(
+            "const fs=require('fs'); global.window=global;\n"
+            f"require({str(data_js)!r}); require({str(exp_js)!r});\n"
+            "const r=global.ForDocsExporter.exportForDocsZip(global.FOR_DOCS_DATA,[{id:'D1',name:'T',in_len:'24K',out_len:'256',oracle:'97.6%',source:'S',highlight:'H'}], new Date(2026,11,24,0,42,19));\n"
+            f"fs.writeFileSync({str(td_p)!r}+'/'+r.filename, Buffer.from(r.bytes));\n"
+            "console.log(r.filename);\n",
+            encoding="utf-8",
+        )
+        cp = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=True)
+        fname = cp.stdout.strip()
+        assert fname == "for_docs_export_20261224_0042.zip"
+        with zipfile.ZipFile(td_p / fname, "r") as zf:
+            names = set(zf.namelist())
+            assert {"inference_cloud_for_customers.md", "smart_cockpit_for_customers.md", "benchmark_datasets_and_oracle_spec.md", "MANIFEST.json"} <= names
+            assert zf.testzip() is None
+            assert "20261224_0042" in zf.read("smart_cockpit_for_customers.md").decode("utf-8")
