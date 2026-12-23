@@ -637,9 +637,14 @@ impl SrBringCore {
                 self.affinity_hits.fetch_add(1, Ordering::Relaxed);
                 return self.admit_slot(home, warm_delta, RoutePath::HomeHit, true);
             }
-            // Genuine burst overflow: pin `best_alt` as a fixed warm shadow replica and admit full cold cost.
+            // Genuine burst overflow: if cold under balanced mode, realign Home so R2 hits
+            // the exact slot that actually materialized KV/L2; otherwise pin a warm shadow.
             self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
-            self.record_shadow(prefix_hash, best_alt, depth);
+            if opt.balanced && warm_delta >= cold_delta {
+                self.rebind_balanced_home(prefix_hash, home, best_alt);
+            } else {
+                self.record_shadow(prefix_hash, best_alt, depth);
+            }
             self.cascade_hits.fetch_add(1, Ordering::Relaxed);
             return self.admit_slot(best_alt, cold_delta, RoutePath::CascadeBackupHit, true);
         }
@@ -947,6 +952,23 @@ impl SrBringCore {
         map.insert(prefix_hash, HomeBinding { slot: best, epoch: ep, access_tick: AtomicU64::new(tick) });
         self.prefix_counts[best as usize].fetch_add(1, Ordering::Relaxed);
         best
+    }
+
+    fn rebind_balanced_home(&self, prefix_hash: u64, old_home: u16, new_home: u16) {
+        if old_home == new_home || (new_home as usize) >= MAX_SLOTS {
+            return;
+        }
+        let sh = &self.home_shards[Self::shard_index(prefix_hash)];
+        let mut map = sh.map.write();
+        if let Some(hb) = map.get_mut(&prefix_hash) {
+            if hb.slot == old_home {
+                hb.slot = new_home;
+                hb.epoch = self.slots[new_home as usize].epoch.load(Ordering::Acquire);
+                hb.access_tick.store(sh.clock.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
+                self.dec_prefix_count(old_home);
+                self.prefix_counts[new_home as usize].fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 
     fn pick_warm_shadow(&self, prefix_hash: u64, home: u16, eligible: SlotMask, live: SlotMask, turnover: i64) -> u16 {
@@ -1538,5 +1560,60 @@ mod tests {
             assert_eq!(dl.slot, 3, "long lane must stay pinned to tail slot 3");
             core.release_inflight(dl.slot, dl.admitted_tokens);
         }
+    }
+
+    #[test]
+    fn test_v214_1_480_uniform_tenants_balanced_and_cold_rebind_r2_hit() {
+        let core = SrBringCore::new();
+        for s in 0..8u16 {
+            core.activate_slot(s);
+        }
+        let cold_opt = SelectOptions {
+            balanced: true,
+            cost_anchored_prefill: true,
+            cold_est_tokens: 26_000,
+            backup_depth: 2,
+            ..Default::default()
+        };
+        let mut r1_slots = [0u16; 480];
+        let mut counts = [0usize; 8];
+        // Simulate c=32 concurrent wave across 480 unique 26K tenants
+        let mut inflight: Vec<(u16, i64)> = Vec::new();
+        for i in 0..480usize {
+            let h = splitmix64((i as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let d = core.select_prefix_affinity(h, 26_000, &cold_opt);
+            r1_slots[i] = d.slot;
+            counts[d.slot as usize] += 1;
+            inflight.push((d.slot, d.admitted_tokens));
+            if inflight.len() >= 32 {
+                let (s, tok) = inflight.remove(0);
+                core.release_inflight(s, tok);
+            }
+        }
+        for (s, tok) in inflight.drain(..) {
+            core.release_inflight(s, tok);
+        }
+        let min_c = *counts.iter().min().unwrap();
+        let max_c = *counts.iter().max().unwrap();
+        assert!(min_c >= 50 && max_c <= 70, "480 uniform tenants must balance ~60/slot across 8P, got {counts:?}");
+
+        // R2 warm replay: every tenant must hit the EXACT slot that materialized its R1 KV/L2!
+        let warm_opt = SelectOptions {
+            balanced: true,
+            cost_anchored_prefill: true,
+            cold_est_tokens: 26_000,
+            backup_depth: 2,
+            ..Default::default()
+        };
+        let mut exact_r2_hits = 0usize;
+        for i in 0..480usize {
+            let h = splitmix64((i as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let d = core.select_prefix_affinity(h, 256, &warm_opt);
+            if d.slot == r1_slots[i] && d.path == RoutePath::HomeHit {
+                exact_r2_hits += 1;
+            }
+            core.release_inflight(d.slot, d.admitted_tokens);
+        }
+        assert_eq!(exact_r2_hits, 480, "all 480 tenants must hit their R1 home slot on R2");
     }
 }

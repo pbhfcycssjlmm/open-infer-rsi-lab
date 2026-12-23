@@ -29,7 +29,7 @@ use prefix_ledger::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sr_bring::{fnv1a_splitmix64, SelectOptions, SlotLifecycle, SlotMask, SrBringCore, INVALID_SLOT, MAX_SLOTS, NUM_SHARDS};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Semaphore};
@@ -416,6 +416,7 @@ struct AppState {
     capacity: CapacityTracker,
     elastic: ElasticTelemetry,
     long_lane_sem: Option<Arc<Semaphore>>,
+    long_lane_inflight: Arc<AtomicUsize>,
     long_lane_routed: AtomicU64,
     context_rejected_400: AtomicU64,
     client: reqwest::Client,
@@ -475,6 +476,7 @@ async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
             "token_threshold": c.long_request_token_threshold,
             "max_inflight": c.long_request_max_inflight,
             "reserved_p_slots": c.long_request_p_slots,
+            "active_inflight": st.long_lane_inflight.load(Ordering::Relaxed),
             "routed_total": st.long_lane_routed.load(Ordering::Relaxed),
             "context_rejected_400": st.context_rejected_400.load(Ordering::Relaxed),
         },
@@ -800,7 +802,8 @@ fn build_sse_chunk_from_prefill(p_json: &Value) -> Option<Bytes> {
     Some(Bytes::from(s))
 }
 fn count_text_tokens_conservative(s: &str) -> i64 {
-    // Excludes base64/data URIs while estimating CJK + ASCII tokens without false rejects.
+    // Calibrated against Qwen3/Qwen4 BPE (~1.5 CJK chars/tok, ~4.5 ASCII bytes/tok)
+    // so 26K multi-tenant prompts are never misclassified as >=32K long-lane giants.
     let mut cjk = 0i64;
     let mut ascii_bytes = 0i64;
     for ch in s.chars() {
@@ -810,7 +813,7 @@ fn count_text_tokens_conservative(s: &str) -> i64 {
             ascii_bytes += ch.len_utf8() as i64;
         }
     }
-    cjk + (ascii_bytes / 4)
+    ((cjk * 2) / 3) + ((ascii_bytes * 2) / 9)
 }
 
 fn estimate_prompt_tokens_excluding_media(obj: &serde_json::Map<String, Value>) -> i64 {
@@ -838,14 +841,34 @@ fn estimate_prompt_tokens_excluding_media(obj: &serde_json::Map<String, Value>) 
     }
     if let Some(tools) = obj.get("tools") {
         if let Ok(s) = serde_json::to_string(tools) {
-            total += (s.len() as i64) / 4;
+            total += ((s.len() as i64) * 2) / 9;
         }
     }
     total.max(1)
 }
 
-fn compute_p_lane_mask(live: SlotMask, reserved_long_slots: usize, is_long: bool) -> Option<SlotMask> {
+struct LongLaneInflightGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl Drop for LongLaneInflightGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn compute_p_lane_mask(
+    live: SlotMask,
+    reserved_long_slots: usize,
+    is_long: bool,
+    long_lane_active: usize,
+) -> Option<SlotMask> {
     if reserved_long_slots == 0 {
+        return None;
+    }
+    // Zero-strand dynamic lane: when NO giant request is active on the long lane,
+    // normal/short requests utilize 100% of live P cards instead of stranding reserved slots.
+    if !is_long && long_lane_active == 0 {
         return None;
     }
     let mut live_ids = Vec::new();
@@ -918,8 +941,19 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     } else {
         None
     };
+    let _long_lane_guard = if is_long_lane {
+        st.long_lane_inflight.fetch_add(1, Ordering::Relaxed);
+        Some(LongLaneInflightGuard { counter: Arc::clone(&st.long_lane_inflight) })
+    } else {
+        None
+    };
     let p_lane_mask = if st.cfg.long_request_token_threshold > 0 && st.cfg.long_request_p_slots > 0 {
-        compute_p_lane_mask(st.p_pool.core.snapshot_live_mask(), st.cfg.long_request_p_slots, is_long_lane)
+        compute_p_lane_mask(
+            st.p_pool.core.snapshot_live_mask(),
+            st.cfg.long_request_p_slots,
+            is_long_lane,
+            st.long_lane_inflight.load(Ordering::Relaxed),
+        )
     } else {
         None
     };
@@ -1023,6 +1057,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         Err(_) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_read_failed"}))).into_response(),
     };
     drop(_p_guard);
+    drop(_long_lane_guard);
+    drop(_long_lane_permit);
     if !p_status.is_success() {
         return (p_status, [(header::CONTENT_TYPE, "application/json")], p_bytes).into_response();
     }
@@ -1274,6 +1310,7 @@ async fn main() {
         capacity: CapacityTracker::new(),
         elastic: ElasticTelemetry::default(),
         long_lane_sem,
+        long_lane_inflight: Arc::new(AtomicUsize::new(0)),
         long_lane_routed: AtomicU64::new(0),
         context_rejected_400: AtomicU64::new(0),
         cfg,
@@ -1354,6 +1391,7 @@ mod cli_tests {
             capacity: CapacityTracker::new(),
             elastic: ElasticTelemetry::default(),
             long_lane_sem: None,
+            long_lane_inflight: Arc::new(AtomicUsize::new(0)),
             long_lane_routed: AtomicU64::new(0),
             context_rejected_400: AtomicU64::new(0),
             cfg,
@@ -1475,11 +1513,22 @@ mod cli_tests {
         let est = estimate_prompt_tokens_excluding_media(req.as_object().unwrap());
         assert!(est < 2_000 && est >= 1_024, "base64 must not count as 100k text tokens, got {est}");
 
-        // 4 live P slots with 1 reserved long slot -> short=[0,1,2], long=[3]
+        // 26K English (~118KB) or CJK (~40K chars) must NOT misclassify as >=32K giant!
+        let eng_26k = json!({"prompt": "word ".repeat(23_600)}); // 118,000 ASCII bytes -> ~26,222 est
+        let est_eng = estimate_prompt_tokens_excluding_media(eng_26k.as_object().unwrap());
+        assert!(est_eng < 32_768 && est_eng > 20_000, "26K English should stay < 32K, got {est_eng}");
+        let cjk_26k = json!({"prompt": "座".repeat(40_000)});
+        let est_cjk = estimate_prompt_tokens_excluding_media(cjk_26k.as_object().unwrap());
+        assert!(est_cjk < 32_768 && est_cjk > 20_000, "26K CJK should stay < 32K, got {est_cjk}");
+
+        // 4 live P slots with 1 reserved long slot:
+        // - When NO long request is inflight, short requests use ALL 4 slots (None mask, zero stranded card)
+        // - When a long request IS inflight, short=[0,1,2], long=[3]
         let mut live = SlotMask::empty();
         for s in 0..4 { live.set(s); }
-        let m_short = compute_p_lane_mask(live, 1, false).unwrap();
-        let m_long = compute_p_lane_mask(live, 1, true).unwrap();
+        assert!(compute_p_lane_mask(live, 1, false, 0).is_none());
+        let m_short = compute_p_lane_mask(live, 1, false, 1).unwrap();
+        let m_long = compute_p_lane_mask(live, 1, true, 1).unwrap();
         assert!(m_short.test(0) && m_short.test(1) && m_short.test(2) && !m_short.test(3));
         assert!(!m_long.test(0) && m_long.test(3));
     }
