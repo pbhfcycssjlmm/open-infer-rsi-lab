@@ -13,6 +13,7 @@ from infer_rsi.verify import (
     SoakSample,
     analyze_rss_soak,
     evaluate_mme_gate,
+    evaluate_numerical_ruler,
     run_preflight_check,
 )
 
@@ -69,6 +70,21 @@ def _cmd_verify_soak_preflight(args: argparse.Namespace) -> int:
     return 0 if pf.get("core_ready") else 1
 
 
+def _cmd_verify_numerical_ruler(args: argparse.Namespace) -> int:
+    rep = evaluate_numerical_ruler(
+        cand_path=args.cand,
+        ref_path=args.ref,
+        cos_min=args.cos_min,
+        max_abs_err_max=args.max_abs_err,
+        p99_rel_err_max=args.p99_rel_err,
+        allow_nan_inf=args.allow_nan_inf,
+        profile=args.profile,
+        host_profile=args.host_profile,
+    )
+    print(rep.to_json() if args.json else f"[{rep.status}] {rep.summary}")
+    return int(rep.exit_code)
+
+
 def _cmd_verify_selftest(args: argparse.Namespace) -> int:
     rep = run_red_green_selftest(polarity=args.polarity or None, domain=args.domain or None)
     env = rep.to_envelope()
@@ -108,6 +124,18 @@ def register_verify_subparser(top: argparse._SubParsersAction) -> None:
     v_pf.add_argument("--base-url", default="")
     v_pf.add_argument("--json", action="store_true")
     v_pf.set_defaults(func=_cmd_verify_soak_preflight)
+
+    v_nr = vp.add_parser("numerical-ruler", help="Fast per-layer numeric drift gate (cos/max_abs/p99_rel/NaN-Inf)")
+    v_nr.add_argument("--cand", required=True, help="Candidate per-layer vectors JSON or JSONL")
+    v_nr.add_argument("--ref", required=True, help="Reference per-layer vectors JSON or JSONL")
+    v_nr.add_argument("--cos-min", type=float, default=0.999)
+    v_nr.add_argument("--max-abs-err", type=float, default=1e-2)
+    v_nr.add_argument("--p99-rel-err", type=float, default=1e-2)
+    v_nr.add_argument("--allow-nan-inf", action="store_true")
+    v_nr.add_argument("--profile", default=None)
+    v_nr.add_argument("--host-profile", default=None)
+    v_nr.add_argument("--json", action="store_true")
+    v_nr.set_defaults(func=_cmd_verify_numerical_ruler)
 
     v_st = vp.add_parser("selftest", help="Replay Red-Green postmortem regression suite (zero-NPU)")
     v_st.add_argument("--polarity", choices=["red", "green", ""], default="")

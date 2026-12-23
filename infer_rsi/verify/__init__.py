@@ -20,7 +20,9 @@ from infer_rsi.verify.confidence_sequence import (
     FiniteBettingCS,
     evaluate_sequential_agreement,
 )
+from infer_rsi.verify.anti_cheat_gate import audit_anti_cheat
 from infer_rsi.verify.mme_gate import evaluate_mme_gate
+from infer_rsi.verify.numerical_ruler import evaluate_numerical_ruler
 from infer_rsi.verify.soak_engine import (
     detect_mindstudio_tools,
     parse_npu_smi_output,
@@ -38,11 +40,13 @@ __all__ = [
     "SoakSample",
     "SoakVerdict",
     "analyze_rss_soak",
+    "audit_anti_cheat",
     "build_scaled_limits",
     "check_plateau",
     "check_zero_return",
     "detect_mindstudio_tools",
     "evaluate_mme_gate",
+    "evaluate_numerical_ruler",
     "evaluate_sequential_agreement",
     "evaluate_stopping_rule",
     "forecast_metric_tte",

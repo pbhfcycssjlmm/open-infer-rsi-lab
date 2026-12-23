@@ -8,6 +8,7 @@ from infer_rsi.campaign.ledger import (
     is_immutable_image_ref,
     load_campaign_arms,
     record_campaign_arm,
+    summarize_device_seconds,
 )
 
 __all__ = [
@@ -17,4 +18,5 @@ __all__ = [
     "load_campaign_arms",
     "record_campaign_arm",
     "render_campaign_markdown",
+    "summarize_device_seconds",
 ]

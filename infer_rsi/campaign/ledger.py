@@ -51,6 +51,26 @@ class CampaignArm:
     predicted_gain_pct: float | None = None
     actual_gain_pct: float | None = None
     witness_verified: bool = True
+    # Compute-cost accounting (W1.2 device-seconds ledger). ``device_seconds`` is
+    # ``num_dies * wall_seconds`` when both are present; used to decouple *terminal
+    # achieved performance* from *exploration cost efficiency*.
+    num_dies: int | None = None
+    wall_seconds: float | None = None
+
+    @property
+    def device_seconds(self) -> float | None:
+        """Compute cost of this arm in device-seconds (num_dies * wall_seconds)."""
+        if self.num_dies is None or self.wall_seconds is None:
+            return None
+        return float(self.num_dies) * float(self.wall_seconds)
+
+    @property
+    def tok_per_device_second(self) -> float | None:
+        """Exploration cost efficiency: achieved tok/s/die normalized per device-second spent."""
+        ds = self.device_seconds
+        if ds is None or ds <= 0:
+            return None
+        return self.tok_s_per_die / ds
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -80,6 +100,8 @@ class CampaignArm:
             ),
             actual_gain_pct=float(data["actual_gain_pct"]) if data.get("actual_gain_pct") is not None else None,
             witness_verified=bool(data.get("witness_verified", True)),
+            num_dies=int(data["num_dies"]) if data.get("num_dies") is not None else None,
+            wall_seconds=float(data["wall_seconds"]) if data.get("wall_seconds") is not None else None,
         )
 
 
@@ -201,3 +223,82 @@ def load_campaign_arms(
             continue
         arms.append(arm)
     return arms
+
+
+def summarize_device_seconds(
+    arms: list[CampaignArm],
+    *,
+    top_n: int = 10,
+    host_profile: str | None = None,
+) -> ReportEnvelope:
+    """Decoupled device-seconds report: terminal performance vs exploration cost efficiency.
+
+    Records each arm's compute cost ``num_dies * wall_seconds`` (device-seconds) and
+    reports two *independent* rankings so a high-cost exploration arm that eventually
+    wins is not conflated with a cheap arm that reached similar throughput quickly:
+
+      * ``terminal_performance`` — ranked by achieved ``tok_s_per_die`` (final result)
+      * ``cost_efficiency``      — ranked by ``tok_s_per_die / device_seconds`` (ROI)
+    """
+    scored = [a for a in arms if a.device_seconds is not None]
+    missing = [a.arm_id for a in arms if a.device_seconds is None]
+    total_ds = sum(a.device_seconds or 0.0 for a in scored)
+
+    terminal = sorted(scored, key=lambda a: a.tok_s_per_die, reverse=True)[:top_n]
+    efficiency = sorted(
+        (a for a in scored if a.tok_per_device_second is not None),
+        key=lambda a: a.tok_per_device_second,  # type: ignore[arg-type,return-value]
+        reverse=True,
+    )[:top_n]
+
+    def _row(a: CampaignArm) -> dict[str, Any]:
+        return {
+            "arm_id": a.arm_id,
+            "host_profile": a.host_profile,
+            "num_dies": a.num_dies,
+            "wall_seconds": a.wall_seconds,
+            "device_seconds": round(a.device_seconds, 3) if a.device_seconds is not None else None,
+            "tok_s_per_die": a.tok_s_per_die,
+            "tok_per_device_second": (
+                round(a.tok_per_device_second, 6) if a.tok_per_device_second is not None else None
+            ),
+        }
+
+    findings: list[CheckFinding] = []
+    if missing:
+        findings.append(
+            CheckFinding(
+                code="CAMPAIGN_DEVICE_SECONDS_MISSING",
+                severity=Severity.INFO,
+                title="Arms without device-seconds accounting",
+                message=f"{len(missing)} arm(s) lack num_dies/wall_seconds: {missing[:10]}.",
+            )
+        )
+    if scored:
+        findings.append(
+            CheckFinding(
+                code="CAMPAIGN_DEVICE_SECONDS_SUMMARY",
+                severity=Severity.OK,
+                title="Device-seconds decoupled report",
+                message=(
+                    f"{len(scored)} arm(s), total={total_ds:.1f} device-seconds; "
+                    f"terminal-top={terminal[0].arm_id if terminal else None}, "
+                    f"efficiency-top={efficiency[0].arm_id if efficiency else None}."
+                ),
+            )
+        )
+
+    return ReportEnvelope.from_findings(
+        domain="campaign",
+        action="device_seconds",
+        findings=findings,
+        host_profile=host_profile,
+        data={
+            "n_arms": len(arms),
+            "n_scored": len(scored),
+            "total_device_seconds": round(total_ds, 3),
+            "terminal_performance": [_row(a) for a in terminal],
+            "cost_efficiency": [_row(a) for a in efficiency],
+            "missing_cost_accounting": missing[:50],
+        },
+    )
