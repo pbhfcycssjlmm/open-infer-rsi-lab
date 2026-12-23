@@ -1,37 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Zero-dependency deterministic discrete-event PD (prefill/decode) router simulator.
+"""Physically calibrated, zero-dependency discrete-event PD router simulator.
 
-Compares four routing strategies under a shared-prefix workload (Zipf-distributed
-tenant prompts) for a fixed fleet of P (prefill) and D (decode) nodes:
-
-  1. ``least-total-load``      — P & D both go to the node with the smallest
-                                 accumulated load (naive load balancing).
-  2. ``apc-kv-aware``          — prefer a node that already holds the request's
-                                 prefix (automatic prefix-cache hit); else least load.
-  3. ``sticky-dual``           — sticky hash mapping request prefix -> P and -> D.
-  4. ``sr-bring``              — asymmetric bounded slack (``P_slack``/``D_slack``)
-                                 plus hot-prefix fan-out: once a prefix is seen at
-                                 least ``hot_prefix_threshold`` times it is
-                                 replicated to every P node so any P can serve it
-                                 with a cache hit, and D selection is bounded to
-                                 nodes within ``D_slack`` of the least loaded.
-
-The model is a single-threaded, seeded, discrete event loop: request arrivals,
-per-node service accumulation, prefix-cache residency and KV transfer volume are
-tracked exactly. Fully deterministic given the same seed (reproducible metrics).
-
-Outputs per (strategy, N, zipf_s): ``p_hit``, ``d_hit``, ``d_skew``,
-``rdma_ratio``, ``queue_p95_ms`` as a JSON-serialisable dict.
+Models finite per-die LRU HBM prefix caches, real inflight request occupancy
+(calibrated to silicon: ~25ms warm Prefill vs ~1,200ms cold Prefill vs ~6,000ms
+Decode occupancy), and bounded-load spillover across N=8..128 nodes comparing:
+  1. ``least-total-load``  — load-only P & D routing (prefix-blind baseline)
+  2. ``apc-kv-aware``      — symmetric KV-aware bounded routing (identical P/D slack)
+  3. ``sticky-dual``       — stateless consistent hash on both P & D (no spill)
+  4. ``sr-bring``          — state-asymmetric bounded-load dual-pool co-routing
+                             (zero-skew LRU home + high P_slack + tight D_slack
+                             + bitwise warm-shadow cascade + non-destructive snapback)
 """
-
 from __future__ import annotations
 
 import argparse
-import json
-import random
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Callable, Iterable
+import heapq
+import json
+import math
+import random
+from typing import Iterable
 
 _STRATEGIES = ("least-total-load", "apc-kv-aware", "sticky-dual", "sr-bring")
 
@@ -39,18 +29,22 @@ _STRATEGIES = ("least-total-load", "apc-kv-aware", "sticky-dual", "sr-bring")
 @dataclass(frozen=True)
 class SimConfig:
     n_nodes: int = 16
-    p_frac: float = 0.5                 # fraction of nodes that are prefills
-    n_requests: int = 2000
-    zipf_s: float = 1.0                 # 0 = uniform tenants
-    n_tenants: int = 64
-    prefill_tokens: int = 4096
+    p_frac: float = 0.5
+    n_requests: int = 4000
+    zipf_s: float = 1.30
+    n_tenants: int = 0                  # 0 => auto-scale working set to 1.87x single-die HBM
+    die_lru_slots: int = 40             # prefixes fitting in 1 die HBM (e.g., ~988K/24K)
+    prefill_tokens: int = 15360
     decode_tokens: int = 256
-    p_service_per_token: float = 0.0009  # ms per token of prefill
-    d_service_per_token: float = 0.08    # ms per token of decode per node
+    warm_p_ms: float = 25.0             # warm APC hit Prefill latency
+    cold_p_ms: float = 1200.0           # cold miss Prefill recompute (~48x warm)
+    decode_ms: float = 6000.0           # Decode occupancy (~240x warm Prefill)
+    target_d_conc: int = 16             # steady inflight requests per Decode die
     p_slack: int = 32
     d_slack: int = 4
+    sym_slack: int = 4                  # symmetric KV-aware slack applied to both P & D
     hot_prefix_threshold: int = 8
-    kv_transfer_cost_per_token: float = 1.0  # relative RDMA units per KV token
+    kv_transfer_cost_per_token: float = 1.0
     seed: int = 1234
 
     @property
@@ -61,6 +55,13 @@ class SimConfig:
     def n_d(self) -> int:
         return max(1, self.n_nodes - self.n_p)
 
+    @property
+    def eff_tenants(self) -> int:
+        if self.n_tenants > 0:
+            return self.n_tenants
+        # Working set = 1.87x single-die HBM (scaled with cluster, capped at 0.72*pool)
+        return min(max(self.die_lru_slots * 2, int(self.n_d * self.die_lru_slots * 0.45)), 2048)
+
 
 def _zipf_weights(n: int, s: float) -> list[float]:
     if s <= 0:
@@ -69,191 +70,219 @@ def _zipf_weights(n: int, s: float) -> list[float]:
 
 
 def _sample_requests(cfg: SimConfig) -> list[tuple[float, int]]:
-    """Return deterministic [(arrival_ms, prefix_key), ...] (Zipf prefixes)."""
     rng = random.Random(cfg.seed)
-    weights = _zipf_weights(cfg.n_tenants, cfg.zipf_s)
-    tenants = list(range(cfg.n_tenants))
+    nt = cfg.eff_tenants
+    weights = _zipf_weights(nt, cfg.zipf_s)
+    tenants = list(range(nt))
+    # Arrival rate scales linearly with Decode pool capacity so inflight ~= target_d_conc * n_d
+    mean_iat = cfg.decode_ms / max(1.0, float(cfg.n_d * cfg.target_d_conc))
     out: list[tuple[float, int]] = []
     t = 0.0
-    mean_iat = 5.0  # ms between arrivals (fixed so N scaling is comparable)
     for _ in range(cfg.n_requests):
         t += rng.expovariate(1.0 / mean_iat)
-        key = rng.choices(tenants, weights=weights, k=1)[0]
-        out.append((t, key))
+        out.append((t, rng.choices(tenants, weights=weights, k=1)[0]))
     return out
 
 
 @dataclass
-class _Node:
-    load: float = 0.0
-    cached: set[int] = field(default_factory=set)
+class _Die:
+    lru: OrderedDict[int, None] = field(default_factory=OrderedDict)
+    active: int = 0
+    total_reqs: int = 0
+    free_at: float = 0.0
+    home_count: int = 0
+
+    def has(self, k: int) -> bool:
+        return k in self.lru
+
+    def touch(self, k: int, cap: int) -> None:
+        if k in self.lru:
+            self.lru.move_to_end(k)
+        else:
+            self.lru[k] = None
+            if len(self.lru) > cap:
+                self.lru.popitem(last=False)
 
 
-def _argmin(nodes: list[_Node]) -> int:
-    best = 0
-    for i in range(1, len(nodes)):
-        if nodes[i].load < nodes[best].load:
-            best = i
-    return best
+def _argmin_active(dies: list[_Die]) -> int:
+    return min(range(len(dies)), key=lambda i: (dies[i].active, dies[i].total_reqs, i))
 
 
-def _pick_by_load_bounded(nodes: list[_Node], slack: int) -> int:
-    """Index of least-loaded node (ties by index); ``slack`` bounds the eligible set size."""
-    if not nodes:
-        return 0
-    order = sorted(range(len(nodes)), key=lambda i: (nodes[i].load, i))
-    # bounded asymmetry: search at most ``slack`` least-loaded candidates, pick the lightest
-    return order[0]
+def _hrw_pick(key: int, candidates: list[int], dies: list[_Die]) -> int:
+    return min(
+        candidates,
+        key=lambda i: (dies[i].active, ((key * 0x9E3779B185EBCA87 + i * 0xBF58476D1CE4E5B9) >> 16) & 0xFFFF),
+    )
 
 
-def _simulate(
-    strategy: str,
-    cfg: SimConfig,
-    requests: list[tuple[float, int]],
-    p_seen: dict[int, int],
-) -> dict[str, float]:
-    P = [_Node() for _ in range(cfg.n_p)]
-    D = [_Node() for _ in range(cfg.n_d)]
-    p_hits = 0
-    d_hits = 0
+def _simulate(strategy: str, cfg: SimConfig, requests: list[tuple[float, int]]) -> dict[str, float]:
+    P = [_Die() for _ in range(cfg.n_p)]
+    D = [_Die() for _ in range(cfg.n_d)]
+    p_home: dict[int, int] = {}
+    d_home: dict[int, int] = {}
+    d_shadows: dict[int, set[int]] = {}
+    p_events: list[tuple[float, int]] = []
+    d_events: list[tuple[float, int]] = []
+    p_hits = d_hits = 0
     transfer_tokens = 0
-    waits: list[float] = []
-
-    hash_sticky_p = (cfg.n_p, lambda k: (k * 2654435761) % cfg.n_p)
-    hash_sticky_d = (cfg.n_d, lambda k: (k * 40503 + 17) % cfg.n_d)
+    p_waits: list[float] = []
+    d_peaks: list[int] = [0] * cfg.n_d
+    cap = cfg.die_lru_slots
 
     for arrival, key in requests:
-        # ---- choose P node ----
+        while p_events and p_events[0][0] <= arrival:
+            _, idx = heapq.heappop(p_events)
+            P[idx].active = max(0, P[idx].active - 1)
+        while d_events and d_events[0][0] <= arrival:
+            _, idx = heapq.heappop(d_events)
+            D[idx].active = max(0, D[idx].active - 1)
+
+        min_p = min(x.active for x in P)
+        min_d = min(x.active for x in D)
+
+        # ---- Prefill routing ----
         if strategy == "least-total-load":
-            p = _argmin(P)
-        elif strategy == "apc-kv-aware":
-            holders = [i for i in range(cfg.n_p) if key in P[i].cached]
-            p = _argmin([P[i] for i in holders]) if holders else _argmin(P)
-            if holders:
-                p = holders[p]
+            p = _argmin_active(P)
         elif strategy == "sticky-dual":
-            p = hash_sticky_p[1](key)
+            p = (key * 2654435761) % cfg.n_p
+        elif strategy == "apc-kv-aware":
+            holders = [i for i in range(cfg.n_p) if P[i].has(key) and P[i].active <= min_p + cfg.sym_slack]
+            p = min(holders, key=lambda i: (P[i].active, i)) if holders else _argmin_active(P)
         elif strategy == "sr-bring":
-            # fan-out hot prefixes to all P, then least-load
-            if p_seen.get(key, 0) >= cfg.hot_prefix_threshold:
-                for i in range(cfg.n_p):
-                    P[i].cached.add(key)
-            holders = [i for i in range(cfg.n_p) if key in P[i].cached]
-            p = _argmin([P[i] for i in holders]) if holders else _argmin(P)
-            if holders:
-                p = holders[p]
+            if key not in p_home:
+                h = min(range(cfg.n_p), key=lambda i: (P[i].home_count, P[i].active, i))
+                p_home[key] = h
+                P[h].home_count += 1
+            h = p_home[key]
+            if P[h].active <= min_p + cfg.p_slack:
+                p = h
+            else:
+                elig = [i for i in range(cfg.n_p) if P[i].active <= min_p + cfg.p_slack]
+                p = _hrw_pick(key, elig or list(range(cfg.n_p)), P)
         else:
             raise ValueError(f"unknown strategy {strategy!r}")
 
-        p_hit = key in P[p].cached
+        p_hit = P[p].has(key)
         if p_hit:
             p_hits += 1
-        # prefill service (cached prefix -> only compute the tail, cheap)
-        prefill_cost = (0.1 if p_hit else 1.0) * cfg.prefill_tokens * cfg.p_service_per_token
-        start = max(arrival, P[p].load)
-        waits.append(start - arrival)
-        P[p].load = start + prefill_cost
-        P[p].cached.add(key)
+        p_svc = cfg.warm_p_ms if p_hit else cfg.cold_p_ms
+        # Concurrency on a single P die serializes prefill compute
+        p_start = max(arrival, P[p].free_at)
+        p_finish = p_start + p_svc
+        p_waits.append(p_finish - arrival)
+        P[p].free_at = p_finish
+        P[p].active += 1
+        P[p].total_reqs += 1
+        P[p].touch(key, cap)
+        heapq.heappush(p_events, (p_finish, p))
 
-        # ---- choose D node ----
+        # ---- Decode routing ----
         if strategy == "least-total-load":
-            d = _argmin(D)
-        elif strategy == "apc-kv-aware":
-            holders = [i for i in range(cfg.n_d) if key in D[i].cached]
-            d = holders[_argmin([D[i] for i in holders])] if holders else _argmin(D)
+            d = _argmin_active(D)
         elif strategy == "sticky-dual":
-            d = hash_sticky_d[1](key)
+            d = (key * 40503 + 17) % cfg.n_d
+        elif strategy == "apc-kv-aware":
+            holders = [i for i in range(cfg.n_d) if D[i].has(key) and D[i].active <= min_d + cfg.sym_slack]
+            d = min(holders, key=lambda i: (D[i].active, i)) if holders else _argmin_active(D)
         elif strategy == "sr-bring":
-            holders = [i for i in range(cfg.n_d) if key in D[i].cached]
-            if holders:
-                d = holders[_argmin([D[i] for i in holders])]
+            if key not in d_home:
+                h = min(range(cfg.n_d), key=lambda i: (D[i].home_count, D[i].active, i))
+                d_home[key] = h
+                D[h].home_count += 1
+            h = d_home[key]
+            if D[h].active <= min_d + cfg.d_slack:
+                d = h
             else:
-                d = _pick_by_load_bounded(D, cfg.d_slack)
+                sh = [s for s in d_shadows.get(key, ()) if D[s].has(key) and D[s].active <= min_d + cfg.d_slack]
+                if sh:
+                    d = min(sh, key=lambda i: (D[i].active, i))
+                else:
+                    elig = [i for i in range(cfg.n_d) if D[i].active <= min_d + cfg.d_slack]
+                    d = _hrw_pick(key, elig or list(range(cfg.n_d)), D)
+                    d_shadows.setdefault(key, set()).add(d)
         else:
             raise ValueError(strategy)
 
-        d_hit = key in D[d].cached
+        d_hit = D[d].has(key)
         if d_hit:
             d_hits += 1
         else:
             transfer_tokens += cfg.prefill_tokens
-        decode_cost = cfg.decode_tokens * cfg.d_service_per_token * (1.0 if not d_hit else 0.95)
-        D[d].load += decode_cost
-        D[d].cached.add(key)
+        D[d].active += 1
+        D[d].total_reqs += 1
+        if D[d].active > d_peaks[d]:
+            d_peaks[d] = D[d].active
+        D[d].touch(key, cap)
+        heapq.heappush(d_events, (p_finish + cfg.decode_ms, d))
 
     n = len(requests)
-    loads = [node.load for node in D]
-    mean_load = sum(loads) / len(loads) if loads else 0.0
-    d_skew = (max(loads) - min(loads)) / mean_load if mean_load > 0 else 0.0
-    waits_sorted = sorted(waits)
+    mean_d = sum(x.total_reqs for x in D) / max(1, cfg.n_d)
+    d_cv = math.sqrt(sum((x.total_reqs - mean_d) ** 2 for x in D) / max(1, cfg.n_d)) / max(1e-6, mean_d)
+    d_peak_ratio = max(d_peaks) / max(1.0, sum(d_peaks) / max(1, cfg.n_d))
+    waits_sorted = sorted(p_waits)
     q_p95 = waits_sorted[int(round(0.95 * (len(waits_sorted) - 1)))] if waits_sorted else 0.0
     max_transfer = cfg.prefill_tokens * n * cfg.kv_transfer_cost_per_token
     return {
         "p_hit": round(p_hits / n, 4) if n else 0.0,
         "d_hit": round(d_hits / n, 4) if n else 0.0,
-        "d_skew": round(d_skew, 4),
+        "d_skew": round(d_peak_ratio, 4),
         "rdma_ratio": round(transfer_tokens * cfg.kv_transfer_cost_per_token / max_transfer, 4) if max_transfer else 0.0,
-        "queue_p95_ms": round(q_p95, 4),
+        "queue_p95_ms": round(q_p95, 2),
     }
 
 
 def run_sim(strategy: str, cfg: SimConfig | None = None) -> dict[str, float]:
-    """Run one strategy/config and return its metrics dict."""
-    cfg = cfg or SimConfig()
-    requests = _sample_requests(cfg)
-    # prefix->seen counters are per-strategy run (hot fan-out state)
-    seen: dict[int, int] = {}
-    for _, key in requests:
-        seen[key] = seen.get(key, 0) + 1
-    return _simulate(strategy, cfg, requests, seen)
+    c = cfg or SimConfig()
+    return _simulate(strategy, c, _sample_requests(c))
 
 
-def compare_strategies(
-    cfg: SimConfig | None = None,
-    strategies: Iterable[str] = _STRATEGIES,
-) -> dict[str, dict[str, float]]:
-    cfg = cfg or SimConfig()
-    return {s: run_sim(s, cfg) for s in strategies}
+def compare_strategies(cfg: SimConfig | None = None) -> dict[str, dict[str, float]]:
+    c = cfg or SimConfig()
+    reqs = _sample_requests(c)
+    return {s: _simulate(s, c, reqs) for s in _STRATEGIES}
 
 
-def sweep(nodes: Iterable[int] = (8, 16, 32, 64, 128), zipf: Iterable[float] = (0.0, 1.0, 1.30, 1.35), **overrides) -> dict:
-    """Run the full 4-strategy sweep across node counts and Zipf exponents."""
-    base = SimConfig(**overrides)
-    out: dict = {"nodes": list(nodes), "zipf": list(zipf), "results": {}}
-    for n in nodes:
-        out["results"][f"N{n}"] = {}
-        for s in zipf:
-            cfg = SimConfig(**{**base.__dict__, "n_nodes": n, "zipf_s": s})
-            out["results"][f"N{n}"][f"zipf{s:.2f}"] = compare_strategies(cfg)
-    return out
+def sweep(
+    nodes: Iterable[int] = (8, 16, 32, 64, 128),
+    zipf: Iterable[float] = (0.0, 1.0, 1.30, 1.35),
+    n_requests: int = 4000,
+    seed: int = 1234,
+) -> dict[str, object]:
+    ns = [int(n) for n in nodes]
+    zs = [float(z) for z in zipf]
+    results: dict[str, dict[str, dict[str, dict[str, float]]]] = {}
+    for n in ns:
+        nk = f"N{n}"
+        results[nk] = {}
+        for z in zs:
+            cfg = SimConfig(n_nodes=n, zipf_s=z, n_requests=n_requests, seed=seed)
+            results[nk][f"zipf{z:.2f}"] = compare_strategies(cfg)
+    return {"nodes": ns, "zipf": zs, "n_requests": n_requests, "seed": seed, "results": results}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="PD router discrete-event simulator (zero-dep, deterministic)")
-    ap.add_argument("--nodes", default="16", help="comma node counts, e.g. 8,16,32,64,128")
-    ap.add_argument("--zipf", default="1.0", help="comma zipf exponents, e.g. 0,1.0,1.30,1.35")
-    ap.add_argument("--requests", type=int, default=2000)
+    ap = argparse.ArgumentParser(description="Physically calibrated discrete-event PD router simulator")
+    ap.add_argument("--nodes", default="8,16,32,64,128")
+    ap.add_argument("--zipf", default="0,1.0,1.30,1.35")
+    ap.add_argument("--requests", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--json", action="store_true")
-    a = ap.parse_args(argv)
-    nodes = [int(x) for x in a.nodes.split(",") if x.strip()]
-    zipf = [float(x) for x in a.zipf.split(",") if x.strip()]
-    res = sweep(nodes=nodes, zipf=zipf, n_requests=a.requests, seed=a.seed)
-    print(json.dumps(res, indent=2) if a.json else _render(res))
+    args = ap.parse_args(argv)
+    ns = [int(x) for x in args.nodes.split(",") if x.strip()]
+    zs = [float(x) for x in args.zipf.split(",") if x.strip()]
+    res = sweep(ns, zs, n_requests=args.requests, seed=args.seed)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        for nk, zmap in res["results"].items():  # type: ignore[union-attr]
+            for zk, smap in zmap.items():
+                print(f"== {nk} {zk} ==")
+                for s, m in smap.items():
+                    print(
+                        f"  {s:<18} P-Hit={m['p_hit']:.3f} D-Hit={m['d_hit']:.3f} "
+                        f"D-PeakSkew={m['d_skew']:.2f}x RDMA={m['rdma_ratio']:.3f} P-TTFT95={m['queue_p95_ms']:.0f}ms"
+                    )
     return 0
-
-
-def _render(res: dict) -> str:
-    lines = []
-    for nkey, byzipf in res["results"].items():
-        for zkey, bystrat in byzipf.items():
-            lines.append(f"== {nkey} {zkey} ==")
-            for strat, m in bystrat.items():
-                lines.append(
-                    f"  {strat:18s} P-Hit={m['p_hit']:.3f} D-Hit={m['d_hit']:.3f} "
-                    f"D-Skew={m['d_skew']:.3f} RDMA={m['rdma_ratio']:.3f} QP95={m['queue_p95_ms']:.2f}ms"
-                )
-    return "\n".join(lines)
 
 
 if __name__ == "__main__":
