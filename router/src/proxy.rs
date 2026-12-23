@@ -388,6 +388,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             backup_slack_ratio: st.cfg.d_backup_slack_ratio,
             shadow_turnover_tokens: st.cfg.d_shadow_turnover_tokens,
             fresh_pod_token_threshold: st.cfg.d_fresh_pod_tokens,
+            cold_est_tokens: est_tokens,
+            hot_prefix_fanout_reqs: st.cfg.d_hot_prefix_fanout_reqs,
             ..Default::default()
         };
         st.d_pool.select_prefix_affinity(h, est_tokens, est_tokens, &d_opt)

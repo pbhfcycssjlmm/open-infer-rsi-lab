@@ -1739,4 +1739,34 @@ mod tests {
         }
         assert_eq!(core.hot_prefix_fanouts(), 4);
     }
+
+    #[test]
+    fn test_v216_decode_hot_prefix_fanout_breaks_single_d_pinning() {
+        let core = SrBringCore::new();
+        for s in 0..6u16 {
+            core.activate_slot(s);
+        }
+        let cockpit_prefix = splitmix64(42_424);
+        // Exact D-side SelectOptions (cost_anchored_prefill=false, hot_prefix_fanout_reqs=1)
+        let d_opt = SelectOptions {
+            max_slack: 16,
+            balanced: true,
+            cost_anchored_prefill: false,
+            cold_est_tokens: 4_096,
+            hot_prefix_fanout_reqs: 1,
+            ..Default::default()
+        };
+        let mut counts = [0usize; 6];
+        let mut inflight = Vec::new();
+        for _ in 0..12 {
+            let d = core.select_prefix_affinity(cockpit_prefix, 4_096, &d_opt);
+            counts[d.slot as usize] += 1;
+            inflight.push(d);
+        }
+        assert_eq!(counts, [2, 2, 2, 2, 2, 2], "12 concurrent shared-prefix reqs must spread 2/slot across 6D");
+        assert_eq!(core.hot_prefix_fanouts(), 5, "5 non-home D slots must fan out once each");
+        for d in inflight {
+            core.release_inflight(d.slot, d.admitted_tokens);
+        }
+    }
 }

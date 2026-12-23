@@ -54,11 +54,15 @@ pub struct Args {
     pub enable_dual_ledger_prefix: bool,
     #[arg(long, default_value_t = false)]
     pub enable_adaptive_prefill_cost: bool,
-    /// V2.15 Hot-Prefix Multi-Replica Auto-Fanout: when every warm P replica for a
+    /// V2.15/V2.16 Hot-Prefix Multi-Replica Auto-Fanout: when every warm replica for a
     /// shared prefix has >= N inflight requests (e.g. N=1 or 2 for global cockpit prompts),
-    /// replicate onto the lightest non-replica P slot up to full pool width. Default 0 = off.
+    /// replicate onto the lightest non-replica slot up to full pool width. Default 0 = off.
     #[arg(long, default_value_t = 0)]
     pub hot_prefix_fanout_reqs: i64,
+    /// V2.16 optional Decode-side override for hot-prefix auto-fanout (defaults to
+    /// `--hot-prefix-fanout-reqs` when omitted so concurrent shared prefixes never pin 1 D card).
+    #[arg(long)]
+    pub decode_hot_prefix_fanout_reqs: Option<i64>,
     #[arg(long, default_value_t = 2048)]
     pub p_chunk_prefix_bytes: usize,
     #[arg(long, default_value_t = 0)]
@@ -121,6 +125,7 @@ pub struct ResolvedConfig {
     pub d_backup_slack_ratio: f64,
     pub d_shadow_turnover_tokens: i64,
     pub d_fresh_pod_tokens: i64,
+    pub d_hot_prefix_fanout_reqs: i64,
     pub strip_d_messages: bool,
     pub emit_p_first_token: bool,
     pub reuse_prefilled_tokens: bool,
@@ -168,6 +173,10 @@ impl ResolvedConfig {
             d_backup_slack_ratio: args.decode_backup_slack_ratio,
             d_shadow_turnover_tokens: args.decode_shadow_turnover_tokens.max(1),
             d_fresh_pod_tokens: args.decode_fresh_pod_tokens.max(0),
+            d_hot_prefix_fanout_reqs: args
+                .decode_hot_prefix_fanout_reqs
+                .unwrap_or(args.hot_prefix_fanout_reqs)
+                .max(0),
             strip_d_messages: args.strip_d_messages,
             emit_p_first_token: args.emit_p_first_token,
             reuse_prefilled_tokens: args.reuse_prefilled_tokens,
@@ -244,7 +253,18 @@ mod tests {
         let cfg = ResolvedConfig::from_args(&a);
         assert!(cfg.p_cost_anchored);
         assert_eq!(cfg.p_hot_prefix_fanout_reqs, 2);
+        assert_eq!(cfg.d_hot_prefix_fanout_reqs, 2);
         assert_eq!(cfg.max_model_len, 1_048_576);
         assert_eq!(cfg.max_body_bytes, 64 * 1024 * 1024);
+
+        let b = Args::try_parse_from([
+            "rsi-pd-router",
+            "--hot-prefix-fanout-reqs", "1",
+            "--decode-hot-prefix-fanout-reqs", "0",
+        ])
+        .expect("must parse explicit decode fanout override");
+        let cfg_b = ResolvedConfig::from_args(&b);
+        assert_eq!(cfg_b.p_hot_prefix_fanout_reqs, 1);
+        assert_eq!(cfg_b.d_hot_prefix_fanout_reqs, 0);
     }
 }

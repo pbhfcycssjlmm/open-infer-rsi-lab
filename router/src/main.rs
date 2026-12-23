@@ -6,7 +6,7 @@
 //! Powered by `tokio` + `axum` + `reqwest` + `parking_lot` + `sr_bring::SrBringCore`:
 //! - 10,000+ concurrent SSE streams with zero thread-per-connection explosion
 //! - 100% compile-time memory & race safety (`#![forbid(unsafe_code)]`, `Arc<BackendNode>`)
-//! - V2.15 Hot-Prefix Multi-Replica Auto-Fanout + V2.14 Cost-Anchored 1M/Lane Isolation
+//! - V2.16 Symmetric P+D Hot-Prefix Multi-Replica Auto-Fanout + V2.14 Cost-Anchored 1M/Lane Isolation
 
 mod admin;
 mod capacity;
@@ -43,7 +43,8 @@ async fn main() {
         .build()
         .expect("reqwest client");
     let policy_str = cfg.routing_policy.clone();
-    let fanout_reqs = cfg.p_hot_prefix_fanout_reqs;
+    let fanout_p_reqs = cfg.p_hot_prefix_fanout_reqs;
+    let fanout_d_reqs = cfg.d_hot_prefix_fanout_reqs;
     let long_lane_sem = if cfg.long_request_max_inflight > 0 {
         Some(Arc::new(Semaphore::new(cfg.long_request_max_inflight)))
     } else {
@@ -83,8 +84,8 @@ async fn main() {
         .with_state(st);
     let addr = format!("{}:{}", args.host, args.port);
     eprintln!(
-        "[RSI_RS_PROXY] Listening on {} -> P={} D={} (policy={} fanout={} max_slots={} shards={})",
-        addr, p_eps.len(), d_eps.len(), policy_str, fanout_reqs, MAX_SLOTS, NUM_SHARDS
+        "[RSI_RS_PROXY] Listening on {} -> P={} D={} (policy={} fanout_p={} fanout_d={} max_slots={} shards={})",
+        addr, p_eps.len(), d_eps.len(), policy_str, fanout_p_reqs, fanout_d_reqs, MAX_SLOTS, NUM_SHARDS
     );
     let sock_addr: std::net::SocketAddr = addr.parse().expect("valid bind SocketAddr");
     let socket = if sock_addr.is_ipv6() {
