@@ -20,6 +20,11 @@ Pure standard library. Scoring is deterministic (no model, no NPU).
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
+import mimetypes
+from pathlib import Path
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
@@ -194,6 +199,113 @@ def evaluate_cockpit_vision_run(
             "per_case": results,
         },
     )
+
+
+@dataclass(frozen=True)
+class VisionManifestEntry:
+    """One external real-image evaluation item loaded from a JSONL manifest."""
+
+    case_id: str
+    axis: str
+    prompt: str
+    expected_keywords: tuple[str, ...]
+    image_labels: tuple[str, ...]  # redacted basenames / cam_ids (never absolute paths)
+    image_data_urls: tuple[str, ...]
+    image_sha256_prefixes: tuple[str, ...]
+
+
+def _resolve_manifest_image(raw_path: str, base_dir: Path, *, allow_outside_base: bool = False) -> Path:
+    p = Path(raw_path)
+    resolved = (p if p.is_absolute() else (base_dir / p)).resolve()
+    if not allow_outside_base:
+        base_res = base_dir.resolve()
+        if base_res != resolved and base_res not in resolved.parents:
+            raise ValueError(f"Manifest image path escapes manifest directory: {raw_path!r}")
+    if not resolved.is_file():
+        raise FileNotFoundError(f"Manifest image file not found: {resolved.name}")
+    return resolved
+
+
+def load_vision_image_manifest(
+    manifest_path: str | Path,
+    *,
+    allow_outside_base: bool = False,
+) -> list[VisionManifestEntry]:
+    """Load real driving/cockpit images from a JSONL manifest without leaking host paths.
+
+    Supported JSONL record schemas:
+      * Single camera: ``{"case_id", "axis", "cam_id", "path", "prompt", "expected_keywords"}``
+      * Multi camera:  ``{"case_id", "axis", "images": ["front.jpg", ...], "prompt", "expected_keywords"}``
+    """
+    mpath = Path(manifest_path).resolve()
+    base_dir = mpath.parent
+    entries: list[VisionManifestEntry] = []
+    for line_no, raw in enumerate(mpath.read_text(encoding="utf-8").splitlines(), 1):
+        s = raw.strip()
+        if not s:
+            continue
+        rec = json.loads(s)
+        case_id = str(rec.get("case_id") or f"MANIFEST-{line_no:04d}")
+        axis = str(rec.get("axis") or "drive_lm")
+        prompt = str(rec.get("prompt") or "").strip()
+        if not prompt:
+            raise ValueError(f"Line {line_no} ({case_id}): missing non-empty 'prompt'")
+        raw_imgs = rec.get("images")
+        if raw_imgs is None:
+            single = rec.get("path")
+            if not single:
+                raise ValueError(f"Line {line_no} ({case_id}): requires 'path' or 'images'")
+            raw_imgs = [single]
+        if not isinstance(raw_imgs, list) or not raw_imgs:
+            raise ValueError(f"Line {line_no} ({case_id}): 'images' must be a non-empty list")
+
+        labels: list[str] = []
+        urls: list[str] = []
+        hashes: list[str] = []
+        cam_prefix = str(rec.get("cam_id") or "").strip()
+        for idx, item in enumerate(raw_imgs):
+            img_path = _resolve_manifest_image(str(item), base_dir, allow_outside_base=allow_outside_base)
+            raw_bytes = img_path.read_bytes()
+            mime, _ = mimetypes.guess_type(img_path.name)
+            mime = mime if (mime and mime.startswith("image/")) else "image/jpeg"
+            b64 = base64.b64encode(raw_bytes).decode("ascii")
+            label = f"{cam_prefix}:{img_path.name}" if (cam_prefix and len(raw_imgs) == 1) else f"cam{idx}:{img_path.name}"
+            labels.append(label)
+            urls.append(f"data:{mime};base64,{b64}")
+            hashes.append(hashlib.sha256(raw_bytes).hexdigest()[:12])
+
+        kws = tuple(str(k) for k in (rec.get("expected_keywords") or ()) if str(k).strip())
+        entries.append(
+            VisionManifestEntry(
+                case_id=case_id,
+                axis=axis,
+                prompt=prompt,
+                expected_keywords=kws,
+                image_labels=tuple(labels),
+                image_data_urls=tuple(urls),
+                image_sha256_prefixes=tuple(hashes),
+            )
+        )
+    return entries
+
+
+def build_manifest_vision_request(entry: VisionManifestEntry, *, max_tokens: int = 64) -> dict[str, Any]:
+    """Build an OpenAI-compatible multimodal chat payload with redacted metadata."""
+    content: list[dict[str, Any]] = [{"type": "text", "text": entry.prompt}]
+    for url in entry.image_data_urls:
+        content.append({"type": "image_url", "image_url": {"url": url}})
+    return {
+        "case_id": entry.case_id,
+        "axis": entry.axis,
+        "image_labels": list(entry.image_labels),
+        "image_sha256_prefixes": list(entry.image_sha256_prefixes),
+        "messages": [
+            {"role": "system", "content": "你是车载视觉理解助手，依据画面给出简明、准确的答案。"},
+            {"role": "user", "content": content},
+        ],
+        "max_tokens": max_tokens,
+        "temperature": 0,
+    }
 
 
 if __name__ == "__main__":  # pragma: no cover - tiny smoke

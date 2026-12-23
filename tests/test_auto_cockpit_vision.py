@@ -2,12 +2,17 @@
 """Unit tests for Auto-T5 third axis — vehicle vision evaluator (100 cases, zero-NPU)."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
 from infer_rsi.bench.auto_cockpit_vision import (
     COCKPIT_VISION_SUITE,
+    build_manifest_vision_request,
     build_vision_prompt_schema,
     evaluate_cockpit_vision_run,
+    load_vision_image_manifest,
     score_vision_case,
 )
 
@@ -78,6 +83,43 @@ class TestAutoCockpitVision(unittest.TestCase):
         self.assertEqual(schema["max_tokens"], 64)
         self.assertEqual(len(schema["messages"]), 2)
         self.assertEqual(schema["messages"][1]["content"][1]["type"], "image_url")
+
+    def test_manifest_loader_single_and_multicam_redacts_host_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "front.jpg").write_bytes(b"\xff\xd8\xff\xe0FAKEJPEG1")
+            (root / "rear.png").write_bytes(b"\x89PNG\r\n\x1a\nFAKEPNG2")
+            mf = root / "manifest.jsonl"
+            mf.write_text(
+                "\n".join([
+                    json.dumps({"case_id": "R1", "axis": "drive_lm", "cam_id": "front", "path": "front.jpg", "prompt": "红灯?", "expected_keywords": ["停车"]}),
+                    json.dumps({"case_id": "R2", "axis": "ocrbench", "images": ["front.jpg", "rear.png"], "prompt": "读数?", "expected_keywords": ["60"]}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            entries = load_vision_image_manifest(mf)
+            self.assertEqual(len(entries), 2)
+            self.assertEqual(entries[0].image_labels, ("front:front.jpg",))
+            self.assertTrue(entries[0].image_data_urls[0].startswith("data:image/jpeg;base64,"))
+            self.assertEqual(len(entries[1].image_data_urls), 2)
+            self.assertTrue(entries[1].image_data_urls[1].startswith("data:image/png;base64,"))
+            payload = build_manifest_vision_request(entries[1])
+            dumped = json.dumps(payload)
+            self.assertNotIn(str(root), dumped, "Host temp path must never leak into payload")
+            self.assertEqual(len(payload["messages"][1]["content"]), 3)  # text + 2 images
+
+    def test_manifest_loader_rejects_path_traversal_and_missing_files(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mf_escape = root / "escape.jsonl"
+            mf_escape.write_text(json.dumps({"case_id": "E1", "path": "../etc/passwd", "prompt": "x"}) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_vision_image_manifest(mf_escape)
+
+            mf_missing = root / "missing.jsonl"
+            mf_missing.write_text(json.dumps({"case_id": "M1", "path": "does_not_exist.jpg", "prompt": "x"}) + "\n", encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                load_vision_image_manifest(mf_missing)
 
 
 if __name__ == "__main__":
