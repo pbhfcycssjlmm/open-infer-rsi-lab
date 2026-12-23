@@ -1,0 +1,691 @@
+diff --git a/cmd/route_server/server/cluster_server.go b/cmd/route_server/server/cluster_server.go
+index bfff2dc..2410484 100644
+--- a/cmd/route_server/server/cluster_server.go
++++ b/cmd/route_server/server/cluster_server.go
+@@ -638,3 +638,38 @@ func (ceh *AdminHandler) handleRunningDetails(ctx *gin.Context) {
+ 	}
+ 	ctx.JSON(http.StatusOK, runningDetails)
+ }
++
++func (ceh *AdminHandler) handleRebindInstanceRole(ctx *gin.Context) {
++	rebindReq := &cluster.InstanceRebindRoleRequest{}
++	if err := json.NewDecoder(ctx.Request.Body).Decode(rebindReq); err != nil {
++		ctx.JSON(http.StatusBadRequest, http2.GinError(fmt.Sprintf("failed to parse rebind req body, err = %v", err)))
++		return
++	}
++	if err := rebindReq.ValidCheck(); err != nil {
++		ctx.JSON(http.StatusBadRequest, http2.GinError(fmt.Sprintf("invalid rebind request, err = %v", err)))
++		return
++	}
++	if gr, ok := ceh.ClusterService.(cluster.GracefulRoleRebinder); ok {
++		res, err := gr.HandleRebindInstanceRoleWithStats(rebindReq)
++		if err != nil {
++			ctx.JSON(instanceMutationStatus(err), http2.GinError(err.Error()))
++			return
++		}
++		logger.Log().Infof("[AUDIT] src_ip=%s action=rebind_role result=success target=%s %s->%s drained_ms=%d rem=%d",
++			ctx.ClientIP(), rebindReq.InstanceName, rebindReq.FromRole, rebindReq.ToRole, res.DrainedMs, res.RemainingInFlight)
++		ctx.JSON(http.StatusOK, gin.H{"result": "accepted", "drained_ms": res.DrainedMs, "remaining_inflight": res.RemainingInFlight, "timed_out": res.TimedOut})
++		return
++	}
++	rebinder, ok := ceh.ClusterService.(cluster.RoleRebinder)
++	if !ok {
++		ctx.JSON(http.StatusNotImplemented, http2.GinError("cluster service does not support atomic role rebind"))
++		return
++	}
++	if err := rebinder.HandleRebindInstanceRole(rebindReq); err != nil {
++		ctx.JSON(instanceMutationStatus(err), http2.GinError(err.Error()))
++		return
++	}
++	logger.Log().Infof("[AUDIT] src_ip=%s action=rebind_role result=success target=%s %s->%s",
++		ctx.ClientIP(), rebindReq.InstanceName, rebindReq.FromRole, rebindReq.ToRole)
++	ctx.JSON(http.StatusOK, http2.GinAccepted())
++}
+diff --git a/cmd/route_server/server/server.go b/cmd/route_server/server/server.go
+index 192cbdf..ca0b59f 100644
+--- a/cmd/route_server/server/server.go
++++ b/cmd/route_server/server/server.go
+@@ -585,6 +585,7 @@ func registerOpsLeaderAPIs(leaderApi *gin.RouterGroup, adminHandler *AdminHandle
+ 	leaderApi.POST(utils.JoinInstancePath, adminHandler.handleAddInstance)
+ 	leaderApi.POST(utils.LeaveInstancePath, adminHandler.handleLeaveInstance)
+ 	leaderApi.POST(utils.ConditionalLeaveInstancePath, adminHandler.handleLeaveInstance)
++	leaderApi.POST(utils.RebindInstanceRolePath, adminHandler.handleRebindInstanceRole)
+ 	leaderApi.POST(utils.AbortRequestPath, adminHandler.handleAbortRequest)
+ 	leaderApi.GET(utils.RunningDetailsPath, adminHandler.handleRunningDetails)
+ 	leaderApi.GET(utils.Leader, adminHandler.handleGetLeader)
+diff --git a/pkg/common/cluster/rebind_role.go b/pkg/common/cluster/rebind_role.go
+new file mode 100644
+index 0000000..f5e8072
+--- /dev/null
++++ b/pkg/common/cluster/rebind_role.go
+@@ -0,0 +1,74 @@
++package cluster
++
++import (
++	"fmt"
++
++	"route-server/pkg/common/config"
++	"route-server/pkg/common/constant"
++	"route-server/pkg/common/utils"
++)
++
++const InstanceChangeReasonRebind = "rebind_role"
++
++// InstanceRebindRoleRequest atomically rebinds a kv_both-capable instance between
++// prefill and decode roles on the same ip:port without HTTP 409 or restart.
++// When DrainTimeoutMs > 0, the server performs a two-phase quiesce-drain-rebind:
++// (1) fence the instance out of available[FromRole] (<0.5ms), (2) wait until
++// in-flight requests drain to zero (up to DrainTimeoutMs), (3) commit ToRole.
++type InstanceRebindRoleRequest struct {
++	InstanceName   string `json:"instance_name"`
++	Ip             string `json:"ip"`
++	Port           int    `json:"port"`
++	FromRole       string `json:"from_role"`
++	ToRole         string `json:"to_role"`
++	Force          bool   `json:"force,omitempty"`
++	DrainTimeoutMs int    `json:"drain_timeout_ms,omitempty"`
++}
++
++// RebindRoleResult reports graceful drain telemetry for /cluster/instance/rebind-role.
++type RebindRoleResult struct {
++	DrainedMs         int64 `json:"drained_ms"`
++	RemainingInFlight int   `json:"remaining_inflight"`
++	TimedOut          bool  `json:"timed_out"`
++}
++
++func (r *InstanceRebindRoleRequest) ValidCheck() error {
++	if r == nil || r.InstanceName == "" {
++		return fmt.Errorf("instance_name is required")
++	}
++	if err := utils.CheckResourceNameValid(r.InstanceName); err != nil {
++		return err
++	}
++	if r.Ip == "" || r.Port == 0 {
++		return fmt.Errorf("ip and port are required")
++	}
++	validRole := func(role string) bool {
++		return role == constant.Prefill || role == constant.Decode
++	}
++	if !validRole(r.FromRole) || !validRole(r.ToRole) || r.FromRole == r.ToRole {
++		return fmt.Errorf("from_role (%q) and to_role (%q) must be distinct prefill/decode roles", r.FromRole, r.ToRole)
++	}
++	if r.DrainTimeoutMs < 0 {
++		return fmt.Errorf("drain_timeout_ms must be >= 0")
++	}
++	return nil
++}
++
++type RoleRebinder interface {
++	HandleRebindInstanceRole(req *InstanceRebindRoleRequest) error
++}
++
++type GracefulRoleRebinder interface {
++	RoleRebinder
++	HandleRebindInstanceRoleWithStats(req *InstanceRebindRoleRequest) (*RebindRoleResult, error)
++}
++
++type RoleRebindListener interface {
++	OnRebindInstanceRole(id string, route *config.Route, reason string)
++}
++
++type GracefulRoleRebindListener interface {
++	RoleRebindListener
++	QuiesceInstanceForRebind(id string, oldRole string) (wasAvail bool, ok bool)
++	CommitRebindInstanceRole(id string, route *config.Route, wasAvail bool, reason string)
++}
+diff --git a/pkg/common/utils/urls.go b/pkg/common/utils/urls.go
+index 4c0e0b5..c8d29f4 100644
+--- a/pkg/common/utils/urls.go
++++ b/pkg/common/utils/urls.go
+@@ -39,6 +39,7 @@ const (
+ 	JoinInstancePath             = AdminGroupPath + "/instance/join"
+ 	LeaveInstancePath            = AdminGroupPath + "/instance/leave"
+ 	ConditionalLeaveInstancePath = AdminGroupPath + "/instance/leave/conditional"
++	RebindInstanceRolePath       = AdminGroupPath + "/instance/rebind-role"
+ 	LocalInstanceDrainPath       = AdminGroupPath + "/instance/drain-status"
+ 	AbortRequestPath             = AdminGroupPath + "/abort"
+ 	LocalState                   = AdminGroupPath + "/local/state"
+@@ -60,6 +61,7 @@ var LeaderOperationSet = map[string]interface{}{
+ 	JoinInstancePath:             nil,
+ 	LeaveInstancePath:            nil,
+ 	ConditionalLeaveInstancePath: nil,
++	RebindInstanceRolePath:       nil,
+ 	MetricsPath:                  nil,
+ 	StatusPath:                   nil,
+ 	HealthPath:                   nil,
+@@ -79,6 +81,7 @@ var OpsUrls = map[string]interface{}{
+ 	unifyUri(JoinInstancePath):             nil,
+ 	unifyUri(LeaveInstancePath):            nil,
+ 	unifyUri(ConditionalLeaveInstancePath): nil,
++	unifyUri(RebindInstanceRolePath):       nil,
+ 	unifyUri(LocalInstanceDrainPath):       nil,
+ 	unifyUri(AbortRequestPath):             nil,
+ 	unifyUri(RunningDetailsPath):           nil,
+diff --git a/pkg/route-server/cluster/singleton/rebind_drain_test.go b/pkg/route-server/cluster/singleton/rebind_drain_test.go
+new file mode 100644
+index 0000000..67dca57
+--- /dev/null
++++ b/pkg/route-server/cluster/singleton/rebind_drain_test.go
+@@ -0,0 +1,105 @@
++package singleton
++
++import (
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++
++	"route-server/pkg/common/cluster"
++	"route-server/pkg/common/config"
++	"route-server/pkg/common/constant"
++)
++
++type spyGracefulListener struct {
++	cluster.StateApplier
++	mu        sync.Mutex
++	quiesced  []string
++	committed []string
++}
++
++func (s *spyGracefulListener) OnAddInstance(map[string]*config.Route, string)            {}
++func (s *spyGracefulListener) OnRemoveInstance([]string, string)                         {}
++func (s *spyGracefulListener) GetName() string                                           { return "spy-graceful" }
++func (s *spyGracefulListener) OnRebindInstanceRole(id string, rt *config.Route, _ string) {}
++func (s *spyGracefulListener) QuiesceInstanceForRebind(id, oldRole string) (bool, bool) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.quiesced = append(s.quiesced, id+":"+oldRole)
++	return true, true
++}
++func (s *spyGracefulListener) CommitRebindInstanceRole(id string, rt *config.Route, wasAvail bool, _ string) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.committed = append(s.committed, id+":"+rt.Role)
++}
++
++func TestGracefulDrainRebindParallelAndSafety(t *testing.T) {
++	origProbe, origInt := DrainProbeFunc, DrainPollInterval
++	defer func() { DrainProbeFunc, DrainPollInterval = origProbe, origInt }()
++	DrainPollInterval = 5 * time.Millisecond
++
++	var b0Polls, b1Polls atomic.Int32
++	DrainProbeFunc = func(_ string, port int) (int, error) {
++		if port == 22603 {
++			if b0Polls.Add(1) < 3 {
++				return 4, nil
++			}
++			return 0, nil
++		}
++		if b1Polls.Add(1) < 5 {
++			return 8, nil
++		}
++		return 0, nil
++	}
++
++	svc := &SingletonClusterService{}
++	svc.localState.Store(&cluster.ClusterState{
++		InstanceRoutes: map[string]*config.Route{
++			"p0": {Ip: "127.0.0.1", Port: 22600, Role: constant.Prefill},
++			"b0": {Ip: "127.0.0.1", Port: 22603, Role: constant.Prefill},
++			"b1": {Ip: "127.0.0.1", Port: 22604, Role: constant.Prefill},
++			"d0": {Ip: "127.0.0.1", Port: 22605, Role: constant.Decode},
++		},
++	})
++	spy := &spyGracefulListener{}
++	svc.appliers = append(svc.appliers, spy)
++
++	var wg sync.WaitGroup
++	var r0, r1 *cluster.RebindRoleResult
++	var e0, e1 error
++	wg.Add(2)
++	go func() {
++		defer wg.Done()
++		r0, e0 = svc.HandleRebindInstanceRoleWithStats(&cluster.InstanceRebindRoleRequest{
++			InstanceName: "b0", Ip: "127.0.0.1", Port: 22603,
++			FromRole: constant.Prefill, ToRole: constant.Decode, DrainTimeoutMs: 500,
++		})
++	}()
++	go func() {
++		defer wg.Done()
++		r1, e1 = svc.HandleRebindInstanceRoleWithStats(&cluster.InstanceRebindRoleRequest{
++			InstanceName: "b1", Ip: "127.0.0.1", Port: 22604,
++			FromRole: constant.Prefill, ToRole: constant.Decode, DrainTimeoutMs: 500,
++		})
++	}()
++	wg.Wait()
++	require.NoError(t, e0)
++	require.NoError(t, e1)
++	require.False(t, r0.TimedOut)
++	require.False(t, r1.TimedOut)
++	require.Equal(t, 0, r0.RemainingInFlight)
++	require.Equal(t, constant.Decode, svc.State().InstanceRoutes["b0"].Role)
++	require.Equal(t, constant.Decode, svc.State().InstanceRoutes["b1"].Role)
++	require.Len(t, spy.quiesced, 2)
++	require.Len(t, spy.committed, 2)
++
++	// Last remaining prefill p0 must still be protected when force=false.
++	_, err := svc.HandleRebindInstanceRoleWithStats(&cluster.InstanceRebindRoleRequest{
++		InstanceName: "p0", Ip: "127.0.0.1", Port: 22600,
++		FromRole: constant.Prefill, ToRole: constant.Decode, DrainTimeoutMs: 100,
++	})
++	require.ErrorIs(t, err, cluster.ErrInstanceRouteConflict)
++}
+diff --git a/pkg/route-server/cluster/singleton/rebind_role.go b/pkg/route-server/cluster/singleton/rebind_role.go
+new file mode 100644
+index 0000000..f450926
+--- /dev/null
++++ b/pkg/route-server/cluster/singleton/rebind_role.go
+@@ -0,0 +1,216 @@
++package singleton
++
++import (
++	"bufio"
++	"fmt"
++	"maps"
++	"math"
++	"net/http"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++
++	"route-server/pkg/common/cluster"
++	"route-server/pkg/common/config"
++	"route-server/pkg/common/logger"
++)
++
++var (
++	rebindQuiesceMu sync.Mutex
++	rebindQuiescing = map[*SingletonClusterService]map[string]string{}
++	drainHTTPClient = &http.Client{Timeout: 300 * time.Millisecond}
++	// DrainProbeFunc returns active (running + waiting) requests on ip:port.
++	// Swappable in unit tests for deterministic -race coverage.
++	DrainProbeFunc = defaultPrometheusDrainProbe
++	// DrainPollInterval controls the polling cadence during graceful drain.
++	DrainPollInterval = 40 * time.Millisecond
++)
++
++func defaultPrometheusDrainProbe(ip string, port int) (int, error) {
++	resp, err := drainHTTPClient.Get(fmt.Sprintf("http://%s:%d/metrics", ip, port))
++	if err != nil {
++		return 0, err
++	}
++	defer resp.Body.Close()
++	if resp.StatusCode != http.StatusOK {
++		return 0, fmt.Errorf("metrics http %d", resp.StatusCode)
++	}
++	total := 0.0
++	sc := bufio.NewScanner(resp.Body)
++	for sc.Scan() {
++		ln := sc.Text()
++		if strings.HasPrefix(ln, "#") {
++			continue
++		}
++		if strings.HasPrefix(ln, "vllm:num_requests_running") || strings.HasPrefix(ln, "vllm:num_requests_waiting") {
++			fields := strings.Fields(ln)
++			if len(fields) >= 2 {
++				if v, perr := strconv.ParseFloat(fields[len(fields)-1], 64); perr == nil && !math.IsNaN(v) {
++					total += v
++				}
++			}
++		}
++	}
++	return int(math.Round(total)), nil
++}
++
++func (s *SingletonClusterService) reserveQuiesce(id, fromRole string) (int, bool) {
++	rebindQuiesceMu.Lock()
++	defer rebindQuiesceMu.Unlock()
++	m := rebindQuiescing[s]
++	if m == nil {
++		m = map[string]string{}
++		rebindQuiescing[s] = m
++	}
++	if _, dup := m[id]; dup {
++		return 0, false
++	}
++	otherQuiescing := 0
++	for _, role := range m {
++		if role == fromRole {
++			otherQuiescing++
++		}
++	}
++	m[id] = fromRole
++	return otherQuiescing, true
++}
++
++func (s *SingletonClusterService) releaseQuiesce(id string) {
++	rebindQuiesceMu.Lock()
++	defer rebindQuiesceMu.Unlock()
++	if m := rebindQuiescing[s]; m != nil {
++		delete(m, id)
++		if len(m) == 0 {
++			delete(rebindQuiescing, s)
++		}
++	}
++}
++
++func (s *SingletonClusterService) HandleRebindInstanceRole(req *cluster.InstanceRebindRoleRequest) error {
++	_, err := s.HandleRebindInstanceRoleWithStats(req)
++	return err
++}
++
++func (s *SingletonClusterService) HandleRebindInstanceRoleWithStats(req *cluster.InstanceRebindRoleRequest) (*cluster.RebindRoleResult, error) {
++	if err := req.ValidCheck(); err != nil {
++		return nil, err
++	}
++	s.routeUpdates.Lock()
++	currentState := s.State()
++	cur, ok := currentState.InstanceRoutes[req.InstanceName]
++	if !ok || cur == nil {
++		s.routeUpdates.Unlock()
++		return nil, fmt.Errorf("%w: instance %q not found", cluster.ErrInstanceRouteConflict, req.InstanceName)
++	}
++	if cur.Ip != req.Ip || cur.Port != req.Port || cur.Role != req.FromRole {
++		s.routeUpdates.Unlock()
++		return nil, fmt.Errorf("%w: instance %q endpoint/role mismatch (have %s:%d %s)",
++			cluster.ErrInstanceRouteConflict, req.InstanceName, cur.Ip, cur.Port, cur.Role)
++	}
++	otherQuiescing, reserved := s.reserveQuiesce(req.InstanceName, req.FromRole)
++	if !reserved {
++		s.routeUpdates.Unlock()
++		return nil, fmt.Errorf("%w: instance %q already draining for role rebind",
++			cluster.ErrInstanceRouteConflict, req.InstanceName)
++	}
++	if !req.Force {
++		fromCount := 0
++		for _, rt := range currentState.InstanceRoutes {
++			if rt != nil && rt.Role == req.FromRole {
++				fromCount++
++			}
++		}
++		if fromCount-otherQuiescing <= 1 {
++			s.releaseQuiesce(req.InstanceName)
++			s.routeUpdates.Unlock()
++			return nil, fmt.Errorf("%w: cannot rebind last remaining %s instance %q without force=true",
++				cluster.ErrInstanceRouteConflict, req.FromRole, req.InstanceName)
++		}
++	}
++	if req.DrainTimeoutMs <= 0 {
++		defer func() {
++			s.releaseQuiesce(req.InstanceName)
++			s.routeUpdates.Unlock()
++		}()
++		next := *currentState
++		next.InstanceRoutes = maps.Clone(currentState.InstanceRoutes)
++		rebound := *cur
++		rebound.Role = req.ToRole
++		next.InstanceRoutes[req.InstanceName] = &rebound
++		s.localState.Store(&next)
++		for _, listener := range s.appliers {
++			if rl, ok := listener.(cluster.RoleRebindListener); ok {
++				rl.OnRebindInstanceRole(req.InstanceName, &rebound, cluster.InstanceChangeReasonRebind)
++			} else {
++				listener.OnRemoveInstance([]string{req.InstanceName}, cluster.InstanceChangeReasonRebind)
++				listener.OnAddInstance(map[string]*config.Route{req.InstanceName: &rebound}, cluster.InstanceChangeReasonRebind)
++			}
++		}
++		logger.Log().Warnf("done immediate rebind instance %s role %s -> %s (%s:%d)", req.InstanceName, req.FromRole, req.ToRole, req.Ip, req.Port)
++		return &cluster.RebindRoleResult{}, nil
++	}
++
++	// Phase 1: Quiesce fence under routeUpdates, then release lock so peers drain in parallel.
++	wasAvailByApplier := make(map[int]bool, len(s.appliers))
++	for i, listener := range s.appliers {
++		if gl, ok := listener.(cluster.GracefulRoleRebindListener); ok {
++			if wasAvail, qok := gl.QuiesceInstanceForRebind(req.InstanceName, req.FromRole); qok {
++				wasAvailByApplier[i] = wasAvail
++			}
++		}
++	}
++	s.routeUpdates.Unlock()
++
++	// Phase 2: Wait for active running+waiting requests to reach zero (bounded by DrainTimeoutMs).
++	start := time.Now()
++	deadline := start.Add(time.Duration(req.DrainTimeoutMs) * time.Millisecond)
++	remaining := 0
++	timedOut := false
++	for {
++		inf, err := DrainProbeFunc(req.Ip, req.Port)
++		if err == nil {
++			remaining = inf
++			if inf <= 0 {
++				break
++			}
++		}
++		if !time.Now().Before(deadline) {
++			timedOut = remaining > 0
++			break
++		}
++		time.Sleep(DrainPollInterval)
++	}
++	drainedMs := time.Since(start).Milliseconds()
++
++	// Phase 3: Atomic commit to ToRole.
++	s.routeUpdates.Lock()
++	defer func() {
++		s.releaseQuiesce(req.InstanceName)
++		s.routeUpdates.Unlock()
++	}()
++	latest := s.State()
++	latestCur := latest.InstanceRoutes[req.InstanceName]
++	if latestCur == nil {
++		return nil, fmt.Errorf("%w: instance %q removed during drain", cluster.ErrInstanceRouteConflict, req.InstanceName)
++	}
++	next := *latest
++	next.InstanceRoutes = maps.Clone(latest.InstanceRoutes)
++	rebound := *latestCur
++	rebound.Role = req.ToRole
++	next.InstanceRoutes[req.InstanceName] = &rebound
++	s.localState.Store(&next)
++	for i, listener := range s.appliers {
++		if gl, ok := listener.(cluster.GracefulRoleRebindListener); ok {
++			gl.CommitRebindInstanceRole(req.InstanceName, &rebound, wasAvailByApplier[i], cluster.InstanceChangeReasonRebind)
++		} else if rl, ok := listener.(cluster.RoleRebindListener); ok {
++			rl.OnRebindInstanceRole(req.InstanceName, &rebound, cluster.InstanceChangeReasonRebind)
++		} else {
++			listener.OnRemoveInstance([]string{req.InstanceName}, cluster.InstanceChangeReasonRebind)
++			listener.OnAddInstance(map[string]*config.Route{req.InstanceName: &rebound}, cluster.InstanceChangeReasonRebind)
++		}
++	}
++	logger.Log().Warnf("done graceful rebind instance %s role %s -> %s (%s:%d drained_ms=%d rem=%d timeout=%v)",
++		req.InstanceName, req.FromRole, req.ToRole, req.Ip, req.Port, drainedMs, remaining, timedOut)
++	return &cluster.RebindRoleResult{DrainedMs: drainedMs, RemainingInFlight: remaining, TimedOut: timedOut}, nil
++}
+diff --git a/pkg/route-server/cluster/singleton/rebind_role_test.go b/pkg/route-server/cluster/singleton/rebind_role_test.go
+new file mode 100644
+index 0000000..aac34ab
+--- /dev/null
++++ b/pkg/route-server/cluster/singleton/rebind_role_test.go
+@@ -0,0 +1,56 @@
++package singleton
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/require"
++
++	"route-server/pkg/common/cluster"
++	"route-server/pkg/common/config"
++	"route-server/pkg/common/constant"
++)
++
++type spyRebindListener struct {
++	cluster.StateApplier
++	rebound []string
++}
++
++func (s *spyRebindListener) OnAddInstance(map[string]*config.Route, string)    {}
++func (s *spyRebindListener) OnRemoveInstance([]string, string)                 {}
++func (s *spyRebindListener) GetName() string                                   { return "spy" }
++func (s *spyRebindListener) OnRebindInstanceRole(id string, rt *config.Route, _ string) {
++	s.rebound = append(s.rebound, id+":"+rt.Role)
++}
++
++func TestSingletonHandleRebindInstanceRole(t *testing.T) {
++	svc := &SingletonClusterService{}
++	svc.localState.Store(&cluster.ClusterState{
++		InstanceRoutes: map[string]*config.Route{
++			"p0": {Ip: "127.0.0.1", Port: 22500, Role: constant.Prefill},
++			"p1": {Ip: "127.0.0.1", Port: 22501, Role: constant.Prefill},
++			"d0": {Ip: "127.0.0.1", Port: 22550, Role: constant.Decode},
++		},
++	})
++	spy := &spyRebindListener{}
++	svc.appliers = append(svc.appliers, spy)
++
++	err := svc.HandleRebindInstanceRole(&cluster.InstanceRebindRoleRequest{
++		InstanceName: "p1", Ip: "127.0.0.1", Port: 22501,
++		FromRole: constant.Prefill, ToRole: constant.Decode,
++	})
++	require.NoError(t, err)
++	require.Equal(t, constant.Decode, svc.State().InstanceRoutes["p1"].Role)
++	require.Equal(t, []string{"p1:decode"}, spy.rebound)
++
++	err = svc.HandleRebindInstanceRole(&cluster.InstanceRebindRoleRequest{
++		InstanceName: "p0", Ip: "127.0.0.1", Port: 22500,
++		FromRole: constant.Prefill, ToRole: constant.Decode,
++	})
++	require.ErrorIs(t, err, cluster.ErrInstanceRouteConflict)
++
++	err = svc.HandleRebindInstanceRole(&cluster.InstanceRebindRoleRequest{
++		InstanceName: "p1", Ip: "10.0.0.99", Port: 22501,
++		FromRole: constant.Decode, ToRole: constant.Prefill,
++	})
++	require.ErrorIs(t, err, cluster.ErrInstanceRouteConflict)
++}
+diff --git a/pkg/route-server/instances/rebind_role.go b/pkg/route-server/instances/rebind_role.go
+new file mode 100644
+index 0000000..31c2d44
+--- /dev/null
++++ b/pkg/route-server/instances/rebind_role.go
+@@ -0,0 +1,127 @@
++package instances
++
++import (
++	"sync/atomic"
++
++	"route-server/pkg/common/client"
++	"route-server/pkg/common/config"
++	instance_metrics "route-server/pkg/common/instance-metrics"
++	"route-server/pkg/common/logger"
++)
++
++func (m *InstanceManager) syncAfterMutation() {
++	m.routeMapMutex.RLock()
++	m.healthChangesSync()
++	m.leaderHealthChecker.OnAllInstancesRenewed(m.availableMap, m.unavailableMap)
++	m.routeMapMutex.RUnlock()
++	// Run doStatsSync outside routeMapMutex.RLock to avoid recursive-RLock writer deadlock.
++	m.doStatsSync()
++}
++
++// QuiesceInstanceForRebind fences an instance out of active dispatch for oldRole
++// while leaving existing in-flight HTTP streams undisturbed until they drain.
++func (m *InstanceManager) QuiesceInstanceForRebind(id string, oldRole string) (bool, bool) {
++	if id == "" || oldRole == "" {
++		return false, false
++	}
++	m.routeMapMutex.Lock()
++	m.syncMutex.Lock()
++	curRole, exists := m.roleLookUp[id]
++	if !exists || curRole != oldRole {
++		m.syncMutex.Unlock()
++		m.routeMapMutex.Unlock()
++		return false, false
++	}
++	_, wasAvail := m.available[oldRole][id]
++	delete(m.available[oldRole], id)
++	delete(m.availableMap, id)
++	if m.onInstanceRemoved != nil {
++		m.onInstanceRemoved(oldRole, id)
++	}
++	logger.Log().Infof("InstancesManager quiesced instance[id:%v role:%v wasAvail=%v] for drain", id, oldRole, wasAvail)
++	m.syncMutex.Unlock()
++	m.routeMapMutex.Unlock()
++	m.syncAfterMutation()
++	return wasAvail, true
++}
++
++// CommitRebindInstanceRole activates the drained instance under its new role,
++// restoring its prior available status with zero health-check blackout.
++func (m *InstanceManager) CommitRebindInstanceRole(id string, route *config.Route, wasAvail bool, reason string) {
++	if id == "" || route == nil || route.Role == "" {
++		return
++	}
++	m.routeMapMutex.Lock()
++	m.syncMutex.Lock()
++	oldRole, exists := m.roleLookUp[id]
++	if !exists || oldRole == route.Role {
++		m.syncMutex.Unlock()
++		m.routeMapMutex.Unlock()
++		return
++	}
++	delete(m.available[oldRole], id)
++	delete(m.availableMap, id)
++	delete(m.unavailable[oldRole], id)
++	delete(m.unavailableMap, id)
++	if m.onInstanceRemoved != nil {
++		m.onInstanceRemoved(oldRole, id)
++	}
++	if m.roleInstanceSize[oldRole] > 0 {
++		m.roleInstanceSize[oldRole]--
++	}
++	if m.unavailable[route.Role] == nil {
++		m.available[route.Role] = make(map[string]*client.Instance)
++		m.unavailable[route.Role] = make(map[string]*client.Instance)
++		availVal := atomic.Value{}
++		empty := make(map[string]instance_metrics.WorkerStats)
++		availVal.Store(&empty)
++		m.availableStats[route.Role] = &availVal
++		unavailVal := atomic.Value{}
++		m.unavailableStats[route.Role] = &unavailVal
++		m.roleInstanceSize[route.Role] = 0
++		m.seenRoles = append(m.seenRoles, route.Role)
++	}
++	inst, err := newInstance(id, *route, m.cfg, m.httpCfg)
++	if err != nil {
++		logger.Log().Errorf("rebind role failed creating client for %s: %v", id, err)
++		m.syncMutex.Unlock()
++		m.routeMapMutex.Unlock()
++		return
++	}
++	if wasAvail {
++		inst.Stats.SetStatus(instance_metrics.Available)
++		m.available[route.Role][id] = inst
++		m.availableMap[id] = inst
++	} else {
++		m.unavailable[route.Role][id] = inst
++		m.unavailableMap[id] = inst
++	}
++	m.roleLookUp[id] = route.Role
++	m.roleInstanceSize[route.Role]++
++	if m.allInstanceMap == nil {
++		m.allInstanceMap = make(map[string]*client.Instance)
++	}
++	m.allInstanceMap[id] = inst
++	rebuilt := make([]*client.Instance, 0, len(m.allInstanceMap))
++	for _, v := range m.allInstanceMap {
++		rebuilt = append(rebuilt, v)
++	}
++	m.allInstances = rebuilt
++	logger.Log().Infof("InstancesManager rebound [%s] instance[id:%v %v->%v available=%v]",
++		reason, id, oldRole, route.Role, wasAvail)
++	m.syncMutex.Unlock()
++	m.routeMapMutex.Unlock()
++	m.syncAfterMutation()
++}
++
++// OnRebindInstanceRole preserves backward compatibility for immediate (drain=0) rebinds.
++func (m *InstanceManager) OnRebindInstanceRole(id string, route *config.Route, reason string) {
++	if id == "" || route == nil || route.Role == "" {
++		return
++	}
++	m.routeMapMutex.RLock()
++	oldRole := m.roleLookUp[id]
++	_, wasAvail := m.available[oldRole][id]
++	m.routeMapMutex.RUnlock()
++	m.CommitRebindInstanceRole(id, route, wasAvail, reason)
++}
