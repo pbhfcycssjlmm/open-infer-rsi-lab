@@ -10,10 +10,12 @@ with zero manual duplication.
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 from typing import Any
 
 from infer_rsi.bench.active_workload import BENCH_EXPECTED_EFFECTS
 from infer_rsi.bench.catalog import BENCH_CATALOG
+from infer_rsi.graph_lifecycle.for_docs_parser import parse_for_docs
 from infer_rsi.graph_lifecycle.workspace_profile import load_workspace_profile
 
 
@@ -298,6 +300,13 @@ def build_console_overview_payload() -> dict[str, Any]:
         if is_ref
         else f"当前环境：{profile.get('hardware_name')} × {profile.get('model_name')}（下方 Atlas A3 × Qwen4 数据仅供官方参考样板对照）"
     )
+    repo_root = Path(__file__).resolve().parents[2]
+    for_docs = parse_for_docs(repo_root)
+    g_docs = for_docs.get("general", {})
+    sizing_rows = g_docs.get("sizing_guide") or _SIZING_GUIDE
+    sla_rows = g_docs.get("sla_capacity") or _SLA_CAPACITY_MATRIX
+    slo_rows = g_docs.get("slo_zero_timeout") or _SLO_ZERO_TIMEOUT_PROOFS
+    gen_rows = g_docs.get("generations") or _GENERATION_MATRIX
     return {
         "workspace_profile": profile,
         "reference_note": ref_note,
@@ -305,11 +314,12 @@ def build_console_overview_payload() -> dict[str, Any]:
         "hero_cards": _HERO_CARDS,
         "datasets": [{"id": k, "label": v[0], "spec": v[1]} for k, v in _DATASET_LABELS.items()],
         "dataset_cards": _DATASET_CARDS,
-        "sizing_guide": _SIZING_GUIDE,
+        "sizing_guide": sizing_rows,
         "points": points,
-        "sla_capacity": _SLA_CAPACITY_MATRIX,
-        "slo_zero_timeout": _SLO_ZERO_TIMEOUT_PROOFS,
-        "generations": _GENERATION_MATRIX,
+        "sla_capacity": sla_rows,
+        "slo_zero_timeout": slo_rows,
+        "generations": gen_rows,
+        "for_docs": for_docs,
         "benches": benches,
         "roadmap_stages": _ROADMAP_STAGES,
         "upstream_portfolio": upstream_portfolio,

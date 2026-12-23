@@ -132,6 +132,11 @@ _TAB2_HTML = """
 _TAB3_HTML = """
   <div class="tab-pane" id="tab-docs">
     <div class="ov-stack">
+      <div class="box" style="padding:10px 14px"><div class="box-head" style="margin-bottom:0">
+        <span class="box-title">《For 客户》专题白皮书信息页（自动解析自 docs/*_for_customers.md → for_docs_data.js，零手抄）</span>
+        <div class="seg" role="tablist" aria-label="白皮书专题"><button id="ft-gen" class="active" onclick="setForTopic('general')">通用云推理专题</button><button id="ft-auto" onclick="setForTopic('cockpit')">智能座舱专题 · Auto-Bench 1.0</button></div>
+      </div></div>
+      <div id="doc-cockpit-wrap" class="ov-stack" style="display:none"></div><div id="doc-general-wrap" class="ov-stack">
       <div class="box">
         <div class="box-head">
           <span class="box-title">业务场景精准选型指南（《For 客户》核心选型表 · 悬浮或点击数据集徽章定位详情）</span>
@@ -156,6 +161,7 @@ _TAB3_HTML = """
         <div class="tbl-wrap"><table class="tbl"><thead><tr>
           <th class="l">评测轨</th><th class="l">基准 ID / 名称</th><th class="l">数据集与流量口径</th><th class="l">预期效果与达标门禁</th><th>状态</th>
         </tr></thead><tbody id="doc-bench-body"></tbody></table></div>
+      </div>
       </div>
     </div>
   </div>
@@ -195,12 +201,25 @@ _TAB3_HTML = """
 
 _TABS_JS = """
 const OV = BOOT.overview || {};
+const FOR_DOCS = (typeof window !== 'undefined' && window.FOR_DOCS_DATA) || OV.for_docs || {};
 const DS_MAP = {};
 (OV.dataset_cards || []).forEach(c => { DS_MAP[c.id] = c; });
-let activeTab = 'live';
-let ovDs = 'ALL';
-let ovY = 'out_c';
-let ovShown = [];
+let activeTab = 'live', forTopic = 'general', ovDs = 'ALL', ovY = 'out_c', ovShown = [];
+function setForTopic(tp){
+  forTopic = tp === 'cockpit' ? 'cockpit' : 'general';
+  ['gen','auto'].forEach((k,i)=>{ const b=document.getElementById('ft-'+k); if(b) b.classList.toggle('active', (i===0)===(forTopic==='general')); });
+  const gw=document.getElementById('doc-general-wrap'), cw=document.getElementById('doc-cockpit-wrap');
+  if(gw) gw.style.display = forTopic==='general' ? 'flex' : 'none'; if(cw) cw.style.display = forTopic==='cockpit' ? 'flex' : 'none';
+  renderCockpitForDocs();
+}
+function renderCockpitForDocs(){
+  const cw = document.getElementById('doc-cockpit-wrap'), ck = (FOR_DOCS && FOR_DOCS.cockpit) || {}; if(!cw) return;
+  const pit = (ck.pitfalls||[]).map(p=>'<div class="ds-card"><b>'+esc(p.idx+'. '+p.title)+'</b><div style="font-size:12px;color:var(--muted);margin-top:4px">'+esc(p.detail)+'</div></div>').join('');
+  const dg = (ck.dual_gen_proofs||[]).map(r=>'<tr><td class="l"><b>'+esc(r.dim)+'</b></td><td class="l">'+esc(r.a3)+'</td><td class="l" style="color:#38bdf8"><b>'+esc(r.a5)+'</b></td><td class="l" style="color:#34d399">'+esc(r.insight)+'</td></tr>').join('');
+  const tb = (ck.tech_probes||[]).map(r=>'<tr><td class="l"><span class="badge b-DRAINING">'+esc(r.id)+'</span></td><td class="l"><b>'+esc(r.subsystem)+'</b></td><td class="l">'+esc(r.method)+'</td><td class="l" style="color:#34d399">'+esc(r.guides)+'</td></tr>').join('');
+  const cb = (ck.commercial_exams||[]).map(r=>'<tr><td class="l"><span class="badge b-P">'+esc(r.id)+'</span></td><td class="l"><b>'+esc(r.scenario)+'</b></td><td class="l">'+esc(r.mix)+'</td><td class="l" style="color:#38bdf8">'+esc(r.sla)+'</td></tr>').join('');
+  cw.innerHTML = '<div class="box"><div class="box-head"><span class="box-title">双代昇腾真机实证（Atlas A3 16×910C vs Atlas A5 8/16×950DT · 1M 上下文 · Auto-Bench 1.0）</span><span class="pill-tag" style="color:#34d399">数据源：docs/smart_cockpit_for_customers.md</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">验证维度</th><th class="l">Atlas A3 (16×910C)</th><th class="l">Atlas A5 (8/16×950DT)</th><th class="l">代际跃迁与选型洞察</th></tr></thead><tbody>'+dg+'</tbody></table></div></div><div class="box"><div class="box-head"><span class="box-title">Auto-Bench 1.0 正交双轨（5 技术探针 × 3 商业考卷）</span><span class="legend">兼容信通院 / C-ICAP / COVESA VSS / MLPerf Automotive</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">ID</th><th class="l">考核子系统 / 场景</th><th class="l">控变量方法 / 流量配比</th><th class="l">优化导向 / 商业 SLA</th></tr></thead><tbody>'+tb+cb+'</tbody></table></div></div><div class="box"><div class="box-head"><span class="box-title">车企云端大模型 4 大隐形性能与成本坑</span></div><div class="ds-grid">'+pit+'</div></div>';
+}
 
 function dsPillHtml(dsId, extra){
   const c = DS_MAP[dsId];
@@ -345,8 +364,9 @@ function renderOverview(){
     ).join('');
   }
   const sbSla = document.getElementById('ov-sla-body');
+  const genDocs = (FOR_DOCS && FOR_DOCS.general) || {};
   if(sbSla){
-    sbSla.innerHTML = (OV.sla_capacity || []).map(r =>
+    sbSla.innerHTML = (genDocs.sla_capacity && genDocs.sla_capacity.length ? genDocs.sla_capacity : (OV.sla_capacity || [])).map(r =>
       '<tr><td class="l"><b>'+esc(r.hw)+'</b></td><td class="l">'+esc(r.scene)+'</td><td><span class="badge b-D">'+esc(r.ctx)+'</span></td>'
       +'<td class="l" style="color:var(--muted)">'+esc(r.sla)+'</td><td style="color:#34d399;font-weight:700">'+esc(r.users)+'</td>'
       +'<td style="color:#38bdf8;font-weight:700">'+esc(r.utps)+'</td><td class="l">'+esc(r.goodput)+'</td></tr>'
@@ -372,7 +392,7 @@ function renderOverview(){
   }
   const sb = document.getElementById('doc-sizing-body');
   if(sb){
-    sb.innerHTML = (OV.sizing_guide || []).map(s =>
+    sb.innerHTML = (genDocs.sizing_guide && genDocs.sizing_guide.length ? genDocs.sizing_guide : (OV.sizing_guide || [])).map(s =>
       '<tr><td class="l"><b>'+esc(s.profile)+'</b></td><td class="l" style="color:#38bdf8;font-weight:600">'+esc(s.topo)+'</td>'
       +'<td class="l">'+dsPillHtml(s.ds)+'</td><td class="l">'+esc(s.ref)+'</td></tr>'
     ).join('');

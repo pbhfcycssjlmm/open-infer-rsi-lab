@@ -22,6 +22,7 @@ from infer_rsi.graph_lifecycle import (
     run_elastic_sleep_cycle,
 )
 from infer_rsi.graph_lifecycle.elastic_controller import _http_json
+from infer_rsi.graph_lifecycle.for_docs_parser import export_for_docs_js
 
 
 def _parse_standby_workers(entries: list[str] | None) -> list[StandbyWorker]:
@@ -157,7 +158,9 @@ def _cmd_dashboard(args: argparse.Namespace) -> int:
         out_p = Path(args.export_html)
         out_p.parent.mkdir(parents=True, exist_ok=True)
         out_p.write_text(html, encoding="utf-8")
-        print(json.dumps({"ok": True, "exported_html": str(out_p), "bytes": len(html)}, ensure_ascii=False))
+        repo_root = Path(__file__).resolve().parents[2]
+        js_p = export_for_docs_js(repo_root, out_p.parent / "for_docs_data.js")
+        print(json.dumps({"ok": True, "exported_html": str(out_p), "exported_for_docs_js": str(js_p), "bytes": len(html)}, ensure_ascii=False))
         return 0
     srv = create_live_dashboard_server(
         host=args.host,

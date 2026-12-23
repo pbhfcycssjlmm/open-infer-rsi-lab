@@ -22,6 +22,7 @@ from infer_rsi.bench.active_workload import write_active_workload
 from infer_rsi.graph_lifecycle.console_overview_data import (
     build_console_overview_payload,
 )
+from infer_rsi.graph_lifecycle.for_docs_parser import parse_for_docs
 from infer_rsi.graph_lifecycle.live_demo_dashboard_tabs import (
     _TAB2_HTML,
     _TAB3_HTML,
@@ -224,7 +225,8 @@ __TAB3_HTML__
 </div>
 """
 
-_HTML_PART3 = """<script>
+_HTML_PART3 = """<script src="for_docs_data.js" onerror="void 0"></script>
+<script>
 const BOOT = __BOOTSTRAP_JSON__;
 let frames = BOOT.timeline || [];
 let curIdx = 0;
@@ -614,6 +616,16 @@ def create_live_dashboard_server(
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path.startswith("/for_docs_data.js"):
+                data = parse_for_docs(Path(__file__).resolve().parents[2])
+                body = ("window.FOR_DOCS_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
