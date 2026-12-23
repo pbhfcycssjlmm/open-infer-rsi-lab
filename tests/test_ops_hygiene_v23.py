@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Unit tests for V2.3 launcher hygiene (INFER-RSI-E011) and post-capture static-kernel stall audit (INFER-RSI-E012)."""
 
+import subprocess
 import unittest
+from pathlib import Path
 
 from infer_rsi.ops import (
     audit_decode_runtime_log,
@@ -73,6 +75,16 @@ class TestOpsHygieneV23(unittest.TestCase):
         self.assertEqual(int(good.exit_code), 0)
         off = audit_reasoning_parser_config(tok_cfg, reasoning_parser="", enable_thinking=False, label="g0")
         self.assertEqual(int(off.exit_code), 0)
+
+    def test_local_private_is_gitignored_and_never_tracked(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        gitignore = (repo_root / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".local_private/", gitignore)
+        tracked = subprocess.check_output(
+            ["git", "-C", str(repo_root), "ls-files", ".local_private"],
+            text=True,
+        ).strip()
+        self.assertEqual(tracked, "", f".local_private/ must never be tracked by git: {tracked}")
 
 
 if __name__ == "__main__":

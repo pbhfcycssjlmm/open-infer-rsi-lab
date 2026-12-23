@@ -7,4 +7,5 @@ __pycache__/
 router/target/
 intel_sources/mirrors/
 workspace_profile.json
+.local_private/
 *.log
