@@ -34,7 +34,7 @@
 1. **启用 5 层无损优化栈**（详细环境变量与一键脚本见 [`vllm-ascend@a5/qwen4-35b-a3b: qwen4_a5_opt/README.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a5/qwen4-35b-a3b/qwen4_a5_opt/README.md)）：
    - `PR #26670 max1024`（动态 TextGR NZ 阈值严格保持 `<= 1024`）+ `weight_nz_mode=2` + `O29A`（融合共享专家门控）+ `O30A`（无损 MTP W8A8 `lm_head`）+ `O27F-A5`（FLA GDN prefill `state_v_first=False`，16K 冷 prefill TTFT P50 `-31.9%` / 输入吞吐 `+40.5%`）。
 2. **Engram PLE 放置原则**：8 卡在线服务（`c <= 256`/卡）**务必设 `engram-config '{"cpu_offload":false,"dp_shared_memory":false}'`**（In-HBM 彻底消除 8 进程主机内存争抢）；仅在单波离线超并发洪峰（`c = 320–384`/卡）才切 `cpu_offload:true`。
-3. **前缀亲和路由与上下文长度**：无论 `DP=8` 还是 `4P+4D DEVICE_URMA` PD，务必搭配有界偏斜前缀亲和代理（`max_skew=6`，`a5_prefix_dp_proxy.py` / `a5_prefix_pd_proxy.py`）并设 `--max-model-len 65536`（避免真实 34K RAG 请求触发 HTTP 400）。
+3. **纯 Rust 零手调自适应网关与统一 `1M` 上下文标准**：推荐统一部署 `open-infer-rsi-lab/router` 的 **`proxy_rs` V2.14**（`--routing-policy dual_balanced --enable-dual-ledger-prefix --enable-adaptive-prefill-cost --max-model-len 1048576 --long-request-token-threshold 131072 --long-request-p-slots 1`，彻底替代静态 `skew` 临时 Python 代理），并按模型原生能力统一配置 **`--max-model-len 1048576`（`1M`）+ `--enable-chunked-prefill`** 防多轮 Agent 撞墙报 400（注：上表 Suite 2 历史实测于 `64K` 采集、单卡超长文已实测至 `246.1K`，`1M` 全集群同源回归待 `#25` 恢复后即补齐）。
 4. **按需进阶能力（全部 `opt-in`）**：
    - **纯 P 剪枝增容（`O31-V2`）**：在 `4P+4D` 的 P 节点释放 `6.54 GiB` 显存转 KV；
    - **原生闲时休眠（`--enable-sleep-mode` + `weight_nz_mode=0`）**：单卡释放 `82.81 GiB` HBM（热睡 `0.631s`、唤醒 `1.409s`、`0 MB` 泄漏）；

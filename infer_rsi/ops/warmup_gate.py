@@ -29,6 +29,8 @@ PROFILE_ALIASES: dict[str, str] = {
     "coding_agent": "agent_rag",
     "enterprise_rag": "cold_long_qa",
     "reasoning": "deep_thinking",
+    "cockpit": "smart_cockpit",
+    "automotive": "smart_cockpit",
 }
 
 BUILTIN_WARMUP_PROFILES: dict[str, dict[str, Any]] = {
@@ -124,6 +126,24 @@ BUILTIN_WARMUP_PROFILES: dict[str, dict[str, Any]] = {
         "max_ready_latency_ms": 15000.0,
         "buckets": [
             {"name": "cot_verify", "prompt_words": 48, "max_tokens": 64, "count": 4},
+        ],
+        "customer_system_prompts": [],
+    },
+    "smart_cockpit": {
+        "scenario_label": "智能座舱多模态车控档（2K/4K 车控 Schema + 1 图 / 4–6 环视图 ViT 预热）",
+        "recommended_topology": "5P+3D",
+        "description": "Smart cockpit ASR->VLM->TTS warm-up: pre-heats 2K/4K COVESA tool schema APC and 1-img / 4-img surround-view ViT buckets.",
+        "num_prefillers": 5,
+        "num_decoders": 3,
+        "concurrency": 4,
+        "enable_thinking": False,
+        "require_reasoning_split": False,
+        "max_ready_latency_ms": 2500.0,
+        "buckets": [
+            {"name": "cockpit_tool_schema_4k", "prompt_words": 1600, "max_tokens": 32, "count": 4},
+            {"name": "cockpit_asr_short_ctrl", "prompt_words": 64, "max_tokens": 32, "count": 4},
+            {"name": "cockpit_vit_1img", "prompt_words": 128, "max_tokens": 24, "count": 1, "num_images": 1},
+            {"name": "cockpit_vit_4img_surround", "prompt_words": 256, "max_tokens": 24, "count": 1, "num_images": 4},
         ],
         "customer_system_prompts": [],
     },

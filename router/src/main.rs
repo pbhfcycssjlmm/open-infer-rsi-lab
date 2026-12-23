@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #![forbid(unsafe_code)]
+#![recursion_limit = "256"]
 //! High-performance async Rust State-Asymmetric PD Disaggregation Router (`rsi-pd-router`).
 //!
 //! Powered by `tokio` + `axum` + `reqwest` + `parking_lot` + `sr_bring::SrBringCore`:
@@ -12,7 +13,7 @@ mod prefix_ledger;
 mod sr_bring;
 
 use axum::body::Body;
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -27,11 +28,11 @@ use prefix_ledger::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sr_bring::{fnv1a_splitmix64, SelectOptions, SlotLifecycle, SrBringCore, INVALID_SLOT, MAX_SLOTS, NUM_SHARDS};
+use sr_bring::{fnv1a_splitmix64, SelectOptions, SlotLifecycle, SlotMask, SrBringCore, INVALID_SLOT, MAX_SLOTS, NUM_SHARDS};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Semaphore};
 use tokio_stream::wrappers::ReceiverStream;
 
 #[derive(Parser, Debug, Clone)]
@@ -83,8 +84,20 @@ struct Args {
     p_warm_token_discount: f64,
     #[arg(long, default_value_t = false)]
     enable_dual_ledger_prefix: bool,
+    #[arg(long, default_value_t = false)]
+    enable_adaptive_prefill_cost: bool,
     #[arg(long, default_value_t = 2048)]
     p_chunk_prefix_bytes: usize,
+    #[arg(long, default_value_t = 0)]
+    max_model_len: usize,
+    #[arg(long, default_value_t = 64)]
+    max_body_mb: usize,
+    #[arg(long, default_value_t = 0)]
+    long_request_token_threshold: i64,
+    #[arg(long, default_value_t = 0)]
+    long_request_max_inflight: usize,
+    #[arg(long, default_value_t = 0)]
+    long_request_p_slots: usize,
     #[arg(long, default_value_t = 0)]
     decode_backup_depth: usize,
     #[arg(long, default_value_t = -1, allow_hyphen_values = true)]
@@ -117,7 +130,13 @@ struct ResolvedConfig {
     p_fresh_pod_tokens: i64,
     p_warm_token_discount: f64,
     p_dual_ledger_prefix: bool,
+    p_cost_anchored: bool,
     p_chunk_prefix_bytes: usize,
+    max_model_len: usize,
+    max_body_bytes: usize,
+    long_request_token_threshold: i64,
+    long_request_max_inflight: usize,
+    long_request_p_slots: usize,
     d_affinity_max_slack: i64,
     d_slack_ratio: f64,
     d_max_num_seqs: i64,
@@ -316,10 +335,10 @@ impl BackendPool {
             }
             if let Some(node) = self.lookup_matching(dec.slot, dec.epoch) {
                 self.core.add_inflight_kv(dec.slot, kv_tokens);
-                let g = InflightGuard { pool: Arc::clone(self), slot_id: dec.slot, est_tokens, kv_tokens };
+                let g = InflightGuard { pool: Arc::clone(self), slot_id: dec.slot, est_tokens: dec.admitted_tokens, kv_tokens };
                 return Some((node, g));
             }
-            self.core.release_inflight(dec.slot, est_tokens);
+            self.core.release_inflight(dec.slot, dec.admitted_tokens);
         }
         None
     }
@@ -338,10 +357,10 @@ impl BackendPool {
             }
             if let Some(node) = self.lookup_matching(dec.slot, dec.epoch) {
                 self.core.add_inflight_kv(dec.slot, kv_tokens);
-                let g = InflightGuard { pool: Arc::clone(self), slot_id: dec.slot, est_tokens, kv_tokens };
+                let g = InflightGuard { pool: Arc::clone(self), slot_id: dec.slot, est_tokens: dec.admitted_tokens, kv_tokens };
                 return Some((node, g));
             }
-            self.core.release_inflight(dec.slot, est_tokens);
+            self.core.release_inflight(dec.slot, dec.admitted_tokens);
         }
         None
     }
@@ -396,6 +415,9 @@ struct AppState {
     p_ledger: Arc<ChunkPrefixLedger>,
     capacity: CapacityTracker,
     elastic: ElasticTelemetry,
+    long_lane_sem: Option<Arc<Semaphore>>,
+    long_lane_routed: AtomicU64,
+    context_rejected_400: AtomicU64,
     client: reqwest::Client,
     req_seq: AtomicU64,
 }
@@ -444,8 +466,18 @@ async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
     let (d_live, d_draining) = st.d_pool.live_and_draining_counts();
     Json(json!({
         "engine": "rust-tokio-sr-bring",
-        "router_version": "v2.13",
+        "router_version": "v2.14",
         "scheduler": c.routing_policy,
+        "p_cost_anchored": c.p_cost_anchored,
+        "max_model_len": c.max_model_len,
+        "max_body_bytes": c.max_body_bytes,
+        "long_lane": {
+            "token_threshold": c.long_request_token_threshold,
+            "max_inflight": c.long_request_max_inflight,
+            "reserved_p_slots": c.long_request_p_slots,
+            "routed_total": st.long_lane_routed.load(Ordering::Relaxed),
+            "context_rejected_400": st.context_rejected_400.load(Ordering::Relaxed),
+        },
         "p_dual_ledger": {
             "enabled": c.p_dual_ledger_prefix,
             "chunk_bytes": c.p_chunk_prefix_bytes,
@@ -767,6 +799,69 @@ fn build_sse_chunk_from_prefill(p_json: &Value) -> Option<Bytes> {
     let s = format!("data: {}\n\n", serde_json::to_string(&chunk).ok()?);
     Some(Bytes::from(s))
 }
+fn count_text_tokens_conservative(s: &str) -> i64 {
+    // Excludes base64/data URIs while estimating CJK + ASCII tokens without false rejects.
+    let mut cjk = 0i64;
+    let mut ascii_bytes = 0i64;
+    for ch in s.chars() {
+        if ('\u{4E00}'..='\u{9FFF}').contains(&ch) || ('\u{3400}'..='\u{4DBF}').contains(&ch) {
+            cjk += 1;
+        } else {
+            ascii_bytes += ch.len_utf8() as i64;
+        }
+    }
+    cjk + (ascii_bytes / 4)
+}
+
+fn estimate_prompt_tokens_excluding_media(obj: &serde_json::Map<String, Value>) -> i64 {
+    let mut total = 0i64;
+    if let Some(p) = obj.get("prompt").and_then(|v| v.as_str()) {
+        total += count_text_tokens_conservative(p);
+    }
+    if let Some(msgs) = obj.get("messages").and_then(|v| v.as_array()) {
+        for m in msgs {
+            match m.get("content") {
+                Some(Value::String(s)) => total += count_text_tokens_conservative(s),
+                Some(Value::Array(parts)) => {
+                    for part in parts {
+                        if let Some(t) = part.get("text").and_then(|v| v.as_str()) {
+                            total += count_text_tokens_conservative(t);
+                        } else if part.get("image_url").is_some() {
+                            // Conservative visual token allowance per image (avoids counting raw base64 bytes).
+                            total += 1024;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(tools) = obj.get("tools") {
+        if let Ok(s) = serde_json::to_string(tools) {
+            total += (s.len() as i64) / 4;
+        }
+    }
+    total.max(1)
+}
+
+fn compute_p_lane_mask(live: SlotMask, reserved_long_slots: usize, is_long: bool) -> Option<SlotMask> {
+    if reserved_long_slots == 0 {
+        return None;
+    }
+    let mut live_ids = Vec::new();
+    live.for_each_set(|s| live_ids.push(s));
+    if live_ids.len() <= reserved_long_slots {
+        return None;
+    }
+    let split = live_ids.len() - reserved_long_slots;
+    let slice = if is_long { &live_ids[split..] } else { &live_ids[..split] };
+    let mut mask = SlotMask::empty();
+    for &s in slice {
+        mask.set(s);
+    }
+    Some(mask)
+}
+
 async fn handle_chat(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     handle_pd_inference(st, "/v1/chat/completions", headers, body).await
 }
@@ -792,7 +887,42 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     };
 
     let is_stream = obj.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
-    let est_tokens = ((raw_body.len() / 4) as i64).max(1);
+    let est_tokens = estimate_prompt_tokens_excluding_media(obj);
+    if st.cfg.max_model_len > 0 && (est_tokens as usize) > st.cfg.max_model_len {
+        st.context_rejected_400.fetch_add(1, Ordering::Relaxed);
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": {
+                    "message": format!(
+                        "Estimated prompt tokens ({}) exceeds configured max_model_len ({}). Please compact context.",
+                        est_tokens, st.cfg.max_model_len
+                    ),
+                    "type": "invalid_request_error",
+                    "code": "context_length_exceeded"
+                }
+            })),
+        )
+            .into_response();
+    }
+    let is_long_lane = st.cfg.long_request_token_threshold > 0 && est_tokens >= st.cfg.long_request_token_threshold;
+    let _long_lane_permit = if is_long_lane {
+        st.long_lane_routed.fetch_add(1, Ordering::Relaxed);
+        match st.long_lane_sem.as_ref() {
+            Some(sem) => match sem.clone().acquire_owned().await {
+                Ok(p) => Some(p),
+                Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "long_lane_closed"}))).into_response(),
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    let p_lane_mask = if st.cfg.long_request_token_threshold > 0 && st.cfg.long_request_p_slots > 0 {
+        compute_p_lane_mask(st.p_pool.core.snapshot_live_mask(), st.cfg.long_request_p_slots, is_long_lane)
+    } else {
+        None
+    };
     let policy = st.cfg.routing_policy.as_str();
     let use_p_aff = matches!(policy, "p_affinity" | "dual_affinity" | "p_balanced" | "dual_balanced");
     let use_d_aff = matches!(policy, "dual_affinity" | "dual_balanced");
@@ -863,6 +993,9 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             backup_max_slack: st.cfg.p_backup_max_slack,
             shadow_turnover_tokens: st.cfg.p_shadow_turnover_tokens,
             fresh_pod_token_threshold: st.cfg.p_fresh_pod_tokens,
+            cost_anchored_prefill: st.cfg.p_cost_anchored,
+            cold_est_tokens: est_tokens,
+            allowed_mask: p_lane_mask,
             ..Default::default()
         };
         st.p_pool.select_prefix_affinity(h, p_est_tokens, est_tokens, &p_opt)
@@ -952,6 +1085,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             backup_slack_ratio: st.cfg.d_backup_slack_ratio,
             shadow_turnover_tokens: st.cfg.d_shadow_turnover_tokens,
             fresh_pod_token_threshold: st.cfg.d_fresh_pod_tokens,
+            ..Default::default()
         };
         st.d_pool.select_prefix_affinity(h, est_tokens, est_tokens, &d_opt)
     } else {
@@ -1098,7 +1232,13 @@ async fn main() {
         p_fresh_pod_tokens: args.prefill_fresh_pod_tokens.max(0),
         p_warm_token_discount: args.p_warm_token_discount.clamp(0.1, 1.0),
         p_dual_ledger_prefix: args.enable_dual_ledger_prefix,
+        p_cost_anchored: args.enable_adaptive_prefill_cost,
         p_chunk_prefix_bytes: args.p_chunk_prefix_bytes.max(256),
+        max_model_len: args.max_model_len,
+        max_body_bytes: args.max_body_mb.max(2).saturating_mul(1024 * 1024),
+        long_request_token_threshold: args.long_request_token_threshold.max(0),
+        long_request_max_inflight: args.long_request_max_inflight,
+        long_request_p_slots: args.long_request_p_slots,
         d_affinity_max_slack: d_slack,
         d_slack_ratio: args.decode_slack_ratio,
         d_max_num_seqs: args.decode_max_num_seqs.max(1),
@@ -1121,12 +1261,21 @@ async fn main() {
         .build()
         .expect("reqwest client");
     let policy_str = cfg.routing_policy.clone();
+    let long_lane_sem = if cfg.long_request_max_inflight > 0 {
+        Some(Arc::new(Semaphore::new(cfg.long_request_max_inflight)))
+    } else {
+        None
+    };
+    let max_body_bytes = cfg.max_body_bytes;
     let st = Arc::new(AppState {
         p_pool: Arc::new(BackendPool::new(&p_eps)),
         d_pool: Arc::new(BackendPool::new(&d_eps)),
         p_ledger: Arc::new(ChunkPrefixLedger::new()),
         capacity: CapacityTracker::new(),
         elastic: ElasticTelemetry::default(),
+        long_lane_sem,
+        long_lane_routed: AtomicU64::new(0),
+        context_rejected_400: AtomicU64::new(0),
         cfg,
         client,
         req_seq: AtomicU64::new(1),
@@ -1146,6 +1295,7 @@ async fn main() {
         .route("/instances/invalidate", post(instance_invalidate))
         .route("/v1/chat/completions", post(handle_chat))
         .route("/v1/completions", post(handle_completions))
+        .layer(DefaultBodyLimit::max(max_body_bytes))
         .with_state(st);
     let addr = format!("{}:{}", args.host, args.port);
     eprintln!(
@@ -1189,7 +1339,8 @@ mod cli_tests {
             routing_policy: "dual_balanced".into(), prefix_hash_bytes: 4096, affinity_max_slack: 16,
             p_affinity_max_slack: 16, p_backup_depth: 0, p_backup_max_slack: -1,
             p_shadow_turnover_tokens: 1_000_000, p_fresh_pod_tokens: 0, p_warm_token_discount: 1.0,
-            p_dual_ledger_prefix: true, p_chunk_prefix_bytes: 2048,
+            p_dual_ledger_prefix: true, p_cost_anchored: false, p_chunk_prefix_bytes: 2048,
+            max_model_len: 0, max_body_bytes: 64 * 1024 * 1024, long_request_token_threshold: 0, long_request_max_inflight: 0, long_request_p_slots: 0,
             d_affinity_max_slack: 16, d_slack_ratio: -1.0, d_max_num_seqs: 64,
             d_adaptive_slack: false, d_tpot_slo_ms: -1.0, d_backup_depth: 0,
             d_backup_max_slack: -1, d_backup_slack_ratio: -1.0,
@@ -1202,6 +1353,9 @@ mod cli_tests {
             p_ledger: Arc::new(ChunkPrefixLedger::new()),
             capacity: CapacityTracker::new(),
             elastic: ElasticTelemetry::default(),
+            long_lane_sem: None,
+            long_lane_routed: AtomicU64::new(0),
+            context_rejected_400: AtomicU64::new(0),
             cfg,
             client: reqwest::Client::new(),
             req_seq: AtomicU64::new(1),
@@ -1286,5 +1440,47 @@ mod cli_tests {
         let (_sid, new_ep) = st.p_pool.invalidate_backend(&node.host, node.port).unwrap();
         assert_ne!(new_ep, old_ep);
         assert!(!st.p_pool.core.has_warm_home(h), "epoch bump must invalidate stale prefix home");
+    }
+
+    #[test]
+    fn test_v214_cli_flags_token_estimator_and_lane_split() {
+        let a = Args::try_parse_from([
+            "rsi-pd-router",
+            "--prefiller-ports", "22110,22111,22112,22113",
+            "--decoder-ports", "22210,22211",
+            "--routing-policy", "dual_balanced",
+            "--enable-dual-ledger-prefix",
+            "--enable-adaptive-prefill-cost",
+            "--max-model-len", "1048576",
+            "--long-request-token-threshold", "32768",
+            "--long-request-max-inflight", "2",
+            "--long-request-p-slots", "1",
+        ])
+        .expect("must parse V2.14 adaptive/1M/lane flags");
+        assert!(a.enable_adaptive_prefill_cost);
+        assert_eq!(a.max_model_len, 1_048_576);
+        assert_eq!(a.max_body_mb, 64);
+        assert_eq!(a.long_request_token_threshold, 32_768);
+        assert_eq!(a.long_request_max_inflight, 2);
+        assert_eq!(a.long_request_p_slots, 1);
+
+        // Multimodal base64 image must NOT inflate text token estimate!
+        let big_b64 = format!("data:image/jpeg;base64,{}", "A".repeat(400_000));
+        let req = json!({
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": big_b64}},
+                {"type": "text", "text": "打开主驾空调调到22度"}
+            ]}]
+        });
+        let est = estimate_prompt_tokens_excluding_media(req.as_object().unwrap());
+        assert!(est < 2_000 && est >= 1_024, "base64 must not count as 100k text tokens, got {est}");
+
+        // 4 live P slots with 1 reserved long slot -> short=[0,1,2], long=[3]
+        let mut live = SlotMask::empty();
+        for s in 0..4 { live.set(s); }
+        let m_short = compute_p_lane_mask(live, 1, false).unwrap();
+        let m_long = compute_p_lane_mask(live, 1, true).unwrap();
+        assert!(m_short.test(0) && m_short.test(1) && m_short.test(2) && !m_short.test(3));
+        assert!(!m_long.test(0) && m_long.test(3));
     }
 }

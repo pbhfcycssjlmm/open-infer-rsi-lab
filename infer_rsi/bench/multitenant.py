@@ -178,7 +178,7 @@ def build_authentic_agent_workspaces(
             f"## Active Repository Context (Slice #{idx:03d})\n"
         )
         parts = [header]
-        words = _approx_words(header)
+        words = len(header.split())
         # Rotate starting file by a coprime stride so each tenant gets a distinct coherent file bundle
         cursor = (idx * 7) % n_files
         visited = 0
@@ -186,14 +186,19 @@ def build_authentic_agent_workspaces(
             rel_path, body = code_files[(cursor + visited) % n_files]
             block = f"\n### File: `{rel_path}`\n```\n{body}\n```\n"
             parts.append(block)
-            words += _approx_words(block)
+            words += len(block.split())
             visited += 1
         # Trim line-by-line so code indentation & markdown fences remain 100% authentic
         out_lines: list[str] = []
         cur_w = 0
         for ln in "".join(parts).splitlines():
-            lw = len(ln.split())
+            toks = ln.split()
+            lw = len(toks)
             if cur_w + lw > target_prefix_words and out_lines:
+                rem = target_prefix_words - cur_w
+                if rem > 0:
+                    out_lines.append(" ".join(toks[:rem]))
+                    cur_w += rem
                 break
             out_lines.append(ln)
             cur_w += lw

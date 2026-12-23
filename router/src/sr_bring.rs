@@ -63,6 +63,10 @@ pub struct SlotMask {
 
 impl SlotMask {
     #[inline]
+    pub const fn empty() -> Self {
+        Self { w: [0; MASK_WORDS] }
+    }
+    #[inline]
     pub fn set(&mut self, slot: usize) {
         if slot < MAX_SLOTS {
             self.w[slot >> 6] |= 1u64 << (slot & 63);
@@ -203,6 +207,9 @@ pub struct SelectOptions {
     pub backup_slack_ratio: f64,
     pub shadow_turnover_tokens: i64,
     pub fresh_pod_token_threshold: i64,
+    pub cost_anchored_prefill: bool,
+    pub cold_est_tokens: i64,
+    pub allowed_mask: Option<SlotMask>,
 }
 
 impl Default for SelectOptions {
@@ -218,6 +225,9 @@ impl Default for SelectOptions {
             backup_slack_ratio: -1.0,
             shadow_turnover_tokens: 1_000_000,
             fresh_pod_token_threshold: 0,
+            cost_anchored_prefill: false,
+            cold_est_tokens: 0,
+            allowed_mask: None,
         }
     }
 }
@@ -227,11 +237,12 @@ pub struct RouteDecision {
     pub slot: u16,
     pub epoch: u32,
     pub path: RoutePath,
+    pub admitted_tokens: i64,
 }
 
 impl Default for RouteDecision {
     fn default() -> Self {
-        Self { slot: INVALID_SLOT, epoch: 0, path: RoutePath::NoLiveSlot }
+        Self { slot: INVALID_SLOT, epoch: 0, path: RoutePath::NoLiveSlot, admitted_tokens: 0 }
     }
 }
 
@@ -535,8 +546,7 @@ impl SrBringCore {
         }
         cap
     }
-    pub fn select_least_tokens(&self, est_tokens: i64) -> RouteDecision {
-        let live = self.snapshot_live_mask();
+    pub fn select_least_tokens_in_mask(&self, live: SlotMask, est_tokens: i64) -> RouteDecision {
         let mut live_ids = [0u16; MAX_SLOTS];
         let n_live = Self::collect_live_ids(live, &mut live_ids);
         if n_live == 0 {
@@ -560,10 +570,20 @@ impl SrBringCore {
         self.admit_slot(best_slot, est_tokens, RoutePath::LeastTokens, false)
     }
 
+    pub fn select_least_tokens(&self, est_tokens: i64) -> RouteDecision {
+        self.select_least_tokens_in_mask(self.snapshot_live_mask(), est_tokens)
+    }
+
     pub fn select_prefix_affinity(&self, prefix_hash: u64, est_tokens: i64, opt: &SelectOptions) -> RouteDecision {
-        let live = self.snapshot_live_mask();
+        let mut live = self.snapshot_live_mask();
         if !live.any() {
             return RouteDecision::default();
+        }
+        if let Some(mask) = opt.allowed_mask {
+            let restricted = live.bitand(mask);
+            if restricted.any() {
+                live = restricted;
+            }
         }
         let mut eligible = self.get_or_refresh_eligible_mask(live, opt);
         let home = if opt.balanced {
@@ -573,6 +593,55 @@ impl SrBringCore {
         };
         if home == INVALID_SLOT {
             return RouteDecision::default();
+        }
+
+        // V2.14 Cost-Anchored Adaptive Prefill Gate (zero manual `skew` tuning!):
+        // Compare expected uncached Prefill work:
+        //   Cost(home) = active_tokens[home] + delta_home
+        //   Cost(warm_shadow) = active_tokens[shadow] + delta_home
+        //   Cost(cold_alt) = min_{s != home}(active_tokens[s]) + cold_est_tokens
+        if opt.cost_anchored_prefill && opt.cold_est_tokens > 0 {
+            let warm_delta = est_tokens.max(1);
+            let cold_delta = opt.cold_est_tokens.max(warm_delta);
+            let home_cost = self.slots[home as usize].active_tokens.load(Ordering::Relaxed).max(0).saturating_add(warm_delta);
+            let n_live_pop = live.popcount();
+            let pool_shadow_cap = if n_live_pop <= 4 { 1 } else { ((n_live_pop - 1) / 2).max(1) };
+            let depth = opt.backup_depth.max(1).min(MAX_TRACKED_SHADOWS).min(pool_shadow_cap);
+
+            // Dynamic Sticky-2C: if a live warm shadow is strictly cheaper than Home, balance onto it.
+            let (warm_slot, _) = self.pick_warm_shadow_with_count(prefix_hash, home, live, live, opt.shadow_turnover_tokens);
+            if warm_slot != INVALID_SLOT {
+                let warm_cost = self.slots[warm_slot as usize].active_tokens.load(Ordering::Relaxed).max(0).saturating_add(warm_delta);
+                if warm_cost < home_cost {
+                    self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
+                    self.warm_shadow_hits.fetch_add(1, Ordering::Relaxed);
+                    return self.admit_slot(warm_slot, warm_delta, RoutePath::WarmShadowHit, true);
+                }
+            }
+
+            // Otherwise compare Home's warm cost against lightest non-home cold slot.
+            let mut best_alt = INVALID_SLOT;
+            let mut min_alt_tok = i64::MAX;
+            let mut min_alt_req = i64::MAX;
+            live.without(home as usize).for_each_set(|s| {
+                let m = &self.slots[s];
+                let t = m.active_tokens.load(Ordering::Relaxed).max(0);
+                let r = m.active_reqs.load(Ordering::Relaxed);
+                if t < min_alt_tok || (t == min_alt_tok && r < min_alt_req) {
+                    min_alt_tok = t;
+                    min_alt_req = r;
+                    best_alt = s as u16;
+                }
+            });
+            if best_alt == INVALID_SLOT || home_cost <= min_alt_tok.saturating_add(cold_delta) {
+                self.affinity_hits.fetch_add(1, Ordering::Relaxed);
+                return self.admit_slot(home, warm_delta, RoutePath::HomeHit, true);
+            }
+            // Genuine burst overflow: pin `best_alt` as a fixed warm shadow replica and admit full cold cost.
+            self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
+            self.record_shadow(prefix_hash, best_alt, depth);
+            self.cascade_hits.fetch_add(1, Ordering::Relaxed);
+            return self.admit_slot(best_alt, cold_delta, RoutePath::CascadeBackupHit, true);
         }
 
         // Phase 0: O(1) single-bit Home check (zero 0..N scan!).
@@ -787,7 +856,7 @@ impl SrBringCore {
                 self.update_single_slot_eligible_bit(slot, new_r, self.cached_min_req.load(Ordering::Relaxed));
             }
         }
-        RouteDecision { slot, epoch: ep, path }
+        RouteDecision { slot, epoch: ep, path, admitted_tokens: est_tokens }
     }
 
     fn pick_rendezvous_home(prefix_hash: u64, live: SlotMask) -> u16 {
@@ -1163,6 +1232,7 @@ mod tests {
             backup_slack_ratio: -1.0,
             shadow_turnover_tokens: 1_000_000,
             fresh_pod_token_threshold: 200_000,
+            ..Default::default()
         };
         let hot = 0xCAFE_BABE_1234_5678u64;
         let d0 = core.select_prefix_affinity(hot, 16_000, &opt);
@@ -1229,6 +1299,7 @@ mod tests {
             backup_slack_ratio: -1.0,
             shadow_turnover_tokens: 2_000_000,
             fresh_pod_token_threshold: 0,
+            ..Default::default()
         };
         for t in 1..=120u64 {
             let d = core.select_prefix_affinity(splitmix64(t), 16_000, &opt);
@@ -1298,6 +1369,7 @@ mod tests {
             backup_slack_ratio: -1.0,
             shadow_turnover_tokens: 1_000_000,
             fresh_pod_token_threshold: 0,
+            ..Default::default()
         };
         let hot = splitmix64(42);
         let d0 = core.select_prefix_affinity(hot, 16_000, &v28);
@@ -1351,6 +1423,7 @@ mod tests {
             backup_slack_ratio: -1.0,
             shadow_turnover_tokens: 1_000_000,
             fresh_pod_token_threshold: 1_000_000,
+            ..Default::default()
         };
         let hot = splitmix64(777);
         let d0 = core.select_prefix_affinity(hot, 24_000, &opt);
@@ -1381,5 +1454,89 @@ mod tests {
         let d3 = core.select_prefix_affinity(hot, 24_000, &opt);
         assert_eq!(d3.path, RoutePath::WarmShadowHit);
         assert_eq!(d3.slot, seeded);
+    }
+
+    #[test]
+    fn test_v214_cost_anchored_prefill_short_long_and_burst() {
+        let core = SrBringCore::new();
+        for s in 0..4u16 {
+            core.activate_slot(s);
+        }
+        // Regime 1: Short chat (cold=512, delta_home=384) -> spreads automatically after 1 req
+        let short_opt = SelectOptions {
+            balanced: true,
+            cost_anchored_prefill: true,
+            cold_est_tokens: 512,
+            backup_depth: 1,
+            ..Default::default()
+        };
+        let p_short = splitmix64(101);
+        let s0 = core.select_prefix_affinity(p_short, 384, &short_opt);
+        assert_eq!(s0.path, RoutePath::HomeHit);
+        assert_eq!(s0.admitted_tokens, 384);
+        // 2nd concurrent short req: home_cost = 384+384 = 768 > cold_cost = 512 -> spreads!
+        let s1 = core.select_prefix_affinity(p_short, 384, &short_opt);
+        assert_ne!(s1.slot, s0.slot);
+        assert_eq!(s1.path, RoutePath::CascadeBackupHit);
+        assert_eq!(s1.admitted_tokens, 512);
+        core.release_inflight(s0.slot, s0.admitted_tokens);
+        core.release_inflight(s1.slot, s1.admitted_tokens);
+
+        // Regime 2: Long RAG (cold=25_000, delta_home=1_500) -> sticks to Home for 16 queued warm reqs!
+        let rag_opt = SelectOptions {
+            balanced: true,
+            cost_anchored_prefill: true,
+            cold_est_tokens: 25_000,
+            backup_depth: 1,
+            ..Default::default()
+        };
+        let p_rag = splitmix64(202);
+        let r0 = core.select_prefix_affinity(p_rag, 1_500, &rag_opt);
+        let rag_home = r0.slot;
+        for _ in 1..16 {
+            let r = core.select_prefix_affinity(p_rag, 1_500, &rag_opt);
+            assert_eq!(r.slot, rag_home);
+            assert_eq!(r.path, RoutePath::HomeHit);
+        }
+        // Regime 3: Burst (17th concurrent 25K req: home_cost = 16*1500+1500 = 25_500 > 25_000) ->
+        // spills ONCE to a fixed Sticky-2C shadow with full cold_est_tokens=25_000!
+        let burst = core.select_prefix_affinity(p_rag, 1_500, &rag_opt);
+        assert_ne!(burst.slot, rag_home);
+        assert_eq!(burst.path, RoutePath::CascadeBackupHit);
+        assert_eq!(burst.admitted_tokens, 25_000);
+        let shadow = burst.slot;
+        // Once shadow finishes initial cold prefill (active_tokens=0), next req reuses shadow as WarmShadowHit!
+        core.release_inflight(shadow, burst.admitted_tokens);
+        let balanced = core.select_prefix_affinity(p_rag, 1_500, &rag_opt);
+        assert_eq!(balanced.slot, shadow);
+        assert_eq!(balanced.path, RoutePath::WarmShadowHit);
+        assert_eq!(balanced.admitted_tokens, 1_500);
+    }
+
+    #[test]
+    fn test_v214_lane_mask_isolates_short_and_long_slots() {
+        let core = SrBringCore::new();
+        for s in 0..4u16 {
+            core.activate_slot(s);
+        }
+        let mut short_mask = SlotMask::empty();
+        short_mask.set(0);
+        short_mask.set(1);
+        short_mask.set(2);
+        let mut long_mask = SlotMask::empty();
+        long_mask.set(3);
+
+        let short_opt = SelectOptions { balanced: true, allowed_mask: Some(short_mask), ..Default::default() };
+        let long_opt = SelectOptions { balanced: true, allowed_mask: Some(long_mask), ..Default::default() };
+        for i in 0..16u64 {
+            let ds = core.select_prefix_affinity(splitmix64(i + 1), 256, &short_opt);
+            assert!(ds.slot < 3, "short lane must never touch reserved long slot 3");
+            core.release_inflight(ds.slot, ds.admitted_tokens);
+        }
+        for i in 0..4u64 {
+            let dl = core.select_prefix_affinity(splitmix64(i + 100), 65_536, &long_opt);
+            assert_eq!(dl.slot, 3, "long lane must stay pinned to tail slot 3");
+            core.release_inflight(dl.slot, dl.admitted_tokens);
+        }
     }
 }

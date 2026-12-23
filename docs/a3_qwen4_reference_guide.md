@@ -25,16 +25,18 @@
 3. **启动推荐稳定拓扑（如 8 卡 `4P+4D` 或 16 卡 `8P+8D`，或 4 卡 `2P+2D`/`3P+1D`）**：
    - 完整环境变量（含 `ACLNN_CACHE_LIMIT=2048` 防泄漏、`VLLM_KV_CACHE_LAYOUT=BLHNC`、认证无损 5-Pack `O27E..O30A`）、`vllm serve` 启动参数（含 `--tool-call-parser qwen3_coder` 双侧对称开启）以及 `O31-V2` / `O35 kv_both` / Level-1 休眠 / L2 Host DRAM KV 池按需进阶开关，详见：
      👉 [`vllm-ascend@a3/qwen4-35b-a3b: qwen4_a3_opt/README.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md)
-4. **启动纯 Rust 双账本路由网关（`proxy_rs V2.13`）**：
+4. **启动纯 Rust 双账本自适应路由网关（`proxy_rs V2.14` · 零手调 `skew` + `1M` 防打挂 + 短长泳道隔离）**：
    ```bash
    ./router/target/release/rsi-pd-router \
      --host 0.0.0.0 --port 18510 \
      --prefillers 127.0.0.1:21700,127.0.0.1:21710,... \
      --decoders   127.0.0.1:21740,127.0.0.1:21750,... \
      --routing-policy dual_balanced \
-     --enable-dual-ledger-prefix --p-chunk-prefix-bytes 2048 \
-     --enable-adaptive-decode-slack --decode-tpot-slo-ms 30
+     --enable-dual-ledger-prefix --enable-adaptive-prefill-cost --p-chunk-prefix-bytes 2048 \
+     --enable-adaptive-decode-slack --decode-tpot-slo-ms 30 \
+     --max-model-len 1048576 --long-request-token-threshold 131072 --long-request-p-slots 1 --long-request-max-inflight 2
    ```
+   > **统一 `1M` 上下文规范**：所有 A3/A5 生产节点默认按模型原生能力统一配置 **`--max-model-len 1048576`（`1M`）**，配套强制开启 `--enable-chunked-prefill`（对齐 `mamba_block_size`）、网关前置 `>1M` HTTP 400 拦截及短长泳道隔离，防止多轮 Agent 撞 64K 墙或单条巨请求打挂同卡服务。
 5. **一键热身与场景体验**：
    ```bash
    infer-rsi ops warmup --url http://127.0.0.1:18510 --model qwen4-35b-a3b --preset agent
