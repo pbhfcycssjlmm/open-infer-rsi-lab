@@ -94,7 +94,7 @@
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
-2. **若为 Atlas A3 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 与 [`vllm-ascend@a3/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/qwen4_a3_opt/README.md) 拉起 **认证无损原生栈**（原生 ACLGraph + 认证无损优化 + [`rsi-pd-router` V2.15](router/README.md)），先快速跑通对话与目标场景体验，再按需逐步开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cockpit` 座舱基准验证。
+2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + 全部默认关闭 `opt-in` 环境变量开关 + [`rsi-pd-router` V2.15](router/README.md) 热点扇出），再按需开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cockpit` 座舱基准验证。
 3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi advise hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
 ---
