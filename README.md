@@ -34,7 +34,7 @@
 | 公开仓库 | 职责定位 | Fork 建议 |
 | :--- | :--- | :--- |
 | **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、31 源前沿情报引擎、零依赖通用 SDK、纯 Rust PD 路由网关与自适应四合一控制台 | **必 Fork** |
-| **2. [`open-op-wiki`（社区异构知识库）](https://github.com/pbhfcycssjlmm/open-op-wiki/tree/harvest/2026-12-22-ascend-910c-qwen4-serving-stack)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例、无收益避坑账本与排障剧本 *(注：最新 Qwen4 补齐成果已提 [PR #1](https://github.com/lightnateriver/open-op-wiki/pull/1) 至官方主仓 `lightnateriver/open-op-wiki`，合入前可先 Fork 本链接分支)* | **必 Fork** |
+| **2. [`lightnateriver/open-op-wiki`（社区异构知识库）](https://github.com/lightnateriver/open-op-wiki)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例（含全套 Qwen4 A3/A5 案例）、无收益避坑账本与排障剧本 | **必 Fork** |
 | **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（分支 `a3/qwen4-35b-a3b` · `a5/qwen4-35b-a3b`） | **可选专用框架**：按卡型拆分的昇腾 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化补丁包；若您使用其他卡型或模型，可跳过本仓直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
 
 - **推荐分支命名规范**：Fork 后建议在您自己的仓库里按 **`<机型>/<模型名>`** 拉取专属工作分支（例如 `a3/qwen4-35b-a3b`、`a5/deepseek-v3`、`h100/qwen3-32b`），保留同步上游的基线分支纯净以便日后一键拉取新优化。
