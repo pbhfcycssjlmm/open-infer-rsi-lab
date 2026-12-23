@@ -11,6 +11,15 @@ from infer_rsi.bench.active_workload import (
     read_active_workload,
     write_active_workload,
 )
+from infer_rsi.bench.auto_cockpit import (
+    AUTO_COMMERCIAL_EXAMS,
+    AUTO_TECH_PROBES,
+    CockpitFCCase,
+    audit_cockpit_prompt_cache_hygiene,
+    build_tool_schema_bundle,
+    evaluate_tool_call_ast,
+    generate_cockpit_fc_regression_suite,
+)
 from infer_rsi.bench.catalog import (
     BENCH_CATALOG,
     REGISTERED_FEATURES,
@@ -80,10 +89,13 @@ from infer_rsi.bench.v2 import (
 )
 
 __all__ = [
+    "AUTO_COMMERCIAL_EXAMS",
+    "AUTO_TECH_PROBES",
     "BENCH_CATALOG",
     "BENCH_EXPECTED_EFFECTS",
     "BENCH_V2_ARCHETYPES",
     "BENCH_V2_SCHEMA_VERSION",
+    "CockpitFCCase",
     "DIVERSE_SHORT_PROMPTS",
     "DEFAULT_SMOKE_PROMPTS",
     "REGISTERED_FEATURES",
@@ -98,12 +110,14 @@ __all__ = [
     "active_workload_scope",
     "analyze_agent_trace",
     "audit_apc_drift",
+    "audit_cockpit_prompt_cache_hygiene",
     "audit_feature_bench_coverage",
     "audit_output_quality",
     "build_active_workload_payload",
     "build_bench_v2_plan",
     "build_controlled_apc_prompts",
     "build_peer_comparison_report",
+    "build_tool_schema_bundle",
     "check_endpoint_health",
     "clear_active_workload",
     "compare_bench_arms",
@@ -113,6 +127,8 @@ __all__ = [
     "compute_oracle_prefix_ceiling",
     "default_general_traffic_workload",
     "evaluate_cache_capture_efficiency",
+    "evaluate_tool_call_ast",
+    "generate_cockpit_fc_regression_suite",
     "get_bench_v2_archetype",
     "list_agent_harnesses",
     "list_benches",

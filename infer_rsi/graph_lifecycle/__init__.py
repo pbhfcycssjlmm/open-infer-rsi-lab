@@ -10,7 +10,7 @@ from infer_rsi.graph_lifecycle.adapters import (
     audit_persistent_pool_invariants,
     audit_worker_log_for_recapture_invariants,
 )
-from infer_rsi.graph_lifecycle.dcmi_telemetry import (
+from infer_rsi.hardware.npu_telemetry import (
     DcmiHbmInfo,
     collect_dcmi_live,
     load_dcmi_library,

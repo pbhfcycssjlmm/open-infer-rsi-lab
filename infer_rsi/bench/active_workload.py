@@ -46,7 +46,7 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
     },
     "comm_mm_40k_agent_fc": {
         "dataset_spec_zh": "38.3K 视觉多图 Agent + 流式 FC · 6 张 768×768 共享高清图 + 4 轮变化提问",
-        "expected_effect_zh": "8卡三臂实测(0错)：媒体URL路由将多轮TTFT P50砍降 -89.3%(5.05s→538ms)、QPS +97.8%；叠加O31-V2单P增容+1.53 GiB(+6.1%)且全量TTFT P50/P95双优(-77.1%/-20.8%)",
+        "expected_effect_zh": "8卡三臂实测(0错)：媒体URL路由将多轮TTFT P50砍降 -89.3%(5.05s→538ms)、QPS +97.8%；叠加纯P剪枝单卡增容+1.53 GiB(+6.1%)且全量TTFT P50/P95双优(-77.1%/-20.8%)",
         "target_tok_s_per_die": 22.0,
         "target_tpot_ms": 15.0,
         "target_m_tok_per_mw": 0.07,
@@ -70,13 +70,13 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
     },
     "tech_w1_24k_kv_wall": {
         "dataset_spec_zh": "24K 去重纯冷长文（0% APC，专测 HBM KV 容量天花板）",
-        "expected_effect_zh": "O30B v3 + O34 v2 释放 ~2.08 GB/卡权重转 KV（+8% 容量 / 并发 36→39 / +10.9% 吞吐）",
+        "expected_effect_zh": "W8A8 权重瘦身 + 领域词表校准释放 ~2.08 GB/卡权重转 KV（+8% 容量 / 并发 36→39 / +10.9% 吞吐）",
         "target_tok_s_per_die": 385.0,
         "target_tpot_ms": 60.0,
         "target_m_tok_per_mw": 2.0,
         "target_apc_pct": 0.0,
     },
-    "tech_o35_kv_both_rebind_probe": {
+    "tech_kv_both_rebind_probe": {
         "dataset_spec_zh": "持续并发流下 P↔D 原生图原子切角色与跨卡 RDMA Pull 精度探针",
         "expected_effect_zh": "热切耗时 <1ms（实测 0.296ms）、切中/切后 5/5 bit-exact、客串 D 延迟 ≤17ms、0 错",
         "target_tok_s_per_die": 280.0,
@@ -84,7 +84,7 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
         "target_m_tok_per_mw": 2.5,
         "target_apc_pct": 90.0,
     },
-    "tech_o31_v2_prefill_prune": {
+    "tech_prefill_mtp_prune": {
         "dataset_spec_zh": "40K 纯冷 Prefill 剪枝与 KV 一致性微探针",
         "expected_effect_zh": "纯 P 侧累计省 ~1.90 GB/卡、40K 冷 TTFT 降 2.4%+、KV 5/5 bit-exact",
         "target_tok_s_per_die": 180.0,
@@ -109,7 +109,7 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
         "target_apc_pct": 0.0,
     },
     "tech_proxy_dual_ledger_aimd": {
-        "dataset_spec_zh": "纯 Rust proxy_rs V2.13 双账本分离与 AIMD 幽灵命中驱逐回放",
+        "dataset_spec_zh": "纯 Rust rsi-pd-router V2.15 双账本分离与 AIMD 幽灵命中驱逐回放",
         "expected_effect_zh": "phantom_hit_corrections 及时收敛、自适应 TTL 收缩、路由耗时 ≤35ns/op",
         "target_tok_s_per_die": 350.0,
         "target_tpot_ms": 25.0,

@@ -13,7 +13,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 import re
-import subprocess
 import time
 from typing import Any
 from urllib.error import URLError
@@ -24,19 +23,13 @@ from infer_rsi.bench.active_workload import (
     default_general_traffic_workload,
     read_active_workload,
 )
-from infer_rsi.graph_lifecycle.dcmi_telemetry import collect_dcmi_live
 from infer_rsi.graph_lifecycle.elastic_controller import _http_json
 from infer_rsi.graph_lifecycle.workspace_profile import collect_nvidia_smi_live, load_workspace_profile
-
-_NPU_PROC_LINE_RE = re.compile(
-    r"^\|\s*(\d+)\s+(\d+)\s+\|\s*(\d+)\s+\|\s*\S+\s+\|\s*(\d+)\s*\|"
-)
-_NPU_CARD_STAT_RE = re.compile(
-    r"^\|\s*(\d+)\s+[^|]+?\|\s*(\S+)\s+\|\s*([0-9]+(?:\.[0-9]+)?|NA|-)\s+([0-9]+(?:\.[0-9]+)?|NA|-)\s+.*\|"
-)
-_NPU_CHIP_MEM_RE = re.compile(
-    r"^\|\s*(\d+)\s+\S+\s+\|\s*[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-9A-Fa-f]\s+\|\s*"
-    r"(\d+)\s+(?:\d+\s*/\s*\d+|\d+)\s+(\d+)\s*/\s*(\d+)"
+from infer_rsi.hardware.npu_telemetry import (
+    collect_dcmi_live,
+    collect_dsmi_live,
+    collect_npu_smi_live,
+    parse_npu_smi_output,
 )
 
 
@@ -69,7 +62,7 @@ class ClusterLiveSnapshot:
     timestamp_s: float
     mode: str  # live | demo | replay
     phase_label: str = "稳态运行"
-    router_version: str = "v2.13"
+    router_version: str = "v2.15"
     scheduler: str = "dual_balanced"
     active_p_dies: int = 0
     active_d_dies: int = 0
@@ -153,66 +146,6 @@ def collect_npu_exporter_live(url: str, timeout_s: float = 2.0) -> dict[int, dic
         with urlopen(target, timeout=timeout_s) as resp:
             return parse_npu_exporter_metrics(resp.read().decode("utf-8", errors="ignore"))
     except (URLError, TimeoutError, OSError):
-        return {}
-
-
-def parse_npu_smi_output(text: str) -> dict[int, dict[str, float]]:
-    """Parse `npu-smi info` fallback text into per-die {hbm_used_mb, hbm_total_mb, power_w, temp_c, aicore_pct}.
-
-    Handles all Atlas A3 dual-die layouts: (a) 26.1.3 per-chip dual-row where Chip 0 carries card Power(W) and
-    Chip 1 shows `-` with its own Temp(C), (b) legacy 1-header-row-per-NPU tables, and (c) both `0 / 0` and
-    single-integer Memory-Usage columns.
-    """
-    parsed: dict[int, dict[str, float]] = {}
-    npu_power: dict[int, float] = {}
-    npu_dies: dict[int, list[int]] = {}
-    cur_npu: int | None = None
-    cur_temp = 0.0
-
-    for raw in text.splitlines():
-        if "Process id" in raw:
-            break
-        m_chip = _NPU_CHIP_MEM_RE.match(raw)
-        if m_chip and cur_npu is not None:
-            chip_idx = int(m_chip.group(1))
-            die_id = cur_npu * 2 + chip_idx if chip_idx in (0, 1) else len(parsed)
-            parsed[die_id] = {
-                "aicore_pct": float(m_chip.group(2)),
-                "hbm_used_mb": float(m_chip.group(3)),
-                "hbm_total_mb": max(float(m_chip.group(4)), 1.0),
-                "power_w": 0.0,
-                "temp_c": cur_temp,
-            }
-            dies_list = npu_dies.setdefault(cur_npu, [])
-            if die_id not in dies_list:
-                dies_list.append(die_id)
-            continue
-        m_card = _NPU_CARD_STAT_RE.match(raw)
-        if m_card:
-            cur_npu = int(m_card.group(1))
-            raw_p, raw_t = m_card.group(3), m_card.group(4)
-            if raw_p not in ("NA", "-"):
-                npu_power[cur_npu] = float(raw_p)
-            cur_temp = float(raw_t) if raw_t not in ("NA", "-") else 0.0
-            continue
-
-    for npu_id, die_ids in npu_dies.items():
-        pwr = npu_power.get(npu_id, 0.0)
-        if pwr > 0.0 and die_ids:
-            per_die = round(pwr / len(die_ids), 1)
-            for did in die_ids:
-                parsed[did]["power_w"] = per_die
-    return parsed
-
-
-def collect_npu_smi_live(cmd: str = "npu-smi info", timeout_s: float = 4.0) -> dict[int, dict[str, float]]:
-    """Run local `npu-smi info` command safely; returns empty dict on host without NPU."""
-    try:
-        out = subprocess.check_output(cmd.split(), stderr=subprocess.DEVNULL, timeout=timeout_s).decode(
-            "utf-8", errors="ignore"
-        )
-        return parse_npu_smi_output(out)
-    except Exception:
         return {}
 
 
@@ -381,6 +314,8 @@ def collect_cluster_snapshot(
         npu_map = collect_nvidia_smi_live()
     if not npu_map and prefer_dcmi:
         npu_map = collect_dcmi_live()
+    if not npu_map and prefer_dcmi:
+        npu_map = collect_dsmi_live()
     if not npu_map and npu_smi_cmd:
         npu_map = collect_npu_smi_live(npu_smi_cmd)
     if not npu_map and vendor != "nvidia":
@@ -568,7 +503,7 @@ def collect_cluster_snapshot(
         timestamp_s=round(now_s, 2),
         mode="live",
         phase_label=phase_label,
-        router_version=str(stats.get("router_version", "v2.13")),
+        router_version=str(stats.get("router_version", "v2.15")),
         scheduler=str(stats.get("scheduler", "dual_balanced")),
         active_p_dies=active_p,
         active_d_dies=active_d,

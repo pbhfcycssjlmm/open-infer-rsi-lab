@@ -46,10 +46,18 @@ from infer_rsi.spec.schema import (
     DraftVariantSpec,
     SpecConfig,
 )
+from infer_rsi.spec.vocab_calibrator import (
+    DRAFT_VOCAB_PRESETS,
+    auto_select_draft_vocab,
+    calibrate_draft_vocab_map,
+    compute_adaptive_vocab_gate,
+    load_token_counts_json,
+)
 
 __all__ = [
     "BreakevenPoint",
     "BreakevenReport",
+    "DRAFT_VOCAB_PRESETS",
     "DraftBillRow",
     "DraftKVBudget",
     "DraftVariantSpec",
@@ -57,10 +65,13 @@ __all__ = [
     "SpecLab",
     "analyze_draft_bill",
     "audit_spec_config",
+    "auto_select_draft_vocab",
     "build_draft_variant_config",
     "build_synthetic_spec_config",
+    "calibrate_draft_vocab_map",
     "compare_greedy_parity",
     "compute_acceptance_from_counters",
+    "compute_adaptive_vocab_gate",
     "compute_safe_partial_rotary_factor",
     "estimate_draft_kv_budget",
     "evaluate_breakeven",
@@ -71,6 +82,7 @@ __all__ = [
     "guard_k_truncation",
     "guard_spec_concurrency",
     "load_specbench_dataset",
+    "load_token_counts_json",
     "normalize_domain",
     "select_optimal_spec_recipe",
     "select_optimal_spec_recipe_detailed",

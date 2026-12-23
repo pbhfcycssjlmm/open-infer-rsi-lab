@@ -50,7 +50,6 @@ from infer_rsi.core import (
 from infer_rsi.ops import (
     build_bundle_manifest,
     capture_env_fingerprint,
-    check_docs_pipeline,
     diff_fingerprints,
     scan_sanitization,
     verify_release_bundle,
@@ -129,7 +128,6 @@ __all__ = [
     "build_dashboard_summary",
     "build_draft_variant_config",
     "capture_env_fingerprint",
-    "check_docs_pipeline",
     "compare_bench_arms",
     "compare_greedy_parity",
     "compute_pareto_frontier",

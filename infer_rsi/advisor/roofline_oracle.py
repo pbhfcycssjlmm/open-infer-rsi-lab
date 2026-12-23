@@ -168,11 +168,11 @@ def classify_live_roofline_regime(
     if kv_usage_pct >= 90.0:
         regime = "KV_MEMORY_WALL"
         regime_cn = "容量墙 · KV 显存受限"
-        advice = f"D 侧 KV 达 {kv_usage_pct:.1f}% 先撞显存墙 → 优先启用 O30B+O34 省显存扩并发或 1ms 切 kv_both 增 D。"
+        advice = f"D 侧 KV 达 {kv_usage_pct:.1f}% 先撞显存墙 → 优先启用 MTP 权重瘦身+词表校准省显存扩并发或 1ms 切 kv_both 增 D。"
     elif d_oi < ridge_oi * 0.85:
         regime = "MEMORY_BANDWIDTH_SLOPE"
         regime_cn = "斜屋顶 · 显存带宽受限"
-        advice = f"Decode OI={d_oi} < 拐点 {ridge_oi} FLOPs/B，属访存斜屋顶 → W4A8/W8A8 NZ + O34 32K + O36 融合最提效。"
+        advice = f"Decode OI={d_oi} < 拐点 {ridge_oi} FLOPs/B，属访存斜屋顶 → W4A8/W8A8 NZ + 领域词表校准 + 分解图融合最提效。"
     else:
         regime = "COMPUTE_ROOF_FLAT"
         regime_cn = "平屋顶 · 算力受限"

@@ -219,7 +219,14 @@ def _green_008_bundle_manifest_and_verify() -> CaseExecutionResult:
 def _green_007_full_dual_pkg_plugin_allowlist() -> CaseExecutionResult:
     full = "infer_rsi,ascend_model,ascend_model_loader,ascend_service_profiling,ascend_kv_connector"
     rep = run_preflight_doctor(
-        DoctorRequest(spec_mode="mtp", max_num_seqs=16, decode_cg_max=16, is_pd=True),
+        DoctorRequest(
+            spec_mode="mtp",
+            driver_version="25.5.1",
+            cann_version="",
+            max_num_seqs=16,
+            decode_cg_max=16,
+            is_pd=True,
+        ),
         env=_clean_env(VLLM_PLUGINS=full),
     )
     return CaseExecutionResult(int(rep.exit_code), _codes_of(rep), "full dual-pkg VLLM_PLUGINS allowlist PASS")
@@ -360,7 +367,7 @@ def _red_025_special_think_tokens_missing_reasoning_parser() -> CaseExecutionRes
 
 def _green_001_320vcpu_crown_v23() -> CaseExecutionResult:
     rep = run_preflight_doctor(
-        DoctorRequest(spec_mode="mtp", driver_version="25.5.1", max_num_seqs=16, decode_cg_max=16),
+        DoctorRequest(spec_mode="mtp", driver_version="25.5.1", cann_version="", max_num_seqs=16, decode_cg_max=16),
         env=_clean_env(),
     )
     return CaseExecutionResult(int(rep.exit_code), _codes_of(rep), "320vcpu Crown V23.1 hygiene PASS")

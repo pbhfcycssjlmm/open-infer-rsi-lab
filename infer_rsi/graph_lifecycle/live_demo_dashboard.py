@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Customer-Facing Live Operations & Elasticity Console (`infer-rsi ops live-dashboard`).
+"""Customer-Facing Live Operations & Elasticity Console (`infer-rsi elastic dashboard`).
 
 Zero-CDN, Retina-crisp inline-SVG live monitoring & elasticity console with a
 clean **Business Showcase (default)** vs **Engineering Diagnostics** view toggle:
@@ -293,7 +293,7 @@ function render(s, pushHist){
   const sloTokPerUser = s.tpot_slo_ms > 0 ? (1000.0 / s.tpot_slo_ms) : 33.3;
   const liveUsers = s.active_users > 0 ? s.active_users : dies.filter(d => d.role==='D').reduce((acc,d)=>acc+(d.active_reqs||0), 0);
   const dlHint = s.dual_ledger_enabled
-    ? ('V2.13 双账本精确计费 · 省算 '+(s.dual_ledger_saved_pct||0).toFixed(1)+'%')
+    ? ('V2.15 双账本精确计费 · 省算 '+(s.dual_ledger_saved_pct||0).toFixed(1)+'%')
     : '双池前缀亲和协同路由';
   const kpis = [
     {lbl:'SLA 下服务能力（用户 × 单人速率）', val:liveUsers+' 用户 @ '+tokPerUser.toFixed(1)+' tok/s/u', hint:'总吞吐 '+Math.round(s.agg_tok_s)+' tok/s（'+s.tok_s_per_active_die+'/活卡）', cls:'hl-ok'},

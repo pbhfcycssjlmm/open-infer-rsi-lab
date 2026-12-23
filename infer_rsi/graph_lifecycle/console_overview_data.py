@@ -9,15 +9,33 @@ with zero manual duplication.
 """
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 from infer_rsi.bench.active_workload import BENCH_EXPECTED_EFFECTS
 from infer_rsi.bench.catalog import BENCH_CATALOG
 from infer_rsi.graph_lifecycle.workspace_profile import load_workspace_profile
-from infer_rsi.ops.upstream_pr_registry import (
-    FLAGSHIP_UPSTREAM_ENTRIES,
-    summarize_upstream_portfolio,
-)
+
+
+def _load_optional_upstream_portfolio() -> dict[str, Any]:
+    """Optionally hydrate upstream PR matrix when maintainer `devtools` is present."""
+    try:
+        mod = importlib.import_module(".".join(("devtools", "upstream_pr_registry")))
+        entries = getattr(mod, "FLAGSHIP_UPSTREAM_ENTRIES", ())
+        summary = mod.summarize_upstream_portfolio(entries)
+        rows = [
+            {
+                "ref": f"{e.repo}#{e.number}",
+                "layer": e.layer,
+                "state": e.state.value,
+                "title": e.title,
+                "url": e.url,
+            }
+            for e in entries
+        ]
+        return {"badge": summary["badge"], "counts": summary["counts"], "rows": rows}
+    except Exception:
+        return {"badge": "Upstream Community Matrix (optional)", "counts": {}, "rows": []}
 
 _DATASET_LABELS: dict[str, tuple[str, str]] = {
     "D1": ("D1 · 16卡多租户24K", "入 ~24K / 出 256 / 理论命中 ~97.6%（120–240 租户 Zipf）"),
@@ -65,7 +83,7 @@ _GENERATION_MATRIX: list[dict[str, str]] = [
         "dim": "混合前缀缓存 & 路由",
         "v34": "不支持（0% 关缓存）",
         "v35_tr": "双端 APC + 静态配比",
-        "nextgen": "双端 APC + proxy_rs V2.13 AIMD 防漂移双账本 + 媒体 URL 权重",
+        "nextgen": "双端 APC + rsi-pd-router V2.15 自适应双账本与热点扇出 + 媒体 URL 权重",
         "gain": "真实 Agent 吞吐 1.5×–3.8×、能效 5.2×",
     },
     {
@@ -79,7 +97,7 @@ _GENERATION_MATRIX: list[dict[str, str]] = [
         "dim": "24K 长文 KV 显存墙",
         "v34": "固定 24 GiB 上限",
         "v35_tr": "自动 KV 36 并发 / 349.8 tok/s",
-        "nextgen": "gmu=0.90 + O30B v3 + O34 v2：KV +8.0% · 39 并发 (+8.3%) · 387.8 tok/s (+10.9%)",
+        "nextgen": "gmu=0.90 + W8A8 权重压缩 + 领域词表校准：KV +8.0% · 39 并发 (+8.3%) · 387.8 tok/s (+10.9%)",
         "gain": "长文高并发多扛用户、零抢占",
     },
     {
@@ -144,7 +162,7 @@ _DATASET_CARDS: list[dict[str, str]] = [
         "id": "D7", "name": "Suite 3 / 40K 重多模态图文 Agent 集", "anchor": "ds-suite3-mm-10k",
         "in_len": "10K–40K + 多图", "out_len": "256", "oracle": "0% / 50–54%",
         "source": "高分辨率多图图文理解与 4–8 共享图多轮视觉 Agent + 工具调用",
-        "highlight": "38.3K 6共享图8卡三臂(0错)：多轮TTFT P50 -89.3%(5.05→0.54s) · QPS +97.8% · O31-V2单P增容+1.53GiB",
+        "highlight": "38.3K 6共享图8卡三臂(0错)：多轮TTFT P50 -89.3%(5.05→0.54s) · QPS +97.8% · 纯P剪枝单卡增容+1.53GiB",
     },
     {
         "id": "D8", "name": "全量 MME 2,374 题无损精度与深度思考集", "anchor": "ds-mme-2374-thinking",
@@ -155,7 +173,7 @@ _DATASET_CARDS: list[dict[str, str]] = [
 ]
 
 _SIZING_GUIDE: list[dict[str, str]] = [
-    {"profile": "大规模多租户云集群（120–240 租户）", "topo": "8P+8D Full 6-Pack + Rust V2.13", "ds": "D1", "ref": "393.81/卡 (+54%) · 240 租户 2,608 tok/s · TTFT P95 1.3s"},
+    {"profile": "大规模多租户云集群（120–240 租户）", "topo": "8P+8D 认证无损全栈 + Rust V2.15", "ds": "D1", "ref": "393.81/卡 (+54%) · 240 租户 2,608 tok/s · TTFT P95 1.3s"},
     {"profile": "高复用多轮 Agent / RAG（命中 ≥76%）", "topo": "4P+4D（双端 APC + BF16 SSM）", "ds": "D3", "ref": "544–703/卡 (5.15M/MW) · Suite 2 35 QPS 305.35/卡"},
     {"profile": "中度多轮 / 混合在线对话（65%–75%）", "topo": "5P+3D（双端 APC）", "ds": "D4", "ref": "16K 394.17/卡 · Suite 2 31 QPS 275.88/卡"},
     {"profile": "纯冷长文档问答 / 零复用（<62%）", "topo": "6P+2D 或 3P+1D", "ds": "D3", "ref": "0% 冷启 TTFT -46.9% vs 4P+4D · 消除 Prefill 排队"},
@@ -167,9 +185,9 @@ _SIZING_GUIDE: list[dict[str, str]] = [
 _ROADMAP_STAGES: list[dict[str, str]] = [
     {"stage": "Stage A · v0.34.0 冻结锚点", "status": "已完成冻结", "cls": "b-P", "detail": "3P+1D Crown V22/V23.1：261.44/卡、1.442M/MW、30,000 请求 99.99% 长稳与 ACLNN=2048 治漏"},
     {"stage": "Stage B · v0.35.0 四层跃迁", "status": "主体完成", "cls": "b-P", "detail": "8卡三态相变（703/卡 · 短文 999/卡 · 7.60M/MW）、16卡 Full 6-Pack 393.81/卡 (+54.0%)"},
-    {"stage": "Stage C · infer-rsi SDK 底座", "status": "持续演进 V2.7", "cls": "b-D", "detail": "148+ 零卡单测、34/34 红绿自检、Rust proxy_rs V2.13、双轨 Bench、防腐自检与四合一控制台"},
-    {"stage": "Stage D · Track G-LC 弹性池", "status": "🏆 金印封榜", "cls": "b-P", "detail": "53 GiB/卡 3s休眠/2.68s唤醒、非 Eager 原生图 kv_both 0.296ms 热切、Wave2C 30,000/30,000 100% 零错零泄漏"},
-    {"stage": "Stage E · 四座高 ROI 金矿", "status": "🏆 四金矿 60/60 封榜 · Wave 4C", "cls": "b-P", "detail": "金矿1(kv_both+潮汐557/557零错)、金矿2(38.3K 6图TTFT -89.3%+Mooncake省电955W)、金矿3(64GB Host DRAM L2 KV池24K捞针60/60逐字无损/TTFT -86.8%/7.76x/索引器内存省32x)与金矿4(30K金印)全封榜，推进8P+8D 512GiB集群MultiConnector"},
+    {"stage": "Stage C · infer-rsi SDK 底座", "status": "持续演进 V2.7", "cls": "b-D", "detail": "150+ 零卡单测、34/34 红绿自检、Rust rsi-pd-router V2.15、双轨 Bench、防腐自检与四合一控制台"},
+    {"stage": "Stage D · Track G-LC 弹性池", "status": "🏆 金印封榜", "cls": "b-P", "detail": "53 GiB/卡 3s休眠/2.68s唤醒、非 Eager 原生图 kv_both 0.296ms 热切、30,000/30,000 100% 零错零泄漏"},
+    {"stage": "Stage E · 四座高 ROI 金矿", "status": "🏆 四金矿 60/60 封榜", "cls": "b-P", "detail": "金矿1(kv_both+潮汐557/557零错)、金矿2(38.3K 6图TTFT -89.3%+Mooncake省电955W)、金矿3(64GB Host DRAM L2 KV池24K捞针60/60逐字无损/TTFT -86.8%/7.76x/索引器内存省32x)与金矿4(30K金印)全封榜，推进8P+8D 512GiB集群MultiConnector"},
 ]
 
 _SLA_CAPACITY_MATRIX: list[dict[str, str]] = [
@@ -187,7 +205,7 @@ _SLO_ZERO_TIMEOUT_PROOFS: list[dict[str, Any]] = [
     {
         "scene": "A3 16×910C 统一 1M 短长混压 (c=32 2K短流 + 512K巨请求)",
         "baseline": "无泳道隔离：TTFT P95 58,146ms (6.3× 崩盘超时)",
-        "ours": "proxy_rs V2.14.1 动态泳道：P95 10,710ms (5.43× 改善) · P50 1,143ms · 巨请求 60.8s 零损",
+        "ours": "rsi-pd-router V2.15 动态泳道：P95 10,710ms (5.43× 改善) · P50 1,143ms · 巨请求 60.8s 零损",
         "base_pct": 18,
         "our_pct": 99,
         "badge": "5.43× 降尾延 · 零头阻",
@@ -203,7 +221,7 @@ _SLO_ZERO_TIMEOUT_PROOFS: list[dict[str, Any]] = [
     {
         "scene": "A3 16×910C 超 HBM 480 租户 @1M (480×26K = 12.48M tok)",
         "baseline": "纯 HBM 驱逐悬崖：R2 全量重算 114s · TTFT P50 7,510ms",
-        "ours": "400 GiB Slab L2 + V2.14.1：480/480 零错 · R2 12.84s · TTFT P50 827.6ms (9.07×)",
+        "ours": "400 GiB Slab L2 + V2.15：480/480 零错 · R2 12.84s · TTFT P50 827.6ms (9.07×)",
         "base_pct": 12,
         "our_pct": 100,
         "badge": "9.07× 亚秒回载 · 0 错",
@@ -271,17 +289,7 @@ def build_console_overview_payload() -> dict[str, Any]:
             "expected_effect": exp.get("expected_effect_zh", b.purpose),
         })
 
-    pr_summary = summarize_upstream_portfolio(FLAGSHIP_UPSTREAM_ENTRIES)
-    pr_rows = [
-        {
-            "ref": f"{e.repo}#{e.number}",
-            "layer": e.layer,
-            "state": e.state.value,
-            "title": e.title,
-            "url": e.url,
-        }
-        for e in FLAGSHIP_UPSTREAM_ENTRIES
-    ]
+    upstream_portfolio = _load_optional_upstream_portfolio()
 
     profile = load_workspace_profile()
     is_ref = bool(profile.get("is_reference_qwen4_a3", True))
@@ -304,6 +312,6 @@ def build_console_overview_payload() -> dict[str, Any]:
         "generations": _GENERATION_MATRIX,
         "benches": benches,
         "roadmap_stages": _ROADMAP_STAGES,
-        "upstream_portfolio": {"badge": pr_summary["badge"], "counts": pr_summary["counts"], "rows": pr_rows},
+        "upstream_portfolio": upstream_portfolio,
         "intel_sources": _PUBLIC_INTEL_SOURCES,
     }

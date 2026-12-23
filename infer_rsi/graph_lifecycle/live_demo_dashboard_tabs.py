@@ -112,7 +112,7 @@ _TAB2_HTML = """
           <span class="pill-tag" style="color:#34d399;border-color:var(--p-bd)">拒绝仅报离线峰值 · 逐请求可复验</span>
         </div>
         <div class="tbl-wrap"><table class="tbl"><thead><tr>
-          <th class="l">高压痛点场景</th><th class="l">无隔离 / 错配基线</th><th class="l">我方全栈方案（proxy_rs V2.14.1）</th><th class="l">SLO 护城河收益</th>
+          <th class="l">高压痛点场景</th><th class="l">无隔离 / 错配基线</th><th class="l">我方全栈方案（rsi-pd-router V2.15）</th><th class="l">SLO 护城河收益</th>
         </tr></thead><tbody id="ov-slo-body"></tbody></table></div>
       </div>
       <div class="box">

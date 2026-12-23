@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Unified Business-Goal Launch Profiles (`infer-rsi ops goal-profile`).
+"""Unified Business-Goal Launch Profiles (`infer-rsi advise goal-profile`).
 
 Eliminates manual flag cobbling: an Agent or platform selects ONE business goal
 (`cloud_sla_agent`, `long_context_kv`, `tidal_elastic`, `max_throughput`) and
 `infer-rsi` SDK outputs the complete, integrated stack bundle (engine flags, lossless
-kernel env vars, `proxy_rs` V2.13 router config, Tier-2 `libdcmi.so` telemetry,
+kernel env vars, `rsi-pd-router` V2.15 router config, native DSMI/DCMI telemetry,
 closed-loop `auto-calibrate` policy, and paired Technical/Commercial bench IDs).
 """
 from __future__ import annotations
@@ -94,7 +94,7 @@ GOAL_PROFILES: dict[str, UnifiedGoalProfile] = {
         telemetry_tiers=("npu-exporter", "libdcmi.so", "npu-smi"),
         auto_calibrate_enabled=True,
         live_dashboard_enabled=True,
-        technical_benches=("tech_w1_24k_kv_wall", "tech_o31_v2_prefill_prune"),
+        technical_benches=("tech_w1_24k_kv_wall", "tech_prefill_mtp_prune"),
         commercial_benches=("comm_multitenant_24k_zipf", "comm_mm_40k_agent_fc"),
     ),
     "tidal_elastic": UnifiedGoalProfile(
@@ -127,7 +127,7 @@ GOAL_PROFILES: dict[str, UnifiedGoalProfile] = {
         telemetry_tiers=("npu-exporter", "libdcmi.so", "npu-smi"),
         auto_calibrate_enabled=True,
         live_dashboard_enabled=True,
-        technical_benches=("tech_o35_kv_both_rebind_probe", "tech_glc_sleep_wake_audit"),
+        technical_benches=("tech_kv_both_rebind_probe", "tech_glc_sleep_wake_audit"),
         commercial_benches=("comm_tidal_elastic_4phase", "comm_mooncake_open_agent"),
     ),
     "max_throughput": UnifiedGoalProfile(

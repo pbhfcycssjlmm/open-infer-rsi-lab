@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Closed-loop Autonomous Serving Optimizer (`infer-rsi ops auto-calibrate`).
+"""Closed-loop Autonomous Serving Optimizer (`infer-rsi advise auto-calibrate`).
 
 Stage 1 (Prior Analytical Init):
   Derive an optimal initial deployment plan from known SLA/traffic priors via
@@ -8,11 +8,11 @@ Stage 1 (Prior Analytical Init):
 Stage 2 (Live Online Traffic Calibration):
   Compare real production telemetry (context length, prefix hit ratio, KV%,
   TPOT P95, P/D queue balance) against priors, compute drift, and emit/execute
-  zero-downtime live control adjustments (kv_both P<->D 1ms rebind, O30B/O34
-  KV-wall profile, level=1 sleep sharing, V2.13 dual-ledger routing).
+  zero-downtime live control adjustments (kv_both P<->D 1ms rebind, MTP weight
+  compression / vocab calibration, level=1 sleep sharing, V2.15 dual-ledger routing).
 Stage 3 (Live Console Visualization):
   Emit a structured `calibration_trail` rendered directly on the Customer Live
-  Operations Console (`infer-rsi ops live-dashboard`) so operators and customers
+  Operations Console (`infer-rsi elastic dashboard`) so operators and customers
   watch the entire Prior -> Traffic Probe -> Calibration -> Verified Gain loop.
 """
 from __future__ import annotations
@@ -208,7 +208,7 @@ def run_closed_loop_calibration(
             config_badge=f"{prior_plan['topology']} → {new_topo}",
             detail=(
                 "自动触发：" + " + ".join(a["action"] for a in actions)
-                + ("（proxy_rs 0.8ms 原子切角色 + V2.13 双账本精确计费）" if rebind_dir else "（保持无感热调优）")
+                + ("（rsi-pd-router 0.8ms 原子切角色 + V2.15 双账本精确计费）" if rebind_dir else "（保持无感热调优）")
                 if actions else "保持初始最优档位运行，持续巡检。"
             ),
             metric_badge=f"执行动作 {len(actions)} 项 · 0 报错 0 断流",
