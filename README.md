@@ -67,17 +67,17 @@
 - **业务数据集确认**：询问用户是否有脱敏业务数据集；若暂无，**一次性展示我们内置的构造/获取方案供一键勾选**（完整构造脚本与理论命中率规范见 [`docs/references/benchmark_datasets_and_oracle_spec.md`](docs/references/benchmark_datasets_and_oracle_spec.md)）：
   - `D1` 16 卡多租户 24K Zipf 洪峰构造器 · `D2` 8 卡 120 租户 15.4K Agent 构造器 · `D3` 开源 Agent 16K 三档复用相变集 · `D4` Suite 2 综合混合生产流（对话+Coding+RAG） · `D5` 极速短文 & IDE FIM 补全 · `D6` 128K–1M 超长上下文扫描 · `D7` 38K–40K 多图视觉 Agent + 工具调用 · `D8` 全量 MME 2,374 题无损精度验收集 · 开源 `FAST'25 Mooncake` 真实多轮 Agent 轨迹适配器。
 
-#### 选择题 B · 上游前沿情报订阅源（一次性展示已预配的 `S01–S31` 清单，请用户确认保持默认或增删）
+#### 选择题 B · 上游前沿情报订阅源（一次性展示已预配的 `S01–S33` 清单，请用户确认保持默认或增删）
 配置文件见 [`knowledge/intel_sources.json`](knowledge/intel_sources.json)（同步命令 `python3 knowledge/sync_intel.py sync`）：
 
-| 类别 | 已预配订阅源（共 31 源） |
+| 类别 | 已预配订阅源（共 33 源，含自动淘汰/试用治理） |
 | :--- | :--- |
 | **推理引擎与上游 RFC**（7 源） | `S01` vLLM · `S02` vLLM-Ascend · `S06` vLLM Recipes · `S09` SGLang · `S29` vLLM-Ascend Core RFCs · `S30` vLLM Core RFCs · `S31` vLLM-Router RFCs |
-| **路由、弹性与分层 KV 存储**（7 源） | `S08` Mooncake KV · `S19` LMCache · `S21` NVIDIA Dynamo · `S23` llm-d Router · `S24` vLLM Rust Router · `S25` vLLM AIBrix · `S26` DeepSeek 3FS |
+| **路由、弹性与分层 KV 存储**（9 源） | `S08` Mooncake KV · `S19` LMCache · `S21` NVIDIA Dynamo · `S23` llm-d Router · `S24` vLLM Rust Router · `S25` vLLM AIBrix · `S26` DeepSeek 3FS · `S32` AutoKernel 950DT 4P4D · `S33` InferTurbo RouteServer |
 | **算子、剖析与加速生态**（9 源） | `S07` Ascend Official/CANN · `S14` CANNBot Skills · `S15` CANN ops-transformer · `S16` CANNBot DSL · `S17` Ascend MSTT · `S18` msserviceprofiler · `S20` Flash Linear Attention · `S22` FlashInfer · `S10` Qwen/Quant Upstream |
-| **前沿论文与评测体系**（8 源） | `S03` RSInfer · `S04` RedRSI-Serve · `S05` NVIDIA uSmith · `S11` arXiv Serving & Kernel Feed · `S12` Qwen4 1P1D TTFT Lab · `S13` InferRSI · `S27` Inference Techniques Library · `S28` InferRSI RFCs |
+| **前沿论文与评测体系**（8 源） | `S03` RSInfer · `S04` RedRSI-Serve（已自动归档） · `S05` NVIDIA uSmith · `S11` arXiv Serving & Kernel Feed · `S12` Qwen4 1P1D TTFT Lab · `S13` InferRSI · `S27` Inference Techniques Library · `S28` InferRSI RFCs |
 
-- `(推荐默认)` 保持全部 31 源开启 / 备选：按用户实际硬件删减无关生态或追加指定仓库/论文源。
+- `(推荐默认)` 保持默认订阅清单开启 / 备选：按用户实际硬件删减无关生态或追加指定仓库/论文源。
 
 #### 选择题 C · 模型业务特性（按需勾选）
 - `(推荐默认)` 标准对话 + 流式工具调用（Function Calling）；按需勾选：深度思考模式（`enable_thinking`）、多模态图文输入、超长上下文（64K / 128K+）。
@@ -94,7 +94,7 @@
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
-2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + 全部默认关闭 `opt-in` 环境变量开关 + [`rsi-pd-router` V2.15](router/README.md) 热点扇出），再按需开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cockpit` 座舱基准验证。
+2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + 全部默认关闭 `opt-in` 环境变量开关 + [`rsi-pd-router` V2.16](router/README.md) `P+D` 对称热点扇出），再按需开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cockpit` 座舱基准验证。
 3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi advise hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
 ---
@@ -118,9 +118,9 @@ infer-rsi elastic dashboard --router-url http://127.0.0.1:18510 --host 0.0.0.0 -
 ```text
 open-infer-rsi-lab/
 ├── infer_rsi/     # 零依赖 7 域客户 SDK（advise / bench / spec / verify / trace / elastic / ops + 统一 hardware 遥测）
-├── router/        # 纯 Rust 零 unsafe 模块化 PD 路由网关 V2.15（详见 router/README.md）
+├── router/        # 纯 Rust 零 unsafe 模块化 PD 路由网关 V2.16（详见 router/README.md）
 ├── devtools/      # 仓库维护者治理工具（docs-sync / quality-guard / pr-route / pr-registry，与客户 SDK 解耦）
-├── knowledge/     # 统一知识库路由（kb_index.json）+ 31 源前沿情报引擎（intel_sources.json / sync_intel.py）
+├── knowledge/     # 统一知识库路由（kb_index.json）+ 33 源前沿情报引擎（intel_sources.json / sync_intel.py）
 ├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
 ├── docs/          # 通用云推理白皮书、智能座舱白皮书、参考手册、错误码手册、离线控制台与技术专题
 ├── tests/         # 全量零加速卡 CPU 单元测试
