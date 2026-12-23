@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, AtomicU32, AtomicU64, 
 pub const MASK_WORDS: usize = 4;
 pub const MAX_SLOTS: usize = MASK_WORDS * 64; // 256 dies per pool
 pub const NUM_SHARDS: usize = 64;
-pub const MAX_TRACKED_SHADOWS: usize = 8;
+pub const MAX_TRACKED_SHADOWS: usize = 16;
 pub const MAX_ENTRIES_PER_SHARD: usize = 128; // 64 * 128 = 8,192 total entries
 pub const INVALID_SLOT: u16 = u16::MAX;
 
@@ -209,6 +209,7 @@ pub struct SelectOptions {
     pub fresh_pod_token_threshold: i64,
     pub cost_anchored_prefill: bool,
     pub cold_est_tokens: i64,
+    pub hot_prefix_fanout_reqs: i64,
     pub allowed_mask: Option<SlotMask>,
 }
 
@@ -227,6 +228,7 @@ impl Default for SelectOptions {
             fresh_pod_token_threshold: 0,
             cost_anchored_prefill: false,
             cold_est_tokens: 0,
+            hot_prefix_fanout_reqs: 0,
             allowed_mask: None,
         }
     }
@@ -322,6 +324,7 @@ pub struct SrBringCore {
     fresh_pod_hits: AtomicU64,
     cascade_hits: AtomicU64,
     emergency_spills: AtomicU64,
+    hot_prefix_fanouts: AtomicU64,
     eligible_fastpath_hits: AtomicU64,
     eligible_refreshes: AtomicU64,
 }
@@ -356,6 +359,7 @@ impl SrBringCore {
             fresh_pod_hits: AtomicU64::new(0),
             cascade_hits: AtomicU64::new(0),
             emergency_spills: AtomicU64::new(0),
+            hot_prefix_fanouts: AtomicU64::new(0),
             eligible_fastpath_hits: AtomicU64::new(0),
             eligible_refreshes: AtomicU64::new(0),
         }
@@ -595,28 +599,78 @@ impl SrBringCore {
             return RouteDecision::default();
         }
 
-        // V2.14 Cost-Anchored Adaptive Prefill Gate (zero manual `skew` tuning!):
-        // Compare expected uncached Prefill work:
-        //   Cost(home) = active_tokens[home] + delta_home
-        //   Cost(warm_shadow) = active_tokens[shadow] + delta_home
-        //   Cost(cold_alt) = min_{s != home}(active_tokens[s]) + cold_est_tokens
-        if opt.cost_anchored_prefill && opt.cold_est_tokens > 0 {
+        // V2.14 Cost-Anchored Adaptive Prefill Gate + V2.15 Hot-Prefix Multi-Replica Auto-Fanout:
+        // Compare expected uncached Prefill work across Home + Warm Shadows, and when
+        // `hot_prefix_fanout_reqs > 0` proactively replicate saturated global prefixes (e.g.
+        // shared 4K cockpit system/tools schemas) across ALL live P ranks so single-P hotspots vanish!
+        if (opt.cost_anchored_prefill || opt.hot_prefix_fanout_reqs > 0) && opt.cold_est_tokens > 0 {
             let warm_delta = est_tokens.max(1);
             let cold_delta = opt.cold_est_tokens.max(warm_delta);
-            let home_cost = self.slots[home as usize].active_tokens.load(Ordering::Relaxed).max(0).saturating_add(warm_delta);
+            let home_tok = self.slots[home as usize].active_tokens.load(Ordering::Relaxed).max(0);
+            let home_req = self.slots[home as usize].active_reqs.load(Ordering::Relaxed);
+            let home_cost = home_tok.saturating_add(warm_delta);
             let n_live_pop = live.popcount();
-            let pool_shadow_cap = if n_live_pop <= 4 { 1 } else { ((n_live_pop - 1) / 2).max(1) };
-            let depth = opt.backup_depth.max(1).min(MAX_TRACKED_SHADOWS).min(pool_shadow_cap);
+            let pool_shadow_cap = if opt.hot_prefix_fanout_reqs > 0 {
+                n_live_pop.saturating_sub(1).max(1)
+            } else if n_live_pop <= 4 {
+                1
+            } else {
+                ((n_live_pop - 1) / 2).max(1)
+            };
+            let depth = if opt.hot_prefix_fanout_reqs > 0 {
+                pool_shadow_cap.min(MAX_TRACKED_SHADOWS)
+            } else {
+                opt.backup_depth.max(1).min(MAX_TRACKED_SHADOWS).min(pool_shadow_cap)
+            };
 
-            // Dynamic Sticky-2C: if a live warm shadow is strictly cheaper than Home, balance onto it.
-            let (warm_slot, _) = self.pick_warm_shadow_with_count(prefix_hash, home, live, live, opt.shadow_turnover_tokens);
-            if warm_slot != INVALID_SLOT {
-                let warm_cost = self.slots[warm_slot as usize].active_tokens.load(Ordering::Relaxed).max(0).saturating_add(warm_delta);
-                if warm_cost < home_cost {
-                    self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
-                    self.warm_shadow_hits.fetch_add(1, Ordering::Relaxed);
-                    return self.admit_slot(warm_slot, warm_delta, RoutePath::WarmShadowHit, true);
+            let (warm_slot, _, warm_mask) = self.pick_warm_shadow_with_mask(
+                prefix_hash, home, live, live, opt.shadow_turnover_tokens,
+            );
+            let (best_warm, _best_warm_cost, best_warm_req, best_is_shadow) = if warm_slot != INVALID_SLOT {
+                let w_tok = self.slots[warm_slot as usize].active_tokens.load(Ordering::Relaxed).max(0);
+                let w_req = self.slots[warm_slot as usize].active_reqs.load(Ordering::Relaxed);
+                let w_cost = w_tok.saturating_add(warm_delta);
+                if w_cost < home_cost || (w_cost == home_cost && w_req < home_req) {
+                    (warm_slot, w_cost, w_req, true)
+                } else {
+                    (home, home_cost, home_req, false)
                 }
+            } else {
+                (home, home_cost, home_req, false)
+            };
+
+            // V2.15 Hot-Prefix Auto-Fanout: if EVERY warm replica has >= hot_prefix_fanout_reqs
+            // active requests and a strictly lighter non-replica live P slot exists, replicate once!
+            if opt.hot_prefix_fanout_reqs > 0 && best_warm_req >= opt.hot_prefix_fanout_reqs {
+                let mut best_cold = INVALID_SLOT;
+                let mut min_cold_req = best_warm_req;
+                let mut min_cold_tok = i64::MAX;
+                live.without(home as usize).for_each_set(|s| {
+                    if warm_mask.test(s) {
+                        return;
+                    }
+                    let m = &self.slots[s];
+                    let r = m.active_reqs.load(Ordering::Relaxed);
+                    let t = m.active_tokens.load(Ordering::Relaxed).max(0);
+                    if r < min_cold_req || (r == min_cold_req && r < best_warm_req && t < min_cold_tok) {
+                        min_cold_req = r;
+                        min_cold_tok = t;
+                        best_cold = s as u16;
+                    }
+                });
+                if best_cold != INVALID_SLOT {
+                    self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
+                    self.hot_prefix_fanouts.fetch_add(1, Ordering::Relaxed);
+                    self.record_shadow(prefix_hash, best_cold, depth);
+                    self.cascade_hits.fetch_add(1, Ordering::Relaxed);
+                    return self.admit_slot(best_cold, cold_delta, RoutePath::CascadeBackupHit, true);
+                }
+            }
+
+            if best_is_shadow {
+                self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
+                self.warm_shadow_hits.fetch_add(1, Ordering::Relaxed);
+                return self.admit_slot(best_warm, warm_delta, RoutePath::WarmShadowHit, true);
             }
 
             // Otherwise compare Home's warm cost against lightest non-home cold slot.
@@ -748,6 +802,7 @@ impl SrBringCore {
     pub fn fresh_pod_hits(&self) -> u64 { self.fresh_pod_hits.load(Ordering::Relaxed) }
     pub fn cascade_hits(&self) -> u64 { self.cascade_hits.load(Ordering::Relaxed) }
     pub fn emergency_spills(&self) -> u64 { self.emergency_spills.load(Ordering::Relaxed) }
+    pub fn hot_prefix_fanouts(&self) -> u64 { self.hot_prefix_fanouts.load(Ordering::Relaxed) }
     pub fn eligible_fastpath_hits(&self) -> u64 { self.eligible_fastpath_hits.load(Ordering::Relaxed) }
     pub fn eligible_refreshes(&self) -> u64 { self.eligible_refreshes.load(Ordering::Relaxed) }
     #[inline]
@@ -983,12 +1038,24 @@ impl SrBringCore {
         live: SlotMask,
         turnover: i64,
     ) -> (u16, usize) {
+        let (slot, cnt, _) = self.pick_warm_shadow_with_mask(prefix_hash, home, eligible, live, turnover);
+        (slot, cnt)
+    }
+
+    fn pick_warm_shadow_with_mask(
+        &self,
+        prefix_hash: u64,
+        home: u16,
+        eligible: SlotMask,
+        live: SlotMask,
+        turnover: i64,
+    ) -> (u16, usize, SlotMask) {
         let sh = &self.shadow_shards[Self::shard_index(prefix_hash)];
         let mut needs_prune = false;
         {
             let map = sh.map.read();
             let Some(entry) = map.get(&prefix_hash) else {
-                return (INVALID_SLOT, 0);
+                return (INVALID_SLOT, 0, SlotMask::empty());
             };
             let mut valid_mask = SlotMask::default();
             for rec in &entry.recs[..entry.count] {
@@ -1008,18 +1075,18 @@ impl SrBringCore {
                 let valid_cnt = non_home.popcount();
                 let warm_elig = non_home.bitand(eligible);
                 if !warm_elig.any() {
-                    return (INVALID_SLOT, valid_cnt);
+                    return (INVALID_SLOT, valid_cnt, non_home);
                 }
                 let best = self.select_lightest_slot(warm_elig);
                 if best != INVALID_SLOT {
                     entry.access_tick.store(sh.clock.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
                 }
-                return (best, valid_cnt);
+                return (best, valid_cnt, non_home);
             }
         }
         let mut map = sh.map.write();
         let Some(entry) = map.get_mut(&prefix_hash) else {
-            return (INVALID_SLOT, 0);
+            return (INVALID_SLOT, 0, SlotMask::empty());
         };
         let mut kept = 0usize;
         for i in 0..entry.count {
@@ -1041,7 +1108,7 @@ impl SrBringCore {
         let valid_cnt = non_home.popcount();
         let warm_elig = non_home.bitand(eligible);
         if !warm_elig.any() {
-            return (INVALID_SLOT, valid_cnt);
+            return (INVALID_SLOT, valid_cnt, non_home);
         }
         let best = self.select_lightest_slot(warm_elig);
         if best != INVALID_SLOT {
@@ -1054,7 +1121,7 @@ impl SrBringCore {
             }
             entry.access_tick.store(sh.clock.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
         }
-        (best, valid_cnt)
+        (best, valid_cnt, non_home)
     }
 
     fn select_lightest_slot(&self, mask: SlotMask) -> u16 {
@@ -1615,5 +1682,61 @@ mod tests {
             core.release_inflight(d.slot, d.admitted_tokens);
         }
         assert_eq!(exact_r2_hits, 480, "all 480 tenants must hit their R1 home slot on R2");
+    }
+
+    #[test]
+    fn test_v215_hot_prefix_fanout_spreads_global_cockpit_prefix_across_all_p() {
+        let core = SrBringCore::new();
+        for s in 0..5u16 {
+            core.activate_slot(s);
+        }
+        let cockpit_prefix = splitmix64(9_999);
+        let opt = SelectOptions {
+            balanced: true,
+            cost_anchored_prefill: true,
+            cold_est_tokens: 4_096,
+            hot_prefix_fanout_reqs: 1,
+            ..Default::default()
+        };
+        // Wave 1: 5 concurrent identical 4K cockpit requests -> fan out across ALL 5/5 P cards!
+        let mut wave1 = Vec::new();
+        let mut seen_slots = std::collections::HashSet::new();
+        for _ in 0..5 {
+            let d = core.select_prefix_affinity(cockpit_prefix, 48, &opt);
+            seen_slots.insert(d.slot);
+            wave1.push(d);
+        }
+        assert_eq!(seen_slots.len(), 5, "all 5 P slots must warm up the global 4K cockpit prefix");
+        assert_eq!(core.hot_prefix_fanouts(), 4, "4 non-home P slots should fan out once each");
+        for d in wave1 {
+            core.release_inflight(d.slot, d.admitted_tokens);
+        }
+
+        // Wave 2: 10 concurrent identical cockpit requests -> balanced 2/slot across ALL 5 warm replicas, 0 extra fanouts!
+        let mut counts = [0usize; 5];
+        let mut wave2 = Vec::new();
+        for _ in 0..10 {
+            let d = core.select_prefix_affinity(cockpit_prefix, 48, &opt);
+            assert!(
+                matches!(d.path, RoutePath::HomeHit | RoutePath::WarmShadowHit),
+                "once all 5 P slots are warm replicas, every request must be a warm hit, got {:?}",
+                d.path
+            );
+            counts[d.slot as usize] += 1;
+            wave2.push(d);
+        }
+        assert_eq!(counts, [2, 2, 2, 2, 2], "10 concurrent warm cockpit reqs must spread 2/slot across 5P");
+        assert_eq!(core.hot_prefix_fanouts(), 4, "no extra cold fanouts once all 5 P slots are warm");
+        for d in wave2 {
+            core.release_inflight(d.slot, d.admitted_tokens);
+        }
+
+        // Single-stream low load (conc=1) stays pinned to Home with zero extra fanout!
+        for _ in 0..5 {
+            let d = core.select_prefix_affinity(cockpit_prefix, 48, &opt);
+            assert!(matches!(d.path, RoutePath::HomeHit | RoutePath::WarmShadowHit));
+            core.release_inflight(d.slot, d.admitted_tokens);
+        }
+        assert_eq!(core.hot_prefix_fanouts(), 4);
     }
 }

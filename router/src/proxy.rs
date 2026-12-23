@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: Apache-2.0
+//! OpenAI-compatible P->D request routing, prefix hashing, long/short lane split, and SSE streaming.
+
+use crate::pool::AppState;
+use crate::prefix_ledger::{compute_chunk_hashes, encode_weighted_prefix_bytes, DEFAULT_MEDIA_URL_WEIGHT_BYTES};
+use crate::sr_bring::{fnv1a_splitmix64, SelectOptions, SlotMask};
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use bytes::Bytes;
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+
+pub fn extract_prefix_hash_from_bytes(weighted: &[u8], max_bytes: usize) -> Option<u64> {
+    if weighted.is_empty() {
+        return None;
+    }
+    let slice = &weighted[..weighted.len().min(max_bytes)];
+    Some(fnv1a_splitmix64(slice))
+}
+
+pub fn build_sse_chunk_from_prefill(p_json: &Value) -> Option<Bytes> {
+    let choice0 = p_json.get("choices")?.get(0)?;
+    let msg = choice0.get("message")?;
+    let mut delta = serde_json::Map::new();
+    delta.insert("role".into(), Value::String("assistant".into()));
+    let mut has_any = false;
+    for k in ["content", "reasoning_content", "reasoning"] {
+        if let Some(v) = msg.get(k).and_then(|x| x.as_str()) {
+            if !v.is_empty() {
+                delta.insert(k.into(), Value::String(v.to_owned()));
+                has_any = true;
+            }
+        }
+    }
+    if let Some(tc_arr) = msg.get("tool_calls").and_then(|x| x.as_array()) {
+        if !tc_arr.is_empty() {
+            let indexed: Vec<Value> = tc_arr
+                .iter()
+                .enumerate()
+                .map(|(idx, item)| {
+                    let mut m = item.as_object().cloned().unwrap_or_default();
+                    m.entry("index".to_string()).or_insert_with(|| json!(idx));
+                    Value::Object(m)
+                })
+                .collect();
+            delta.insert("tool_calls".into(), Value::Array(indexed));
+            has_any = true;
+        }
+    }
+    if !has_any {
+        return None;
+    }
+    let chunk = json!({
+        "id": p_json.get("id").cloned().unwrap_or_else(|| json!("chatcmpl-p0")),
+        "object": "chat.completion.chunk",
+        "created": p_json.get("created").cloned().unwrap_or_else(|| json!(0)),
+        "model": p_json.get("model").cloned().unwrap_or_else(|| json!("")),
+        "choices": [{"index": 0, "delta": Value::Object(delta), "finish_reason": Value::Null}],
+    });
+    let s = format!("data: {}\n\n", serde_json::to_string(&chunk).ok()?);
+    Some(Bytes::from(s))
+}
+
+fn count_text_tokens_conservative(s: &str) -> i64 {
+    let mut cjk = 0i64;
+    let mut ascii_bytes = 0i64;
+    for ch in s.chars() {
+        if ('\u{4E00}'..='\u{9FFF}').contains(&ch) || ('\u{3400}'..='\u{4DBF}').contains(&ch) {
+            cjk += 1;
+        } else {
+            ascii_bytes += ch.len_utf8() as i64;
+        }
+    }
+    ((cjk * 2) / 3) + ((ascii_bytes * 2) / 9)
+}
+
+pub fn estimate_prompt_tokens_excluding_media(obj: &serde_json::Map<String, Value>) -> i64 {
+    let mut total = 0i64;
+    if let Some(p) = obj.get("prompt").and_then(|v| v.as_str()) {
+        total += count_text_tokens_conservative(p);
+    }
+    if let Some(msgs) = obj.get("messages").and_then(|v| v.as_array()) {
+        for m in msgs {
+            match m.get("content") {
+                Some(Value::String(s)) => total += count_text_tokens_conservative(s),
+                Some(Value::Array(parts)) => {
+                    for part in parts {
+                        if let Some(t) = part.get("text").and_then(|v| v.as_str()) {
+                            total += count_text_tokens_conservative(t);
+                        } else if part.get("image_url").is_some() {
+                            total += 1024;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(tools) = obj.get("tools") {
+        if let Ok(s) = serde_json::to_string(tools) {
+            total += ((s.len() as i64) * 2) / 9;
+        }
+    }
+    total.max(1)
+}
+
+struct LongLaneInflightGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl Drop for LongLaneInflightGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+pub fn compute_p_lane_mask(
+    live: SlotMask,
+    reserved_long_slots: usize,
+    is_long: bool,
+    long_lane_active: usize,
+) -> Option<SlotMask> {
+    if reserved_long_slots == 0 || (!is_long && long_lane_active == 0) {
+        return None;
+    }
+    let mut live_ids = Vec::new();
+    live.for_each_set(|s| live_ids.push(s));
+    if live_ids.len() <= reserved_long_slots {
+        return None;
+    }
+    let split = live_ids.len() - reserved_long_slots;
+    let slice = if is_long { &live_ids[split..] } else { &live_ids[..split] };
+    let mut mask = SlotMask::empty();
+    for &s in slice {
+        mask.set(s);
+    }
+    Some(mask)
+}
+
+pub async fn handle_chat(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    handle_pd_inference(st, "/v1/chat/completions", headers, body).await
+}
+
+pub async fn handle_completions(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    handle_pd_inference(st, "/v1/completions", headers, body).await
+}
+
+async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: HeaderMap, raw_body: Bytes) -> Response {
+    let t_total = Instant::now();
+    let req_id = headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_owned())
+        .unwrap_or_else(|| format!("rsirs-{}", st.req_seq.fetch_add(1, Ordering::Relaxed)));
+
+    let mut orig: Value = match serde_json::from_slice(&raw_body) {
+        Ok(v) => v,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid_json"}))).into_response(),
+    };
+    let Some(obj) = orig.as_object_mut() else {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "body_must_be_object"}))).into_response();
+    };
+
+    let is_stream = obj.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let est_tokens = estimate_prompt_tokens_excluding_media(obj);
+    if st.cfg.max_model_len > 0 && (est_tokens as usize) > st.cfg.max_model_len {
+        st.context_rejected_400.fetch_add(1, Ordering::Relaxed);
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": {
+                    "message": format!(
+                        "Estimated prompt tokens ({}) exceeds configured max_model_len ({}). Please compact context.",
+                        est_tokens, st.cfg.max_model_len
+                    ),
+                    "type": "invalid_request_error",
+                    "code": "context_length_exceeded"
+                }
+            })),
+        )
+            .into_response();
+    }
+    let is_long_lane = st.cfg.long_request_token_threshold > 0 && est_tokens >= st.cfg.long_request_token_threshold;
+    let _long_lane_permit = if is_long_lane {
+        st.long_lane_routed.fetch_add(1, Ordering::Relaxed);
+        match st.long_lane_sem.as_ref() {
+            Some(sem) => match sem.clone().acquire_owned().await {
+                Ok(p) => Some(p),
+                Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "long_lane_closed"}))).into_response(),
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    let _long_lane_guard = if is_long_lane {
+        st.long_lane_inflight.fetch_add(1, Ordering::Relaxed);
+        Some(LongLaneInflightGuard { counter: Arc::clone(&st.long_lane_inflight) })
+    } else {
+        None
+    };
+    let p_lane_mask = if st.cfg.long_request_token_threshold > 0 && st.cfg.long_request_p_slots > 0 {
+        compute_p_lane_mask(
+            st.p_pool.core.snapshot_live_mask(),
+            st.cfg.long_request_p_slots,
+            is_long_lane,
+            st.long_lane_inflight.load(Ordering::Relaxed),
+        )
+    } else {
+        None
+    };
+    let policy = st.cfg.routing_policy.as_str();
+    let use_p_aff = matches!(policy, "p_affinity" | "dual_affinity" | "p_balanced" | "dual_balanced");
+    let use_d_aff = matches!(policy, "dual_affinity" | "dual_balanced");
+    let use_balanced = matches!(policy, "p_balanced" | "dual_balanced");
+    let mut weighted_prefix_bytes = Vec::new();
+    if use_p_aff || use_d_aff {
+        if let Some(tools) = obj.get("tools") {
+            if let Ok(raw) = serde_json::to_vec(tools) {
+                weighted_prefix_bytes.extend_from_slice(b"tools:");
+                weighted_prefix_bytes.extend_from_slice(&raw);
+                weighted_prefix_bytes.push(b'\n');
+            }
+        }
+        if let Some(v) = obj.get("messages").or_else(|| obj.get("prompt")) {
+            weighted_prefix_bytes.extend_from_slice(&encode_weighted_prefix_bytes(v, DEFAULT_MEDIA_URL_WEIGHT_BYTES));
+        }
+    }
+    let prefix_hash = extract_prefix_hash_from_bytes(&weighted_prefix_bytes, st.cfg.prefix_hash_bytes);
+
+    let mut p_obj = obj.clone();
+    p_obj.remove("max_completion_tokens");
+    p_obj.remove("stream_options");
+    p_obj.insert("max_tokens".into(), json!(1));
+    p_obj.insert("stream".into(), json!(false));
+    let mut kvp_req = json!({
+        "do_remote_decode": true,
+        "do_remote_prefill": false,
+        "remote_engine_id": Value::Null,
+        "remote_block_ids": Value::Null,
+        "remote_host": Value::Null,
+        "remote_port": Value::Null
+    });
+    if st.cfg.reuse_prefilled_tokens {
+        kvp_req["reuse_prefilled_tokens"] = json!(true);
+    }
+    p_obj.insert("kv_transfer_params".into(), kvp_req);
+
+    let (p_chunk_hashes, p_payload_len) = if st.cfg.p_dual_ledger_prefix && use_p_aff {
+        let n = weighted_prefix_bytes.len();
+        (compute_chunk_hashes(&weighted_prefix_bytes, st.cfg.p_chunk_prefix_bytes), n)
+    } else {
+        (Vec::new(), 0)
+    };
+    let (p_est_tokens, p_est_matched_chunks) = if st.cfg.p_dual_ledger_prefix && use_p_aff {
+        if let Some((slot, ep)) = prefix_hash.and_then(|h| st.p_pool.core.peek_warm_home(h)) {
+            let est = st.p_ledger.estimate_dual_ledger(
+                slot, ep, &p_chunk_hashes, st.cfg.p_chunk_prefix_bytes, p_payload_len, est_tokens,
+            );
+            (est.delta_compute_tokens, est.matched_chunks)
+        } else {
+            (est_tokens, 0)
+        }
+    } else if let (true, Some(h)) = (use_p_aff && st.cfg.p_warm_token_discount < 0.999, prefix_hash) {
+        if st.p_pool.core.has_warm_home(h) {
+            (((est_tokens as f64) * st.cfg.p_warm_token_discount.clamp(0.1, 1.0)).round().max(1.0) as i64, 0)
+        } else {
+            (est_tokens, 0)
+        }
+    } else {
+        (est_tokens, 0)
+    };
+    let p_sel = if let (true, Some(h)) = (use_p_aff, prefix_hash) {
+        let p_opt = SelectOptions {
+            max_slack: st.cfg.p_affinity_max_slack,
+            balanced: use_balanced,
+            backup_depth: st.cfg.p_backup_depth,
+            backup_max_slack: st.cfg.p_backup_max_slack,
+            shadow_turnover_tokens: st.cfg.p_shadow_turnover_tokens,
+            fresh_pod_token_threshold: st.cfg.p_fresh_pod_tokens,
+            cost_anchored_prefill: st.cfg.p_cost_anchored,
+            cold_est_tokens: est_tokens,
+            hot_prefix_fanout_reqs: st.cfg.p_hot_prefix_fanout_reqs,
+            allowed_mask: p_lane_mask,
+            ..Default::default()
+        };
+        st.p_pool.select_prefix_affinity(h, p_est_tokens, est_tokens, &p_opt)
+    } else {
+        st.p_pool.select_least_tokens(p_est_tokens, est_tokens)
+    };
+    let Some((p_node, _p_guard)) = p_sel else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_prefill"}))).into_response();
+    };
+
+    let p_port = p_node.port;
+    let lane_tag = if is_long_lane { "long" } else { "short" };
+    let t_p = Instant::now();
+    let p_resp = match st
+        .client
+        .post(format!("{}{}", p_node.base_url, route))
+        .header("X-Request-Id", &req_id)
+        .json(&Value::Object(p_obj))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => {
+            if st.cfg.timing_log {
+                eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+            }
+            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
+        }
+    };
+    let p_status = StatusCode::from_u16(p_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let p_bytes = match p_resp.bytes().await {
+        Ok(b) => b,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_read_failed"}))).into_response(),
+    };
+    let p_ms = t_p.elapsed().as_secs_f64() * 1000.0;
+    drop(_p_guard);
+    drop(_long_lane_guard);
+    drop(_long_lane_permit);
+    if !p_status.is_success() {
+        if st.cfg.timing_log {
+            eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status={} d_status=0 p_ms={p_ms:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", p_status.as_u16(), t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+        }
+        return (p_status, [(header::CONTENT_TYPE, "application/json")], p_bytes).into_response();
+    }
+
+    let p_json: Value = serde_json::from_slice(&p_bytes).unwrap_or(Value::Null);
+    if st.cfg.p_dual_ledger_prefix {
+        if let Some(usage) = p_json.get("usage") {
+            let pt = usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ct = usage
+                .get("prompt_tokens_details")
+                .and_then(|d| d.get("cached_tokens"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            st.p_ledger.reconcile_engine_usage(
+                p_node.slot_id, p_node.epoch, &p_chunk_hashes, p_est_matched_chunks, pt, ct,
+            );
+        }
+        if !p_chunk_hashes.is_empty() {
+            st.p_ledger.record_resident_chunks(p_node.slot_id, p_node.epoch, &p_chunk_hashes);
+        }
+    }
+    if !is_stream {
+        obj.remove("stream_options");
+    }
+    let mut stripped_d = false;
+    if let Some(kvp) = p_json.get("kv_transfer_params").filter(|v| !v.is_null()) {
+        if st.cfg.strip_d_messages && kvp.get("prompt_token_ids").is_some() {
+            obj.insert("messages".into(), json!([{"role": "user", "content": "x"}]));
+            stripped_d = true;
+        }
+        obj.insert("kv_transfer_params".into(), kvp.clone());
+    }
+    if st.cfg.reuse_prefilled_tokens {
+        if let Some(mt) = obj.get("max_tokens").and_then(|v| v.as_u64()).filter(|&m| m > 1) {
+            if p_json.get("kv_transfer_params").and_then(|k| k.get("prefilled_token_id")).is_some() {
+                obj.insert("max_tokens".into(), json!(mt - 1));
+            }
+        }
+    }
+    let p_first_sse = if (st.cfg.emit_p_first_token || st.cfg.reuse_prefilled_tokens) && is_stream && route == "/v1/chat/completions" {
+        build_sse_chunk_from_prefill(&p_json)
+    } else {
+        None
+    };
+
+    let d_sel = if let (true, Some(h)) = (use_d_aff, prefix_hash) {
+        let d_opt = SelectOptions {
+            max_slack: st.cfg.d_affinity_max_slack,
+            balanced: use_balanced,
+            adaptive_slack: st.cfg.d_adaptive_slack,
+            max_seqs: st.cfg.d_max_num_seqs,
+            tpot_slo_ms: st.cfg.d_tpot_slo_ms,
+            backup_depth: st.cfg.d_backup_depth,
+            backup_max_slack: st.cfg.d_backup_max_slack,
+            backup_slack_ratio: st.cfg.d_backup_slack_ratio,
+            shadow_turnover_tokens: st.cfg.d_shadow_turnover_tokens,
+            fresh_pod_token_threshold: st.cfg.d_fresh_pod_tokens,
+            ..Default::default()
+        };
+        st.d_pool.select_prefix_affinity(h, est_tokens, est_tokens, &d_opt)
+    } else {
+        st.d_pool.select_least_tokens(est_tokens, est_tokens)
+    };
+    let Some((d_node, d_guard)) = d_sel else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_decode"}))).into_response();
+    };
+
+    let d_port = d_node.port;
+    let t_d = Instant::now();
+    let d_resp = match st
+        .client
+        .post(format!("{}{}", d_node.base_url, route))
+        .header("X-Request-Id", &req_id)
+        .json(&Value::Object(obj.clone()))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => {
+            if st.cfg.timing_log {
+                eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port={d_port} p_status={} d_status=502 p_ms={p_ms:.2} d_ttft_ms={:.2} total_ms={:.2} strip={stripped_d} lane={lane_tag} slot={}", p_status.as_u16(), t_d.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, d_node.slot_id);
+            }
+            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response();
+        }
+    };
+    let d_status = StatusCode::from_u16(d_resp.status().as_u16()).unwrap_or(StatusCode::OK);
+    let d_hdr_ms = t_d.elapsed().as_secs_f64() * 1000.0;
+    let content_type = d_resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(if is_stream { "text/event-stream; charset=utf-8" } else { "application/json" })
+        .to_owned();
+
+    let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(32);
+    let d_pool = Arc::clone(&st.d_pool);
+    let slot_id = d_node.slot_id;
+    let timing_log = st.cfg.timing_log;
+    let p_status_code = p_status.as_u16();
+    let d_status_code = d_status.as_u16();
+    tokio::spawn(async move {
+        let _guard = d_guard;
+        if let Some(first_chunk) = p_first_sse {
+            let _ = tx.send(Ok(first_chunk)).await;
+        }
+        let mut stream = d_resp.bytes_stream();
+        let mut t_first: Option<Instant> = None;
+        let mut d_ttft_ms: f64 = d_hdr_ms;
+        let mut sse_chunks: u64 = 0;
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(chunk) => {
+                    if is_stream {
+                        let events = chunk.windows(6).filter(|w| *w == b"data: ").count() as u64;
+                        if events > 0 {
+                            if t_first.is_none() {
+                                let now = Instant::now();
+                                t_first = Some(now);
+                                d_ttft_ms = now.duration_since(t_d).as_secs_f64() * 1000.0;
+                            }
+                            sse_chunks += events;
+                        }
+                    } else if t_first.is_none() && !chunk.is_empty() {
+                        let now = Instant::now();
+                        t_first = Some(now);
+                        d_ttft_ms = now.duration_since(t_d).as_secs_f64() * 1000.0;
+                    }
+                    if tx.send(Ok(chunk)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Err(std::io::Error::other(e.to_string()))).await;
+                    break;
+                }
+            }
+        }
+        if let Some(t0) = t_first {
+            if sse_chunks > 2 {
+                let tpot_ms = t0.elapsed().as_secs_f64() * 1000.0 / (sse_chunks - 1) as f64;
+                d_pool.core.slot_metrics(slot_id).record_tpot_ms(tpot_ms);
+            }
+        }
+        if timing_log {
+            eprintln!(
+                "[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port={d_port} p_status={p_status_code} d_status={d_status_code} p_ms={p_ms:.2} d_ttft_ms={d_ttft_ms:.2} total_ms={:.2} strip={stripped_d} lane={lane_tag} slot={slot_id}",
+                t_total.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    });
+
+    Response::builder()
+        .status(d_status)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "no-cache")
+        .body(Body::from_stream(ReceiverStream::new(rx)))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::admin::tests::make_test_state;
+
+    #[test]
+    fn test_streaming_tool_calls_first_token_and_prefix_invalidation() {
+        let p_json = json!({
+            "id": "chatcmpl-fc",
+            "model": "qwen4",
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "search", "arguments": "{\"q\":"}}]
+                }
+            }]
+        });
+        let chunk = build_sse_chunk_from_prefill(&p_json).expect("must preserve tool_calls first chunk");
+        let text = std::str::from_utf8(&chunk).unwrap();
+        assert!(text.contains("\"tool_calls\"") && text.contains("\"index\":0") && text.contains("\"name\":\"search\""));
+
+        let st = make_test_state();
+        let h = fnv1a_splitmix64(b"multi-turn-40k-prefix");
+        let opt = SelectOptions { balanced: true, ..Default::default() };
+        assert!(!st.p_pool.core.has_warm_home(h));
+        let (node, g) = st.p_pool.select_prefix_affinity(h, 1_500, 40_000, &opt).unwrap();
+        assert!(st.p_pool.core.has_warm_home(h));
+        let m = st.p_pool.core.slot_metrics(node.slot_id);
+        assert_eq!(m.active_tokens.load(Ordering::Relaxed), 1_500);
+        assert_eq!(m.active_kv_tokens.load(Ordering::Relaxed), 40_000);
+        drop(g);
+        let old_ep = node.epoch;
+        let (_sid, new_ep) = st.p_pool.invalidate_backend(&node.host, node.port).unwrap();
+        assert_ne!(new_ep, old_ep);
+        assert!(!st.p_pool.core.has_warm_home(h));
+    }
+
+    #[test]
+    fn test_token_estimator_and_lane_split() {
+        let big_b64 = format!("data:image/jpeg;base64,{}", "A".repeat(400_000));
+        let req = json!({
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": big_b64}},
+                {"type": "text", "text": "打开主驾空调调到22度"}
+            ]}]
+        });
+        let est = estimate_prompt_tokens_excluding_media(req.as_object().unwrap());
+        assert!(est < 2_000 && est >= 1_024, "base64 must not count as 100k text tokens, got {est}");
+        let eng_26k = json!({"prompt": "word ".repeat(23_600)});
+        let est_eng = estimate_prompt_tokens_excluding_media(eng_26k.as_object().unwrap());
+        assert!(est_eng < 32_768 && est_eng > 20_000);
+        let cjk_26k = json!({"prompt": "座".repeat(40_000)});
+        let est_cjk = estimate_prompt_tokens_excluding_media(cjk_26k.as_object().unwrap());
+        assert!(est_cjk < 32_768 && est_cjk > 20_000);
+
+        let mut live = SlotMask::empty();
+        for s in 0..4 { live.set(s); }
+        assert!(compute_p_lane_mask(live, 1, false, 0).is_none());
+        let m_short = compute_p_lane_mask(live, 1, false, 1).unwrap();
+        let m_long = compute_p_lane_mask(live, 1, true, 1).unwrap();
+        assert!(m_short.test(0) && m_short.test(1) && m_short.test(2) && !m_short.test(3));
+        assert!(!m_long.test(0) && m_long.test(3));
+    }
+}

@@ -1,0 +1,54 @@
+# `rsi-pd-router` — Async Rust State-Asymmetric SR-BRing PD Router
+
+High-performance, `#![forbid(unsafe_code)]` Rust Prefill/Decode (PD) disaggregation gateway built on `tokio` + `axum` + `reqwest` + `parking_lot`.
+
+## Module Layout
+
+| File | Responsibility |
+| :--- | :--- |
+| `src/main.rs` | Entrypoint, Axum route table, TCP socket listener |
+| `src/config.rs` | CLI flag definitions (`clap`), `ResolvedConfig`, endpoint parser |
+| `src/pool.rs` | Dynamic 256-slot `BackendPool`, RAII `InflightGuard`, `AppState` |
+| `src/sr_bring.rs` | Lock-free `SlotMask`, 64-shard Clock-LRU, V2.8–V2.15 SR-BRing core |
+| `src/prefix_ledger.rs` | Chunked dual-ledger prefix accounting (`compute_tokens` vs `kv_tokens`) |
+| `src/capacity.rs` | Pre-announcement capacity holds & elastic drain-forecast model |
+| `src/proxy.rs` | OpenAI `/v1/chat/completions` & `/v1/completions` P→D streaming forwarder |
+| `src/admin.rs` | `/health`, `/stats`, `/reset_prefix_cache`, `/instances/*`, `/v1/capacity/*` |
+
+## Routing Capabilities (V2.8 → V2.15)
+
+- **State-Asymmetric Dual Affinity (`--routing-policy dual_balanced`)**: Independent P/D slack & shadow policies; adaptive Decode slack anchored to live EWMA TPOT (`--decode-tpot-slo-ms`).
+- **Dual-Ledger Prefix Accounting (`--enable-dual-ledger-prefix`)**: Separates uncached Prefill compute delta from full HBM KV footprint, reconciled against engine `cached_tokens`.
+- **Cost-Anchored Adaptive Prefill Gate (`--enable-adaptive-prefill-cost`)**: Zero-tuning prefill admission comparing `active_tokens[warm] + delta` vs `active_tokens[cold] + cold_est`.
+- **V2.15 Hot-Prefix Multi-Replica Auto-Fanout (`--hot-prefix-fanout-reqs <N>`)**: Eliminates single-P hotspot bottlenecks when all concurrent users share an identical static system/tool prefix (e.g., smart cockpit 4K COVESA schema). Once all warm P replicas reach `>= N` active requests, proactively fans out onto idle P ranks up to full pool width, keeping the hot prefix warm on every P rank with balanced `1/N_P` load.
+- **1M Context Fail-Fast & Long/Short Lane Isolation**: `--max-model-len`, `--max-body-mb 64`, `--long-request-token-threshold`, `--long-request-p-slots`, `--long-request-max-inflight` (zero stranded cards when no giant request is active).
+- **Zero-Downtime Elastic Lifecycle**: `/instances/{add,drain,remove,rebind-role,invalidate}` with monotonic `slot_epoch` invalidation and fail-closed drain guards.
+
+## Build & Test
+
+```bash
+# Run full unit test suite
+cargo test
+
+# Native release build
+cargo build --release
+
+# Static Linux ARM64 cross-build (for Ascend A3/A5 hosts)
+cargo build --release --target aarch64-unknown-linux-musl
+```
+
+## Quick Production Launch Example (5P+3D, 1M Context, V2.15 Cockpit Fan-out)
+
+```bash
+./rsi-pd-router \
+  --host 0.0.0.0 --port 22910 \
+  --prefillers 127.0.0.1:22110,127.0.0.1:22111,127.0.0.1:22112,127.0.0.1:22113,127.0.0.1:22114 \
+  --decoders 127.0.0.1:22210,127.0.0.1:22211,127.0.0.1:22212 \
+  --routing-policy dual_balanced \
+  --enable-dual-ledger-prefix \
+  --enable-adaptive-prefill-cost \
+  --hot-prefix-fanout-reqs 1 \
+  --max-model-len 1048576 --max-body-mb 64 \
+  --long-request-token-threshold 131072 --long-request-p-slots 1 --long-request-max-inflight 1 \
+  --reuse-prefilled-tokens --strip-d-messages
+```
