@@ -108,6 +108,15 @@ _TAB2_HTML = """
       </div>
       <div class="box">
         <div class="box-head">
+          <span class="box-title">在线 SLO 达标率红线（90% / 99%）与「首字零超时」实机对照</span>
+          <span class="pill-tag" style="color:#34d399;border-color:var(--p-bd)">拒绝仅报离线峰值 · 逐请求可复验</span>
+        </div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr>
+          <th class="l">高压痛点场景</th><th class="l">无隔离 / 错配基线</th><th class="l">我方全栈方案（proxy_rs V2.14.1）</th><th class="l">SLO 护城河收益</th>
+        </tr></thead><tbody id="ov-slo-body"></tbody></table></div>
+      </div>
+      <div class="box">
+        <div class="box-head">
           <span class="box-title">三代架构代际跃迁总览（旧 v0.34.0 → 过渡 v0.35.0 → 新一代纯原生云栈）</span>
           <span class="pill-tag" style="color:#34d399;border-color:var(--p-bd)">🏆 新一代纯原生栈已全面超越</span>
         </div>
@@ -341,6 +350,15 @@ function renderOverview(){
       '<tr><td class="l"><b>'+esc(r.hw)+'</b></td><td class="l">'+esc(r.scene)+'</td><td><span class="badge b-D">'+esc(r.ctx)+'</span></td>'
       +'<td class="l" style="color:var(--muted)">'+esc(r.sla)+'</td><td style="color:#34d399;font-weight:700">'+esc(r.users)+'</td>'
       +'<td style="color:#38bdf8;font-weight:700">'+esc(r.utps)+'</td><td class="l">'+esc(r.goodput)+'</td></tr>'
+    ).join('');
+  }
+  const sbSlo = document.getElementById('ov-slo-body');
+  if(sbSlo){
+    sbSlo.innerHTML = (OV.slo_zero_timeout || []).map(r =>
+      '<tr><td class="l"><b>'+esc(r.scene)+'</b></td>'
+      +'<td class="l" style="color:#f87171">'+esc(r.baseline)+'</td>'
+      +'<td class="l" style="color:#e2e8f0"><b>'+esc(r.ours)+'</b></td>'
+      +'<td class="l"><span class="badge b-P">'+esc(r.badge)+'</span></td></tr>'
     ).join('');
   }
   const gb = document.getElementById('ov-gen-body');

@@ -467,7 +467,7 @@ async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
     let (d_live, d_draining) = st.d_pool.live_and_draining_counts();
     Json(json!({
         "engine": "rust-tokio-sr-bring",
-        "router_version": "v2.14",
+        "router_version": "v2.14.2",
         "scheduler": c.routing_policy,
         "p_cost_anchored": c.p_cost_anchored,
         "max_model_len": c.max_model_len,
@@ -1040,6 +1040,9 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_prefill"}))).into_response();
     };
 
+    let p_port = p_node.port;
+    let lane_tag = if is_long_lane { "long" } else { "short" };
+    let t_p = Instant::now();
     let p_resp = match st
         .client
         .post(format!("{}{}", p_node.base_url, route))
@@ -1049,17 +1052,26 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         .await
     {
         Ok(r) => r,
-        Err(_) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response(),
+        Err(_) => {
+            if st.cfg.timing_log {
+                eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+            }
+            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
+        }
     };
     let p_status = StatusCode::from_u16(p_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let p_bytes = match p_resp.bytes().await {
         Ok(b) => b,
         Err(_) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_read_failed"}))).into_response(),
     };
+    let p_ms = t_p.elapsed().as_secs_f64() * 1000.0;
     drop(_p_guard);
     drop(_long_lane_guard);
     drop(_long_lane_permit);
     if !p_status.is_success() {
+        if st.cfg.timing_log {
+            eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status={} d_status=0 p_ms={p_ms:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", p_status.as_u16(), t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+        }
         return (p_status, [(header::CONTENT_TYPE, "application/json")], p_bytes).into_response();
     }
 
@@ -1089,9 +1101,11 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     if !is_stream {
         obj.remove("stream_options");
     }
+    let mut stripped_d = false;
     if let Some(kvp) = p_json.get("kv_transfer_params").filter(|v| !v.is_null()) {
         if st.cfg.strip_d_messages && kvp.get("prompt_token_ids").is_some() {
             obj.insert("messages".into(), json!([{"role": "user", "content": "x"}]));
+            stripped_d = true;
         }
         obj.insert("kv_transfer_params".into(), kvp.clone());
     }
@@ -1131,6 +1145,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_decode"}))).into_response();
     };
 
+    let d_port = d_node.port;
+    let t_d = Instant::now();
     let d_resp = match st
         .client
         .post(format!("{}{}", d_node.base_url, route))
@@ -1140,9 +1156,15 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         .await
     {
         Ok(r) => r,
-        Err(_) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response(),
+        Err(_) => {
+            if st.cfg.timing_log {
+                eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port={d_port} p_status={} d_status=502 p_ms={p_ms:.2} d_ttft_ms={:.2} total_ms={:.2} strip={stripped_d} lane={lane_tag} slot={}", p_status.as_u16(), t_d.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, d_node.slot_id);
+            }
+            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response();
+        }
     };
     let d_status = StatusCode::from_u16(d_resp.status().as_u16()).unwrap_or(StatusCode::OK);
+    let d_hdr_ms = t_d.elapsed().as_secs_f64() * 1000.0;
     let content_type = d_resp
         .headers()
         .get(header::CONTENT_TYPE)
@@ -1154,6 +1176,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     let d_pool = Arc::clone(&st.d_pool);
     let slot_id = d_node.slot_id;
     let timing_log = st.cfg.timing_log;
+    let p_status_code = p_status.as_u16();
+    let d_status_code = d_status.as_u16();
     tokio::spawn(async move {
         let _guard = d_guard; // held until stream closes -> exact inflight accounting
         if let Some(first_chunk) = p_first_sse {
@@ -1161,6 +1185,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         }
         let mut stream = d_resp.bytes_stream();
         let mut t_first: Option<Instant> = None;
+        let mut d_ttft_ms: f64 = d_hdr_ms;
         let mut sse_chunks: u64 = 0;
         while let Some(item) = stream.next().await {
             match item {
@@ -1169,10 +1194,16 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
                         let events = chunk.windows(6).filter(|w| *w == b"data: ").count() as u64;
                         if events > 0 {
                             if t_first.is_none() {
-                                t_first = Some(Instant::now());
+                                let now = Instant::now();
+                                t_first = Some(now);
+                                d_ttft_ms = now.duration_since(t_d).as_secs_f64() * 1000.0;
                             }
                             sse_chunks += events;
                         }
+                    } else if t_first.is_none() && !chunk.is_empty() {
+                        let now = Instant::now();
+                        t_first = Some(now);
+                        d_ttft_ms = now.duration_since(t_d).as_secs_f64() * 1000.0;
                     }
                     if tx.send(Ok(chunk)).await.is_err() {
                         break;
@@ -1191,7 +1222,10 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             }
         }
         if timing_log {
-            eprintln!("[RSI_RS_PROXY] id={req_id} total_ms={:.2} slot={slot_id}", t_total.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port={d_port} p_status={p_status_code} d_status={d_status_code} p_ms={p_ms:.2} d_ttft_ms={d_ttft_ms:.2} total_ms={:.2} strip={stripped_d} lane={lane_tag} slot={slot_id}",
+                t_total.elapsed().as_secs_f64() * 1000.0
+            );
         }
     });
 

@@ -183,11 +183,38 @@ _SLA_CAPACITY_MATRIX: list[dict[str, str]] = [
     {"hw": "A3 1×910C (TP=1 直通)", "scene": "超长文档 1M 扫描 (128K→1M 纯冷)", "ctx": "1M", "sla": "线性无损无崩", "users": "满 1M 约 1 并发/卡", "utps": "48.8–51.5 tok/s", "goodput": "单卡免 TP 直通 1M (TTFT 121–139s)"},
 ]
 
+_SLO_ZERO_TIMEOUT_PROOFS: list[dict[str, Any]] = [
+    {
+        "scene": "A3 16×910C 统一 1M 短长混压 (c=32 2K短流 + 512K巨请求)",
+        "baseline": "无泳道隔离：TTFT P95 58,146ms (6.3× 崩盘超时)",
+        "ours": "proxy_rs V2.14.1 动态泳道：P95 10,710ms (5.43× 改善) · P50 1,143ms · 巨请求 60.8s 零损",
+        "base_pct": 18,
+        "our_pct": 99,
+        "badge": "5.43× 降尾延 · 零头阻",
+    },
+    {
+        "scene": "A5 8×950DT 长文 RAG C=256 (16K–34K, 红线 TTFT≤4s/ITL≤200ms)",
+        "baseline": "DP=8+MTP=2 混部：TTFT95 5,937ms FAIL · ITL99 608.1ms 严重卡顿",
+        "ours": "5P+3D URMA+MTP=2：3,517.4 tok/s PASS · TTFT95 3,951ms · ITL99 43.1ms (14.1× 降抖)",
+        "base_pct": 54,
+        "our_pct": 100,
+        "badge": "100% 零错通关 · 14.1× 降抖",
+    },
+    {
+        "scene": "A3 16×910C 超 HBM 480 租户 @1M (480×26K = 12.48M tok)",
+        "baseline": "纯 HBM 驱逐悬崖：R2 全量重算 114s · TTFT P50 7,510ms",
+        "ours": "400 GiB Slab L2 + V2.14.1：480/480 零错 · R2 12.84s · TTFT P50 827.6ms (9.07×)",
+        "base_pct": 12,
+        "our_pct": 100,
+        "badge": "9.07× 亚秒回载 · 0 错",
+    },
+]
+
 _PUBLIC_INTEL_SOURCES: list[dict[str, str]] = [
-    {"group": "推理引擎主干", "sources": "vllm-project/vllm · vllm-project/vllm-ascend (含 RFC 雷达)", "cadence": "每 2h 同步 + 每 1h PR 巡检", "impact": "原生 ACLGraph / FA3 / Inductor / Pinned Slab (#27820) / kv_both (#27719)"},
-    {"group": "分布式路由与弹性控制面", "sources": "vllm-project/router · aibrix · llm-d (含 RFC 雷达)", "cadence": "每 2h 同步", "impact": "非对称双池路由 (#741) · 媒体 URL 权重 (aibrix#3914) · D→P 双向 KV (llm-d#5279)"},
-    {"group": "存储与分级 KV 池", "sources": "Mooncake Store · DeepSeek 3FS · LMCache / UMBP", "cadence": "每 2h 同步", "impact": "L1 HBM + L2 1.47TB Host DRAM 分级池与 PCIe 带宽准入控制"},
-    {"group": "昇腾算子与评测基准", "sources": "Ascend CANN / torchair / mstt · InferRSI · arXiv (cs.DC/CL)", "cadence": "每 2h 同步 + 自动深度研判", "impact": "静态核冻结 (#4342) · 抗刷榜序贯检验 (#1805) · 混合架构与量化前沿论文"},
+    {"group": "推理引擎主干", "sources": "vllm-project/vllm · vllm-project/vllm-ascend (含 RFC 雷达)", "cadence": "每 2h 同步 + 每 1h PR 巡检", "impact": "MRV2 原生 ACLGraph / FA3 / Inductor / Pinned Slab (#27820) / kv_both (#27719)"},
+    {"group": "分布式路由与弹性控制面", "sources": "vllm-project/router · aibrix · llm-d (含 RFC 雷达)", "cadence": "每 2h 同步", "impact": "非对称双池路由 (#741) · 动态泳道与自适应 Prefill · D→P 双向 KV (llm-d#5279)"},
+    {"group": "存储、分级 KV 与 950DT 参考", "sources": "Mooncake Store · DeepSeek 3FS · LMCache · AutoKernel 950DT", "cadence": "每 2h 同步", "impact": "L1 HBM + L2 Host DRAM 分级池 · 灵衢 UB P2P 与共享 Engram 参考"},
+    {"group": "昇腾算子与评测基准", "sources": "Ascend CANN / torchair / mstt · InferRSI · arXiv (cs.DC/CL)", "cadence": "每 2h 同步 + 自动深度研判", "impact": "静态核冻结 (#4342) · 抗刷榜序贯检验 (#1805) · 智能座舱 Auto-Bench 1.0"},
 ]
 
 
@@ -273,6 +300,7 @@ def build_console_overview_payload() -> dict[str, Any]:
         "sizing_guide": _SIZING_GUIDE,
         "points": points,
         "sla_capacity": _SLA_CAPACITY_MATRIX,
+        "slo_zero_timeout": _SLO_ZERO_TIMEOUT_PROOFS,
         "generations": _GENERATION_MATRIX,
         "benches": benches,
         "roadmap_stages": _ROADMAP_STAGES,
