@@ -14,7 +14,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -262,8 +262,9 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     };
     let (p_est_tokens, p_est_matched_chunks) = if st.cfg.p_dual_ledger_prefix && use_p_aff {
         if let Some((slot, ep)) = prefix_hash.and_then(|h| st.p_pool.core.peek_warm_home(h)) {
-            let est = st.p_ledger.estimate_dual_ledger(
+            let est = st.p_ledger.estimate_dual_ledger_tiered(
                 slot, ep, &p_chunk_hashes, st.cfg.p_chunk_prefix_bytes, p_payload_len, est_tokens,
+                st.cfg.l2_hit_credit_weight,
             );
             (est.delta_compute_tokens, est.matched_chunks)
         } else {
@@ -289,7 +290,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             cost_anchored_prefill: st.cfg.p_cost_anchored,
             cold_est_tokens: est_tokens,
             hot_prefix_fanout_reqs: st.cfg.p_hot_prefix_fanout_reqs,
-            allowed_mask: p_lane_mask,
+            allowed_mask: st.p_pool.healthy_mask(p_lane_mask, st.cfg.link_backoff_secs > 0),
             ..Default::default()
         };
         st.p_pool.select_prefix_affinity(h, p_est_tokens, est_tokens, &p_opt)
@@ -313,6 +314,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     {
         Ok(r) => r,
         Err(_) => {
+            st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs);
             if st.cfg.timing_log {
                 eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
             }
@@ -329,6 +331,9 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     drop(_long_lane_guard);
     drop(_long_lane_permit);
     if !p_status.is_success() {
+        if p_status.is_server_error() {
+            st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs);
+        }
         if st.cfg.timing_log {
             eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status={} d_status=0 p_ms={p_ms:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", p_status.as_u16(), t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
         }
@@ -390,6 +395,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             fresh_pod_token_threshold: st.cfg.d_fresh_pod_tokens,
             cold_est_tokens: est_tokens,
             hot_prefix_fanout_reqs: st.cfg.d_hot_prefix_fanout_reqs,
+            allowed_mask: st.d_pool.healthy_mask(None, st.cfg.link_backoff_secs > 0),
             ..Default::default()
         };
         st.d_pool.select_prefix_affinity(h, est_tokens, est_tokens, &d_opt)
@@ -412,6 +418,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     {
         Ok(r) => r,
         Err(_) => {
+            st.d_pool.mark_link_backoff(d_node.slot_id, st.cfg.link_backoff_secs);
             if st.cfg.timing_log {
                 eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port={d_port} p_status={} d_status=502 p_ms={p_ms:.2} d_ttft_ms={:.2} total_ms={:.2} strip={stripped_d} lane={lane_tag} slot={}", p_status.as_u16(), t_d.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, d_node.slot_id);
             }
@@ -419,6 +426,9 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         }
     };
     let d_status = StatusCode::from_u16(d_resp.status().as_u16()).unwrap_or(StatusCode::OK);
+    if d_status.is_server_error() {
+        st.d_pool.mark_link_backoff(d_node.slot_id, st.cfg.link_backoff_secs);
+    }
     let d_hdr_ms = t_d.elapsed().as_secs_f64() * 1000.0;
     let content_type = d_resp
         .headers()
@@ -431,6 +441,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     let d_pool = Arc::clone(&st.d_pool);
     let slot_id = d_node.slot_id;
     let timing_log = st.cfg.timing_log;
+    let stall_secs = st.cfg.decode_token_stall_timeout_secs;
+    let backoff_secs = st.cfg.link_backoff_secs;
     let p_status_code = p_status.as_u16();
     let d_status_code = d_status.as_u16();
     tokio::spawn(async move {
@@ -442,7 +454,21 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         let mut t_first: Option<Instant> = None;
         let mut d_ttft_ms: f64 = d_hdr_ms;
         let mut sse_chunks: u64 = 0;
-        while let Some(item) = stream.next().await {
+        loop {
+            let next_item = if stall_secs > 0 {
+                match tokio::time::timeout(Duration::from_secs(stall_secs), stream.next()).await {
+                    Ok(v) => v,
+                    Err(_) => {
+                        d_pool.stall_timeouts.fetch_add(1, Ordering::Relaxed);
+                        d_pool.mark_link_backoff(slot_id, backoff_secs);
+                        let _ = tx.send(Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "decode_token_stall"))).await;
+                        break;
+                    }
+                }
+            } else {
+                stream.next().await
+            };
+            let Some(item) = next_item else { break };
             match item {
                 Ok(chunk) => {
                     if is_stream {
@@ -556,5 +582,30 @@ mod tests {
         let m_long = compute_p_lane_mask(live, 1, true, 1).unwrap();
         assert!(m_short.test(0) && m_short.test(1) && m_short.test(2) && !m_short.test(3));
         assert!(!m_long.test(0) && m_long.test(3));
+    }
+
+    #[test]
+    fn test_v217_link_backoff_and_l1_l2_exclusive_credit() {
+        let st = make_test_state();
+        // Back off slot 0 -> healthy_mask excludes slot 0 and keeps slot 1.
+        st.d_pool.mark_link_backoff(0, 30);
+        let m1 = st.d_pool.healthy_mask(None, true).expect("must mask out slot 0");
+        assert!(!m1.test(0) && m1.test(1));
+        assert_eq!(st.d_pool.link_backoff_events.load(Ordering::Relaxed), 1);
+        // Back off slot 1 too -> fail-open (returns None so router never deadlocks).
+        st.d_pool.mark_link_backoff(1, 30);
+        assert!(st.d_pool.healthy_mask(None, true).is_none());
+
+        // Exclusive L1 + L2 credit: chunks 0..2 fresh (L1, 1.0x), chunks 2..4 aged past TTL (L2, 0.5x).
+        let raw = vec![b'a'; 4096];
+        let hs = compute_chunk_hashes(&raw, 1024);
+        assert_eq!(hs.len(), 4);
+        st.p_ledger.record_resident_chunks_at(0, 1, &hs[2..4], 100);
+        st.p_ledger.record_resident_chunks_at(0, 1, &hs[0..2], 900);
+        let l1_only = st.p_ledger.estimate_dual_ledger_at_tiered(0, 1, &hs, 1024, raw.len(), 4000, 1000, 0.0);
+        let tiered = st.p_ledger.estimate_dual_ledger_at_tiered(0, 1, &hs, 1024, raw.len(), 4000, 1000, 0.5);
+        assert_eq!(l1_only.matched_prefix_tokens, 2000);
+        assert_eq!(tiered.matched_prefix_tokens, 3000);
+        assert_eq!(tiered.delta_compute_tokens, 1000);
     }
 }

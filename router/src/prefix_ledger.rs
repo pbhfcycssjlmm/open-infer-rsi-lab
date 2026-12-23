@@ -188,6 +188,7 @@ impl ChunkPrefixLedger {
     }
 
     /// Estimate exact contiguous matched prefix tokens & true uncached delta compute tokens.
+    #[cfg(test)]
     pub fn estimate_dual_ledger(
         &self,
         slot: u16,
@@ -197,9 +198,32 @@ impl ChunkPrefixLedger {
         raw_len: usize,
         total_kv_tokens: i64,
     ) -> DualLedgerEstimate {
-        self.estimate_dual_ledger_at(slot, slot_epoch, chunk_hashes, chunk_bytes, raw_len, total_kv_tokens, now_secs())
+        self.estimate_dual_ledger_at_tiered(
+            slot, slot_epoch, chunk_hashes, chunk_bytes, raw_len, total_kv_tokens, now_secs(), 0.0,
+        )
     }
 
+    /// V2.17 exclusive L1 (HBM) + L2 (Host DRAM) tiered prefix credit estimate.
+    /// Prior art: exclusive tiered hit scoring inspired by InferTurbo/RouteServer
+    /// `conductor-cache-aware/scorer.go` (Apache-2.0).
+    #[allow(clippy::too_many_arguments)]
+    pub fn estimate_dual_ledger_tiered(
+        &self,
+        slot: u16,
+        slot_epoch: u32,
+        chunk_hashes: &[u64],
+        chunk_bytes: usize,
+        raw_len: usize,
+        total_kv_tokens: i64,
+        l2_weight: f64,
+    ) -> DualLedgerEstimate {
+        self.estimate_dual_ledger_at_tiered(
+            slot, slot_epoch, chunk_hashes, chunk_bytes, raw_len, total_kv_tokens, now_secs(), l2_weight,
+        )
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     pub fn estimate_dual_ledger_at(
         &self,
         slot: u16,
@@ -209,6 +233,23 @@ impl ChunkPrefixLedger {
         raw_len: usize,
         total_kv_tokens: i64,
         now_s: u64,
+    ) -> DualLedgerEstimate {
+        self.estimate_dual_ledger_at_tiered(
+            slot, slot_epoch, chunk_hashes, chunk_bytes, raw_len, total_kv_tokens, now_s, 0.0,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn estimate_dual_ledger_at_tiered(
+        &self,
+        slot: u16,
+        slot_epoch: u32,
+        chunk_hashes: &[u64],
+        chunk_bytes: usize,
+        raw_len: usize,
+        total_kv_tokens: i64,
+        now_s: u64,
+        l2_weight: f64,
     ) -> DualLedgerEstimate {
         let total_kv = total_kv_tokens.max(1);
         let total_chunks = chunk_hashes.len();
@@ -223,29 +264,33 @@ impl ChunkPrefixLedger {
             };
         }
         let ttl = self.slot_ttl_secs(slot);
-        let mut matched_chunks = 0usize;
+        let l2_w = l2_weight.clamp(0.0, 1.0);
+        let l2_ttl = ttl.saturating_mul(4).max(120);
+        let mut l1_chunks = 0usize;
+        let mut l2_chunks = 0usize;
         for &h in chunk_hashes {
             let sh = &self.shards[Self::shard_for(h, slot)];
-            let hit = sh
+            let age = sh
                 .map
                 .read()
                 .get(&(h, slot))
-                .map(|&(ep, ts, _)| ep == slot_epoch && now_s.saturating_sub(ts) <= ttl)
-                .unwrap_or(false);
-            if hit {
-                matched_chunks += 1;
-            } else {
-                break;
+                .and_then(|&(ep, ts, _)| (ep == slot_epoch).then(|| now_s.saturating_sub(ts)));
+            match age {
+                Some(a) if a <= ttl && l2_chunks == 0 => l1_chunks += 1,
+                Some(a) if l2_w > 0.0 && a <= l2_ttl => l2_chunks += 1,
+                _ => break,
             }
         }
-        // Byte-exact contiguous prefix match (no partial-tail distortion);
-        // final token(s) always require compute so delta >= 1.
         let step = chunk_bytes.max(256);
-        let matched_bytes = matched_chunks.saturating_mul(step).min(raw_len);
+        let l1_bytes = l1_chunks.saturating_mul(step).min(raw_len);
+        let total_bytes = (l1_chunks + l2_chunks).saturating_mul(step).min(raw_len);
+        let l2_excl_bytes = total_bytes.saturating_sub(l1_bytes);
+        let eff_bytes = (l1_bytes as f64) + (l2_excl_bytes as f64) * l2_w;
+        let matched_chunks = l1_chunks + l2_chunks;
         let matched_tokens = if matched_chunks == 0 {
             0
         } else {
-            (((total_kv as f64) * (matched_bytes as f64) / (raw_len as f64)).floor() as i64)
+            (((total_kv as f64) * eff_bytes / (raw_len as f64)).floor() as i64)
                 .min(total_kv - 1)
                 .max(0)
         };

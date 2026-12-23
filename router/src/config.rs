@@ -93,6 +93,18 @@ pub struct Args {
     pub reuse_prefilled_tokens: bool,
     #[arg(long, default_value_t = false)]
     pub no_timing_log: bool,
+    /// V2.17 lean guardrail: abort hung Decode SSE streams if no bytes arrive for N seconds (0 = off).
+    /// Prior art: lightweight single-node adaptation of InferTurbo/RouteServer HangChecker (Apache-2.0).
+    #[arg(long, default_value_t = 0)]
+    pub decode_token_stall_timeout_secs: u64,
+    /// V2.17 lean guardrail: transient backoff window (secs) for a P/D slot after connect/5xx/stall (0 = off).
+    /// Prior art: lightweight adaptation of InferTurbo/RouteServer LinkdownChecker/PDLinkBlacklist (Apache-2.0).
+    #[arg(long, default_value_t = 0)]
+    pub link_backoff_secs: u64,
+    /// V2.17 lean L2 DRAM exclusive-hit scoring weight in [0.0, 1.0] (0.0 = L1 HBM only).
+    /// Prior art: exclusive tiered hit scoring inspired by InferTurbo/RouteServer conductor-cache-aware (Apache-2.0).
+    #[arg(long, default_value_t = 0.0)]
+    pub l2_hit_credit_weight: f64,
 }
 
 #[derive(Clone)]
@@ -130,6 +142,9 @@ pub struct ResolvedConfig {
     pub emit_p_first_token: bool,
     pub reuse_prefilled_tokens: bool,
     pub timing_log: bool,
+    pub decode_token_stall_timeout_secs: u64,
+    pub link_backoff_secs: u64,
+    pub l2_hit_credit_weight: f64,
 }
 
 impl ResolvedConfig {
@@ -181,6 +196,9 @@ impl ResolvedConfig {
             emit_p_first_token: args.emit_p_first_token,
             reuse_prefilled_tokens: args.reuse_prefilled_tokens,
             timing_log: !args.no_timing_log,
+            decode_token_stall_timeout_secs: args.decode_token_stall_timeout_secs,
+            link_backoff_secs: args.link_backoff_secs,
+            l2_hit_credit_weight: args.l2_hit_credit_weight.clamp(0.0, 1.0),
         }
     }
 }

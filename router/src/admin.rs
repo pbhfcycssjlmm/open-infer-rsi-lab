@@ -57,13 +57,21 @@ pub async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
     let (d_live, d_draining) = st.d_pool.live_and_draining_counts();
     Json(json!({
         "engine": "rust-tokio-sr-bring",
-        "router_version": "v2.16.0",
+        "router_version": "v2.17.0",
         "scheduler": c.routing_policy,
         "p_cost_anchored": c.p_cost_anchored,
         "p_hot_prefix_fanout_reqs": c.p_hot_prefix_fanout_reqs,
         "p_hot_prefix_fanouts": st.p_pool.core.hot_prefix_fanouts(),
         "d_hot_prefix_fanout_reqs": c.d_hot_prefix_fanout_reqs,
         "d_hot_prefix_fanouts": st.d_pool.core.hot_prefix_fanouts(),
+        "lean_guardrails": {
+            "decode_token_stall_timeout_secs": c.decode_token_stall_timeout_secs,
+            "link_backoff_secs": c.link_backoff_secs,
+            "l2_hit_credit_weight": c.l2_hit_credit_weight,
+            "p_link_backoffs": st.p_pool.link_backoff_events.load(Ordering::Relaxed),
+            "d_link_backoffs": st.d_pool.link_backoff_events.load(Ordering::Relaxed),
+            "d_stall_timeouts": st.d_pool.stall_timeouts.load(Ordering::Relaxed),
+        },
         "max_model_len": c.max_model_len,
         "max_body_bytes": c.max_body_bytes,
         "long_lane": {
@@ -86,7 +94,7 @@ pub async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
         "active_capacity_holds": holds.len(),
         "announced_concurrency": announced_concurrency,
         "elastic_lifecycle": {
-            "router_version": "v2.16.0",
+            "router_version": "v2.17.0",
             "add_calls": st.elastic.add_calls.load(Ordering::Relaxed),
             "drain_calls": st.elastic.drain_calls.load(Ordering::Relaxed),
             "remove_calls": st.elastic.remove_calls.load(Ordering::Relaxed),

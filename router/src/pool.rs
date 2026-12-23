@@ -4,7 +4,7 @@
 use crate::capacity::{now_epoch_s, CapacityTracker};
 use crate::config::ResolvedConfig;
 use crate::prefix_ledger::ChunkPrefixLedger;
-use crate::sr_bring::{SelectOptions, SlotLifecycle, SrBringCore, INVALID_SLOT, MAX_SLOTS};
+use crate::sr_bring::{SelectOptions, SlotLifecycle, SlotMask, SrBringCore, INVALID_SLOT, MAX_SLOTS};
 use parking_lot::RwLock;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -22,6 +22,9 @@ pub struct BackendNode {
 pub struct BackendPool {
     pub core: SrBringCore,
     slots: RwLock<Vec<Option<Arc<BackendNode>>>>,
+    backoff_until_s: Vec<AtomicU64>,
+    pub link_backoff_events: AtomicU64,
+    pub stall_timeouts: AtomicU64,
 }
 
 pub struct InflightGuard {
@@ -43,6 +46,9 @@ impl BackendPool {
         let pool = Self {
             core: SrBringCore::new(),
             slots: RwLock::new((0..MAX_SLOTS).map(|_| None).collect()),
+            backoff_until_s: (0..MAX_SLOTS).map(|_| AtomicU64::new(0)).collect(),
+            link_backoff_events: AtomicU64::new(0),
+            stall_timeouts: AtomicU64::new(0),
         };
         for (h, p) in endpoints {
             pool.add_backend(h.clone(), *p);
@@ -222,6 +228,43 @@ impl BackendPool {
             self.core.release_inflight(dec.slot, dec.admitted_tokens);
         }
         None
+    }
+
+    pub fn mark_link_backoff(&self, slot_id: u16, secs: u64) {
+        if secs == 0 || (slot_id as usize) >= MAX_SLOTS {
+            return;
+        }
+        self.backoff_until_s[slot_id as usize].store(now_epoch_s().saturating_add(secs), Ordering::Relaxed);
+        self.link_backoff_events.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Return a mask excluding transiently backed-off slots (fail-open if all candidate slots are backed off).
+    pub fn healthy_mask(&self, base: Option<SlotMask>, enabled: bool) -> Option<SlotMask> {
+        if !enabled {
+            return base;
+        }
+        let now = now_epoch_s();
+        let live = self.core.snapshot_live_mask();
+        let mut mask = SlotMask::empty();
+        let mut any_backed_off = false;
+        let mut any_healthy = false;
+        for s in 0..MAX_SLOTS {
+            if !live.test(s) {
+                continue;
+            }
+            if let Some(b) = base {
+                if !b.test(s) {
+                    continue;
+                }
+            }
+            if self.backoff_until_s[s].load(Ordering::Relaxed) > now {
+                any_backed_off = true;
+            } else {
+                mask.set(s);
+                any_healthy = true;
+            }
+        }
+        if !any_backed_off || !any_healthy { base } else { Some(mask) }
     }
 
     pub fn stats_value(&self, base_slack: i64, adaptive: bool, max_seqs: i64, tpot_slo_ms: f64) -> Value {
