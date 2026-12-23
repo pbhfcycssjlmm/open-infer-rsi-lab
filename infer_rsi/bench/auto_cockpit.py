@@ -298,14 +298,24 @@ def evaluate_tool_call_ast(case: CockpitFCCase, actual_calls: list[dict[str, Any
         return {"case_id": case.case_id, "passed": passed, "reason": "ok" if passed else f"unexpected_tool_call:{names}"}
     if set(names) != set(case.expected_tools):
         return {"case_id": case.case_id, "passed": False, "reason": f"tool_mismatch:expected={list(case.expected_tools)},got={names}"}
-    by_name = {str(c.get("name", "")): (c.get("arguments") or {}) for c in actual_calls}
-    for tname, exp_args in case.required_args.items():
-        got = by_name.get(tname, {})
-        if isinstance(got, str):
+    calls_by_name: dict[str, list[dict[str, Any]]] = {}
+    for c in actual_calls:
+        tname = str(c.get("name", ""))
+        raw_args = c.get("arguments") or {}
+        if isinstance(raw_args, str):
             try:
-                got = json.loads(got)
+                raw_args = json.loads(raw_args)
             except json.JSONDecodeError:
                 return {"case_id": case.case_id, "passed": False, "reason": f"invalid_json_args:{tname}"}
+        calls_by_name.setdefault(tname, []).append(raw_args if isinstance(raw_args, dict) else {})
+    for tname, exp_args in case.required_args.items():
+        got_list = calls_by_name.get(tname, [{}])
+        # Semantic equivalence: parallel query_vehicle_telemetry(battery_soc) + (range_km) == metric='all'
+        if tname == "query_vehicle_telemetry" and exp_args.get("metric") == "all":
+            metrics = {g.get("metric") for g in got_list}
+            if "all" in metrics or {"battery_soc", "range_km"}.issubset(metrics):
+                continue
+        got = got_list[0]
         for k, v in exp_args.items():
             if got.get(k) != v:
                 return {"case_id": case.case_id, "passed": False, "reason": f"arg_mismatch:{tname}.{k}:expected={v!r},got={got.get(k)!r}"}

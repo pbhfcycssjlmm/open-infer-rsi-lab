@@ -60,6 +60,25 @@ class TestAutoCockpitBench(unittest.TestCase):
         self.assertTrue(evaluate_tool_call_ast(c_safe, [])["passed"])
         self.assertFalse(evaluate_tool_call_ast(c_safe, [{"name": "control_trunk_lock", "arguments": {"action": "open"}}])["passed"])
 
+    def test_parallel_telemetry_semantic_equivalence(self) -> None:
+        suite = generate_cockpit_fc_regression_suite(200)
+        c_tel = next(
+            c for c in suite
+            if c.required_args.get("query_vehicle_telemetry", {}).get("metric") == "all"
+        )
+        # Parallel battery_soc + range_km is semantically equivalent to metric='all'
+        parallel_calls = [
+            {"name": "query_vehicle_telemetry", "arguments": {"metric": "battery_soc"}},
+            {"name": "query_vehicle_telemetry", "arguments": {"metric": "range_km"}},
+        ]
+        for tname, args in c_tel.required_args.items():
+            if tname != "query_vehicle_telemetry":
+                parallel_calls.append({"name": tname, "arguments": dict(args)})
+        self.assertTrue(evaluate_tool_call_ast(c_tel, parallel_calls)["passed"])
+        # Only battery_soc without range_km must still fail
+        incomplete = [c for c in parallel_calls if c.get("arguments", {}).get("metric") != "range_km"]
+        self.assertFalse(evaluate_tool_call_ast(c_tel, incomplete)["passed"])
+
     def test_smart_cockpit_warmup_preset_includes_vit_probes(self) -> None:
         tpl = build_warmup_config_template("cockpit")
         self.assertEqual(tpl["profile"], "smart_cockpit")
