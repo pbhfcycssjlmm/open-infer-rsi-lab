@@ -48,6 +48,14 @@ class TestPercentile(unittest.TestCase):
     def test_integer_samples_return_float(self) -> None:
         self.assertIsInstance(percentile([1, 2, 3], 0.5), float)
 
+    def test_decimal_boundary_does_not_lose_rank(self) -> None:
+        self.assertEqual(percentile(list(range(200)), 0.29, ndigits=0), 58.0)
+
+    def test_quantile_outside_unit_interval_is_rejected(self) -> None:
+        for q in (-0.01, 1.01):
+            with self.assertRaises(ValueError):
+                percentile([1.0, 2.0], q)
+
 
 class TestSampleNpuPower(unittest.TestCase):
     def test_filters_to_requested_die_ids(self) -> None:

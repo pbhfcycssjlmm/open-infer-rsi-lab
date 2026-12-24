@@ -78,6 +78,19 @@ class TestTraceReplay(unittest.TestCase):
         r = tr.run_replay("http://x", "m", _prompts(8), concurrency=2, ttft_sla_ms=3000.0, tpot_sla_ms=50.0)
         self.assertEqual(r["avg_target_input_tokens"], 9000.0)
 
+    def test_quality_is_not_silently_full_marks(self) -> None:
+        self._stub()
+        r = tr.run_replay("http://x", "m", _prompts(4), concurrency=2, ttft_sla_ms=3000.0, tpot_sla_ms=50.0)
+        self.assertFalse(r["quality_measured"])
+        self.assertIsNone(r["degenerate_ratio"])
+        self.assertIsNone(r["truncated_ratio"])
+
+    def test_degenerate_text_is_reported(self) -> None:
+        self._stub(text="")
+        r = tr.run_replay("http://x", "m", _prompts(4), concurrency=2, ttft_sla_ms=3000.0, tpot_sla_ms=50.0)
+        self.assertTrue(r["quality_measured"])
+        self.assertEqual(r["degenerate_ratio"], 1.0)
+
     def test_percentile_helper_handles_empty_and_single(self) -> None:
         self.assertEqual(tr._pctl([], 0.95), 0.0)
         self.assertEqual(tr._pctl([7.0], 0.95), 7.0)

@@ -28,8 +28,7 @@ from infer_rsi.bench.mooncake_trace_adapter import (
     synthesize_replay_prompts,
 )
 from infer_rsi.bench._common import percentile_or_zero, sample_npu_power
-from infer_rsi.bench import commercial_composite as cc
-from infer_rsi.bench._common import sample_npu_power
+from infer_rsi.bench.proofs import audit_output_quality
 from infer_rsi.bench.gpu_fair_sweep import PowerSampler  # reuse GPU scope-aware sampler
 
 
@@ -48,6 +47,7 @@ def _send(url: str, model: str, prompt: str, max_tokens: int, timeout_s: float) 
     t0 = time.perf_counter()
     first_t = None
     out_toks = 0
+    text_parts: list[str] = []
     try:
         req = urllib.request.Request(
             f"{url.rstrip('/')}/v1/chat/completions",
@@ -63,19 +63,22 @@ def _send(url: str, model: str, prompt: str, max_tokens: int, timeout_s: float) 
                 if body == "[DONE]":
                     break
                 obj = json.loads(body)
-                if first_t is None and obj.get("choices"):
+                if obj.get("choices"):
                     delta = obj["choices"][0].get("delta", {})
-                    if delta.get("content") or delta.get("reasoning_content"):
+                    piece = delta.get("content") or delta.get("reasoning_content")
+                    if first_t is None and piece:
                         first_t = time.perf_counter()
+                    if piece:
+                        text_parts.append(str(piece))
                 if obj.get("usage") and obj["usage"].get("completion_tokens"):
                     out_toks = int(obj["usage"]["completion_tokens"])
         t1 = time.perf_counter()
         ttft = (first_t - t0) * 1000.0 if first_t else (t1 - t0) * 1000.0
         tpot = ((t1 - first_t) * 1000.0 / max(out_toks - 1, 1)) if first_t and out_toks > 1 else 0.0
-        return {"ok": True, "ttft_ms": ttft, "tpot_ms": tpot, "out_tokens": out_toks, "error": ""}
+        return {"ok": True, "ttft_ms": ttft, "tpot_ms": tpot, "out_tokens": out_toks, "error": "", "text": "".join(text_parts)}
     except Exception as exc:
         t1 = time.perf_counter()
-        return {"ok": False, "ttft_ms": 0.0, "tpot_ms": 0.0, "out_tokens": 0, "error": str(exc)[:160]}
+        return {"ok": False, "ttft_ms": 0.0, "tpot_ms": 0.0, "out_tokens": 0, "error": str(exc)[:160], "text": ""}
 
 
 _pctl = percentile_or_zero  # canonical nearest-rank (floor) rule, shared across benches
@@ -113,9 +116,22 @@ def run_replay(
         if r["ttft_ms"] <= ttft_sla_ms and (r["tpot_ms"] <= tpot_sla_ms or r["out_tokens"] <= 1)
     ]
     out_tokens = sum(r["out_tokens"] for r in ok)
+    quality = audit_output_quality([r.get("text", "") for r in ok])
+    # `text` is optional for custom harnesses; absent text means quality is not
+    # measured, never a silent 100. Real _send supplies it on successful streams.
+    quality_measured = all("text" in r for r in ok) if ok else False
+    truncated = sum(
+        1 for r in ok
+        if r["out_tokens"] >= r.get("expected_output_tokens", 0) > 0
+        and r.get("finish_reason") == "length"
+    )
     return {
         "total_requests": len(rows),
         "errors": len(rows) - len(ok),
+        "degenerate_ratio": quality["degenerate_ratio"] if quality_measured else None,
+        "truncated_ratio": round(truncated / max(len(ok), 1), 4) if quality_measured else None,
+        "quality_measured": quality_measured,
+        "lost_packets": len(rows) - len(ok),
         "duration_s": round(wall, 3),
         "offered_qps": round(len(rows) / max(wall, 1e-6), 3),
         "effective_goodput_qps": round(len(passed) / max(wall, 1e-6), 3),

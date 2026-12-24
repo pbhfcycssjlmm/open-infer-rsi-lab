@@ -378,6 +378,19 @@ def compare_scorecards(base: dict[str, Any], cand: dict[str, Any]) -> dict[str, 
         )
     if base["dataset_id"] != cand["dataset_id"]:
         raise ValueError("dataset_id mismatch; re-run on the same composite dataset")
+    base_subs = {r["sub_id"]: r for r in base["subdatasets"]}
+    cand_subs = {r["sub_id"]: r for r in cand["subdatasets"]}
+    if set(base_subs) != set(cand_subs):
+        raise ValueError(
+            "sub-dataset set mismatch; scorecards must cover the same sub-datasets, "
+            "not just their intersection"
+        )
+    for sid, brow in base_subs.items():
+        if brow.get("anchor") != cand_subs[sid].get("anchor"):
+            raise ValueError(
+                f"anchor mismatch for {sid}; calibrate both scorecards with the same "
+                "reference ceiling before comparing scores"
+            )
     delta = round(cand["composite_score"] - base["composite_score"], 2)
     per_sub: dict[str, dict[str, Any]] = {}
     base_subs = {r["sub_id"]: r for r in base["subdatasets"]}
@@ -536,9 +549,8 @@ SUB_COLORS: dict[str, str] = {
 def build_stacked_bar(scorecard: dict[str, Any]) -> dict[str, Any]:
     """Decompose the composite score into per-sub-dataset segments that stack to the total.
 
-    Each segment's width is that sub-dataset's difficulty-weighted contribution, so the
-    segments sum exactly to `composite_score` (0-100 scale). Unmeasured sub-datasets are
-    emitted as explicit gaps rather than silently dropped.
+    Each segment's width is that sub-dataset's difficulty-weighted contribution, scaled
+    when a low-confidence composite cap applies, so segments sum to `composite_score`.
     """
     rows = scorecard["subdatasets"]
     dsum = sum(r["difficulty"] for r in rows)
@@ -546,8 +558,11 @@ def build_stacked_bar(scorecard: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("difficulty weights must be positive")
     segments: list[dict[str, Any]] = []
     cursor = 0.0
+    raw_total = sum(r["difficulty"] * r["sub_score"] for r in rows) / dsum
+    total = scorecard["composite_score"]
+    scale = total / raw_total if raw_total > 0 else 1.0
     for r in rows:
-        contribution = r["difficulty"] * r["sub_score"] / dsum
+        contribution = r["difficulty"] * r["sub_score"] / dsum * scale
         segments.append(
             {
                 "sub_id": r["sub_id"],

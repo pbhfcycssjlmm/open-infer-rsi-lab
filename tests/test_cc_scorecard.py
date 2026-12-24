@@ -202,6 +202,33 @@ class TestScorecard(unittest.TestCase):
         self.assertIn("sla", cmp["per_dimension"])
         self.assertEqual(len(cmp["per_subdataset"]), len(subs))
 
+    def test_compare_refuses_loosened_anchor(self) -> None:
+        base = self._card()
+        cand = self._card()
+        row = dict(cand["subdatasets"][0])
+        row["anchor"] = dict(row["anchor"], ref_goodput_qps=1.0)
+        cand["subdatasets"] = [row] + cand["subdatasets"][1:]
+        with self.assertRaisesRegex(ValueError, "anchor mismatch"):
+            compare_scorecards(base, cand)
+
+    def test_compare_refuses_subset_scorecards(self) -> None:
+        base = self._card()
+        cand = dict(self._card())
+        cand["subdatasets"] = cand["subdatasets"][:-1]
+        with self.assertRaisesRegex(ValueError, "sub-dataset set mismatch"):
+            compare_scorecards(base, cand)
+
+    def test_low_confidence_stacked_bar_sums_to_capped_total(self) -> None:
+        subs = list(COMPOSITE_LADDER)
+        meas = [_meas(s.sub_id, rounds=1, spread_pct=0.0) for s in subs]
+        anchors = [_anchor(s.sub_id) for s in subs]
+        card = build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="low")
+        self.assertEqual(card["confidence"], "low")
+        self.assertLessEqual(card["composite_score"], 79.9)
+        bar = build_stacked_bar(card)
+        self.assertAlmostEqual(sum(g["contribution"] for g in bar["segments"]), bar["total"], places=1)
+        self.assertAlmostEqual(bar["segments"][-1]["end"], bar["total"], places=1)
+
 
 if __name__ == "__main__":
     unittest.main()

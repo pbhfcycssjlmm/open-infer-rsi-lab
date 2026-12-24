@@ -20,6 +20,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+try:
+    import aiohttp
+except ModuleNotFoundError:  # zero-GPU tests and offline tooling may not install it
+    aiohttp = None  # type: ignore[assignment]
+
 MODEL = "qwen4-35b-a3b"
 _VOCAB = (
     "Disaggregated prefill decode cluster scheduling enforces bounded load asymmetry "
@@ -116,6 +121,8 @@ async def one_req(
     first_t = None
     chunks = 0
     try:
+        if aiohttp is None:
+            return {"ok": False, "err": "aiohttp_not_installed"}
         async with sess.post(
             f"{url}/v1/chat/completions", json=payload, timeout=aiohttp.ClientTimeout(total=180)
         ) as resp:
@@ -159,21 +166,25 @@ async def run_phase(
     sem = asyncio.Semaphore(conc)
     done_cnt = 0
     fault_fired = False
+    fault_task = None
     pwr = PowerSampler(gpu_indices)
     pwr.start()
 
     async def worker(item: tuple[str, str, int]) -> dict[str, Any]:
-        nonlocal done_cnt, fault_fired
+        nonlocal done_cnt, fault_fired, fault_task
         async with sem:
             res = await one_req(sess, url, item[0], item[1], item[2])
             done_cnt += 1
             if fault_cb is not None and not fault_fired and done_cnt >= len(items) // 3:
                 fault_fired = True
-                asyncio.create_task(fault_cb())
+                fault_task = asyncio.create_task(fault_cb())
             return res
 
     t0 = time.perf_counter()
     rows = await asyncio.gather(*[worker(x) for x in items])
+    if fault_task is not None:
+        # Complete fault injection before the caller closes its HTTP session.
+        await fault_task
     wall = time.perf_counter() - t0
     p_info = pwr.stop_summary()
     ok = [r for r in rows if r["ok"]]
@@ -227,10 +238,8 @@ def build_workload(seed: int, tenants: int, zipf_alpha: float) -> dict[str, list
 
 
 async def main() -> None:
-    try:
-        import aiohttp  # lazy: GPU bench only needs it at run time
-    except ModuleNotFoundError as exc:  # pragma: no cover
-        raise SystemExit("gpu_fair_sweep requires `aiohttp` (pip install aiohttp)") from exc
+    if aiohttp is None:
+        raise SystemExit("gpu_fair_sweep requires `aiohttp` (pip install aiohttp)")
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--rs-url", required=True)

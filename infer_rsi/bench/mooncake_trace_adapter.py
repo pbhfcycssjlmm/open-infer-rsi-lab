@@ -26,6 +26,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from infer_rsi.bench._common import percentile
+
 
 @dataclass
 class AgentTraceRecord:
@@ -105,7 +107,7 @@ def analyze_agent_trace(records: list[AgentTraceRecord], *, block_tokens: int = 
 
     in_lens.sort()
     think_gaps_ms.sort()
-    p95_in = in_lens[min(len(in_lens) - 1, int(round(0.95 * (len(in_lens) - 1))))]
+    p95_in = percentile(in_lens, 0.95, ndigits=0) or 0
     p50_gap = float(think_gaps_ms[len(think_gaps_ms) // 2]) if think_gaps_ms else 0.0
     fork_parents = sum(1 for kids in children_by_parent.values() if len(kids) > 1)
 

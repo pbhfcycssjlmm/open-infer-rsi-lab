@@ -17,15 +17,23 @@ from __future__ import annotations
 
 import subprocess
 import threading
+from decimal import Decimal
 from typing import Any
 
 
 def percentile(vals: "list[float] | list[int]", q: float, *, ndigits: int = 2) -> float | None:
-    """Nearest-rank percentile (`floor` rule). Returns None for an empty sample."""
+    """Nearest-rank percentile (`floor` rule). Returns None for an empty sample.
+
+    Decimal(str(q)) preserves the intended boundary (e.g. 0.29 * 200 == 58),
+    avoiding a binary-float product that can truncate one rank too low.
+    """
+    if not 0.0 <= q <= 1.0:
+        raise ValueError(f"q must be within [0, 1], got {q!r}")
     if not vals:
         return None
     s = sorted(vals)
-    v = s[min(len(s) - 1, int(len(s) * q))]
+    rank = int(Decimal(len(s)) * Decimal(str(q)))
+    v = s[min(len(s) - 1, rank)]
     return round(float(v), ndigits)
 
 
