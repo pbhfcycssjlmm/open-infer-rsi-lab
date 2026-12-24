@@ -2,7 +2,7 @@
 
 > **定位**：独立技术专题文章（Tier-1 技术博客 · **战略优先级：Tier-3 按需触发窄域技术储备，Default OFF，非云服务默认主线**）  
 > **适用边界与 ROI 思辨必读**：[云推理时代的外挂投机模型增训：80% 场景为何是伪需求，以及 20% 窄域真需求的量化边界](speculative_draft_retraining_roi_and_boundary.md)  
-> **配套参考**：[C8_HeadFold 详细设计（Human）](../qwen4/qwen4_v2_draft_codesign_and_c8_for_human.md) · [复现手册（Agent）](../qwen4/qwen4_v2_draft_codesign_and_c8_for_agent.md) · 上游 RFC [`vllm-ascend#27226`](https://github.com/vllm-project/vllm-ascend/issues/27226)
+> **配套参考**：[投机模型增训 ROI 与适用边界](speculative_draft_retraining_roi_and_boundary.md) · 上游 RFC [`vllm-ascend#27226`](https://github.com/vllm-project/vllm-ascend/issues/27226)
 
 ---
 

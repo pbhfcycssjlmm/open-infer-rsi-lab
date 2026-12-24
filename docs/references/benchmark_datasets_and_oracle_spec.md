@@ -124,4 +124,4 @@
   1. 真实业务的输入/输出长度分位数分布（P50 / P90 / P99）；
   2. 不同 KV 块大小（`640` vs `1152`）下的固有理论缓存命中率上限 $r_{\text{oracle}}$ 与工作集 HBM 压力；
   3. 实测双端缓存捕获率 $\eta_P / \eta_D$、最优 `P:D` 拓扑配比及 `MTP=1/2` 性价比选型。
-- **脚本级复现命令**：另见 [qwen4_dataset_generation_spec.md](../qwen4/qwen4_dataset_generation_spec.md)。
+- **脚本级复现命令**：另见 [商业综合压测与公平扫频说明](cc_bench_v2_composite_scorecard.md#7-复现入口for-agent)。

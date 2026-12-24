@@ -16,7 +16,7 @@
 2. **多轮对话与多图理解告别卡顿、机房电费直降近三成**：针对真实 Agent 多轮问答与多图分析场景，通过前缀记忆复用与智能分发，将后续轮次首字等待时间缩短 **55%–89%**，同时避免算力重复空转，实测直接砍掉近 **30% 整机功耗**（每兆瓦产出提升 **65%+**）。
 3. **闲时显存变现 + 高峰秒级扩容，彻底告别算力闲置**：业务低谷时可在数秒内从空闲卡释放上百 GiB 显存给其他任务复用；流量突增时几秒内即可满血唤醒，甚至在不停服、零报错的前提下毫秒级动态重配计算角色，无需“杀进程重启等 8 分钟”。
 4. **长上下文显存增容与 7×24 生产级长稳**：通过无损权重瘦身与自动显存池化，让 24K 长文高并发场景实测并发上限与吞吐提升 **8%–11%**、零抢占零报错，并已通过 **30,000 次连续请求 100% 零报错** 生产级长稳验证（16 卡显存平台零泄漏）。
-5. **沉淀出一套可跨卡型、跨模型复用的自动优化工程体系**：不止服务于某一款卡或模型——全套 **自动选型诊断、场景压测、智能路由网关、31 源前沿情报雷达、异构硬件知识库与可视化控制台** 均已组件化，换到 Atlas A5、NVIDIA GPU 或其他大模型同样可以快速复制调优。
+5. **沉淀出一套可跨卡型、跨模型复用的自动优化工程体系**：不止服务于某一款卡或模型——全套 **自动选型诊断、场景压测、智能路由网关、33 源前沿情报雷达、异构硬件知识库与可视化控制台** 均已组件化，换到 Atlas A5、NVIDIA GPU 或其他大模型同样可以快速复制调优。
 
 ---
 
@@ -33,7 +33,7 @@
 
 | 公开仓库 | 职责定位 | Fork 建议 |
 | :--- | :--- | :--- |
-| **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、31 源前沿情报引擎、7 域结构化零依赖 SDK、纯 Rust PD 路由网关（[`router/README.md`](router/README.md)）与自适应四合一控制台 | **必 Fork** |
+| **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、33 源前沿情报引擎、7 域结构化零依赖 SDK、纯 Rust PD 路由网关（[`router/README.md`](router/README.md)）与自适应四合一控制台 | **必 Fork** |
 | **2. [`lightnateriver/open-op-wiki`（社区异构知识库）](https://github.com/lightnateriver/open-op-wiki)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例（含全套 Qwen4 A3/A5 案例）、无收益避坑账本与排障剧本 | **必 Fork** |
 | **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（唯一统一分支 `feat/qwen4-35b-a3b`） | **统一昇腾推理框架分支**：严格遵循 VA 上游 `HardwareProfile` 契约，以单一分支同时覆盖 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化栈（原生 ACLGraph + Persistent Triton + Slab L2 KV + `kv_both`）；其他机型或模型可直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
 
@@ -126,7 +126,7 @@ open-infer-rsi-lab/
 ├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
 ├── docs/          # 通用云推理白皮书、智能座舱白皮书、参考手册、错误码手册、离线控制台与技术专题
 ├── patches/       # 上游 RouteServer 生产级 Go 补丁集（0001–0004：sr-bring / quiesce-drain-rebind / auto-fanout / HoL 隔离）
-├── tests/         # 全量零加速卡 CPU 单元测试（227 项，由 .github/workflows/ci.yml 自动护航）
+├── tests/         # 全量零加速卡 CPU 单元测试（数量由 CI 实际执行结果为准，由 .github/workflows/ci.yml 自动护航）
 └── .agents/       # Agent 原子技能库（7 个标准 Skills）
 ```
 
