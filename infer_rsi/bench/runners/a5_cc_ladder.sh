@@ -100,7 +100,7 @@ else
   done
 fi
 for p in "${PORTS[@]}"; do
-  ok=0; for t in $(seq 1 360); do curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
+  ok=0; for t in $(seq 1 540); do curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
   [ "$ok" -eq 1 ] || { echo "FAIL_ENGINE_${p}"; tail -n 30 "$LOGD/"*.log | tail -n 60; exit 1; }
 done
 echo "READY_${RUN_ID}_ALL_ENGINES"
