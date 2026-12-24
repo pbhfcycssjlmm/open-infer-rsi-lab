@@ -221,8 +221,13 @@
               <td>修复残差门控模块硬件对齐与动态图分发问题，解锁 Atlas A5 单流解码与多并发双提速。</td>
             </tr>
             <tr>
-              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28161" target="_blank" rel="noopener">vllm-ascend#28161</a></td>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28171" target="_blank" rel="noopener">vllm-ascend#28171</a></td>
               <td><span class="badge badge-open">Open · 新提交</span></td>
+              <td>新增 2D 连续突发持久 Triton TextGR 算子（opt-in），A5 整模型 NPU 计算耗时直降 15.2%–16.0%、高并发吞吐 +9.7%、L1 零漂移。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28161" target="_blank" rel="noopener">vllm-ascend#28161</a></td>
+              <td><span class="badge badge-open">Open · CI 绿</span></td>
               <td>为昇腾 A5 开启融合分类采样能力，21 档实机验证 100% 逐 token 一致，采样提速最高 1.97×。</td>
             </tr>
             <tr>
