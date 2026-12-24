@@ -119,7 +119,12 @@ c = root / "config/route-server.yaml"; t = c.read_text()
 for pat in (r'(remote-schedule:\n\s+enabled:\s*)true', r'(fake-request:\n\s+enable:\s*)true', r'(enable-trace-token-log:\s*)true'):
     t = re.sub(pat, r'\1false', t)
 t = re.sub(r'(level:\s*)info', r'\1warn', t)
-sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: apc\n    - instance-role: decode\n      scheduler-name: abc6\n  remote-schedule:" if mode == "apc_abc6" else "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n        max-token-slack: 30000\n        short-prompt-max-load: 32000\n        express-lane-ratio: 0.40\n        express-overflow-load: 120000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n  remote-schedule:"
+if mode == "apc_abc6":
+    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: apc\n    - instance-role: decode\n      scheduler-name: abc6\n  remote-schedule:"
+elif mode == "sr_bring_a3_tuned":
+    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 2\n        backup-depth: 2\n        max-token-slack: 8192\n        short-prompt-max-load: 8192\n        express-lane-ratio: 0.20\n        express-overflow-load: 24000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 2\n        backup-depth: 2\n  remote-schedule:"
+else:
+    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n        max-token-slack: 30000\n        short-prompt-max-load: 32000\n        express-lane-ratio: 0.40\n        express-overflow-load: 120000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n  remote-schedule:"
 t, n = re.subn(r'  schedulers:\n.*?\n  remote-schedule:', sched, t, flags=re.S); assert n == 1; c.write_text(t)
 PY
   ENV_ROUTE_SERVER_CONFIG_PATH="$RS_ROOT/config" ENV_ROUTE_SERVER_LOG_PATH="$RS_ROOT/logs" "$RS_BIN" > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
