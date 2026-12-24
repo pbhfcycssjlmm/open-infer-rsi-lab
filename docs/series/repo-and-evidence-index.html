@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>开源仓库、研发进度与 Agent 查阅索引</title>
+<link rel="stylesheet" href="series.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">高质量大模型推理云服务 · 公开演进系列</a>
+    <nav class="site-nav" aria-label="系列导航">
+      <a href="index.html">初心、成绩与未来计划</a>
+      <a href="architecture-and-values.html">技术演进架构与研发价值观</a>
+      <a href="repo-and-evidence-index.html" class="active">开源仓库与 Agent 索引</a>
+    </nav>
+  </div>
+</header>
+
+<main class="page">
+  <article>
+    <div class="prose">
+      <h1 class="doc-title">开源仓库、研发进度与 Agent 查阅索引</h1>
+      <p class="doc-lead">前两篇文章只谈思考、设计与综合成绩。所有代码实现、开关说明、压测脚本、数据集透明口径与最新实验更新，全部沉淀在下面这几个公开仓库里——建议直接交给你的 Agent 按图索骥，也可以长期订阅为你的上游优质信息源。</p>
+      <div class="doc-meta">
+        <span>更新日期：2026-12-24</span>
+        <span>系列定位：人机共享索引页（极简路标，不重复抄写细节）</span>
+      </div>
+
+      <div class="authorship-note">
+        <strong>写作与审核声明：</strong>本索引页由人审核结构与边界、Agent 核对仓库链接与状态，确保每一条仓库路径真实可访问、无冗余垃圾，且与正在进行的实机实验保持同步更新。
+      </div>
+
+      <h2>一、核心开源仓库导航（欢迎订阅为上游信息源）</h2>
+      <p>我们把代码、编排基准、物理机理与生产路由拆成职责清晰、互不冗余的独立公开仓库。如果你的团队或 Agent 正在做大模型推理优化，把这四个入口纳入日常上游同步清单，就能第一时间拿到我们最新的正向突破与负结果排雷：</p>
+    </div>
+
+    <div class="wide">
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>公开仓库</th>
+              <th>职责分工</th>
+              <th>你的 Agent 可以直接去查什么</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="ref"><a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">pbhfcycssjlmm/vllm-ascend</a></td>
+              <td>引擎与算子 opt-in 优化栈（<code>a3/qwen4-35b-a3b</code>、<code>a5/qwen4-35b-a3b</code> 分支）</td>
+              <td>与社区主线平滑对齐的引擎改动、全部 opt-in 开关生命周期表、零卡单元测试以及对应上游 PR 补丁实现。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">pbhfcycssjlmm/open-infer-rsi-lab</a></td>
+              <td>研发控制面、基准评测、路由补丁与公开文档总仓</td>
+              <td>透明数据集口径规范、Auto-Bench 1.0 智驾座舱评测工具、Rust 轻量路由与 RouteServer V5 生产级三件套补丁（<code>patches/route_server/</code>）。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">lightnateriver/open-op-wiki</a></td>
+              <td>跨硬件/跨模型机理与负结果排雷知识库</td>
+              <td>每一条实机验证的硬件性能拐点、显存/通信/精度排障 Playbook，以及被证伪或回滚的负结果记录（最省算力的避坑指南）。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://gitcode.com/InferTurbo/mallm" target="_blank" rel="noopener">InferTurbo/mallm</a> &amp; <a href="https://gitcode.com/InferTurbo/RouteServer" target="_blank" rel="noopener">RouteServer</a></td>
+              <td>企业级引擎生态与 Go 路由底座</td>
+              <td>面向生产级大规模部署的框架能力集成与高性能调度网关底座，承接我们从轻量原型到重型生产系统的演进。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="prose">
+      <h2>二、当前研发进度总览（已完成 vs 进行中 vs 下一阶段）</h2>
+      <p>我们的实验与开源提交每天都在推进，下面坦诚标出截至 2026-12-24 的研发状态；进行中的项目一旦完成真机封板，会直接更新进上述 GitHub 仓库：</p>
+    </div>
+
+    <div class="wide">
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>研发方向</th>
+              <th>当前状态</th>
+              <th>核心实证与更新去向</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>阶段一 · A3 / A5 主干重基线与通用算子栈</strong></td>
+              <td><span class="badge badge-done">已实机验证</span></td>
+              <td>双代昇腾主干对齐、全量 2,374 题 MME 无损验证、A5 融合采样 PR（#28161）已提交并同步自有仓库。</td>
+            </tr>
+            <tr>
+              <td><strong>阶段一 · A5 持久算子第二轮 Profile-Optimize</strong></td>
+              <td><span class="badge badge-wip">研发进行中</span></td>
+              <td>微基准已验证关键路径最高 2.87× 硬件带宽跃升，正在实机完成端到端一致性与四档并发复测，验收后更新至 <code>vllm-ascend</code> 与上游 PR。</td>
+            </tr>
+            <tr>
+              <td><strong>阶段二 · 32卡跨机 SR-BRing &amp; 16卡自主潮汐自愈</strong></td>
+              <td><span class="badge badge-done">已实机验证</span></td>
+              <td>32 卡 10.96× 有效吞吐、16 卡 5,924/5,924 零错自主潮汐与 2.7ms 故障自愈已封板，补丁与指南已合入 <code>open-infer-rsi-lab</code> 与 <code>open-op-wiki</code>。</td>
+            </tr>
+            <tr>
+              <td><strong>阶段二 · NVIDIA H800 跨厂商 PD 与能效对照</strong></td>
+              <td><span class="badge badge-wip">研发进行中</span></td>
+              <td>已完成混合架构状态布局与共享内存优化，正在推进双池路由对照与真实功耗能效实测，出数后同步公开仓。</td>
+            </tr>
+            <tr>
+              <td><strong>阶段三 · 智能座舱公开基准（Auto-Bench 1.0）</strong></td>
+              <td><span class="badge badge-done">已实机验证</span></td>
+              <td>A3 / A5 双代 6 路 720P 环视、1M 抗头阻、200/200 零幻觉车控与三架构分级选型已完成并开源。</td>
+            </tr>
+            <tr>
+              <td><strong>下一阶段 · 真实智驾流量、产品形态与千卡大集群</strong></td>
+              <td><span class="badge badge-next">计划与合作征集中</span></td>
+              <td>期待与手握真实场景、集群或新模型资源的伙伴联合落地，共建自动化推理云服务产品形态。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="prose">
+      <h2>三、新一代与老一代文档演进交接</h2>
+      <p>本系列三篇 HTML 文档是面向外部读者的<strong>新一代统一对外输出</strong>。待整体审阅定稿后，原有分散的多份旧版说明文档将统一进入退役归档状态，仅保留单一公开事实真源与机器可读基准文件供 Agent 检索，避免多份文档漂移：</p>
+      <ul>
+        <li><strong>总入口与综合成绩</strong>：由 <a href="index.html">《初心、成绩与未来计划》</a> 统一承载（取代分散的旧版客户白皮书综述）。</li>
+        <li><strong>方法论、信息源与 RSI 体系</strong>：由 <a href="architecture-and-values.html">《技术演进架构与研发价值观》</a> 统一承载。</li>
+        <li><strong>底层数据集口径与具体实现细节</strong>：直接归口至 <a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab/tree/main/docs/references" target="_blank" rel="noopener">open-infer-rsi-lab/docs/references/</a>、<a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">vllm-ascend</a> 与 <a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">open-op-wiki</a>，交由读者的 Agent 按需检索与自动化复现。</li>
+      </ul>
+
+      <div class="next-links">
+        <a class="next-link" href="index.html">
+          <div class="nl-title">← 返回：初心、成绩与未来计划</div>
+          <p class="nl-desc">从头阅读我们的初心、三阶段演进成绩图表、PR 表格与合作愿景。</p>
+        </a>
+        <a class="next-link" href="architecture-and-values.html">
+          <div class="nl-title">← 返回：技术演进架构与研发价值观</div>
+          <p class="nl-desc">阅读我们认可的前沿信息源、取舍准则与自动优化工程体系反思。</p>
+        </a>
+      </div>
+    </div>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-24）</span>
+  <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
+</footer>
+</body>
+</html>

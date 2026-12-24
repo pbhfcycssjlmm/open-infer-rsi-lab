@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>初心、成绩与未来计划 · 高质量大模型推理云服务演进纪实</title>
+<link rel="stylesheet" href="series.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">高质量大模型推理云服务 · 公开演进系列</a>
+    <nav class="site-nav" aria-label="系列导航">
+      <a href="index.html" class="active">初心、成绩与未来计划</a>
+      <a href="architecture-and-values.html">技术演进架构与研发价值观</a>
+      <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>
+    </nav>
+  </div>
+</header>
+
+<main class="page">
+  <article>
+    <div class="prose">
+      <h1 class="doc-title">初心、成绩与未来计划</h1>
+      <p class="doc-lead">我们为什么做大模型推理优化，一路上踩过哪些坑、拿到哪些真成绩，还有哪些明显不足，以及下一阶段想和大家一起做成什么。</p>
+      <div class="doc-meta">
+        <span>更新日期：2026-12-24</span>
+        <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
+        <span>系列定位：总入口篇（只谈思考、设计与综合实证）</span>
+      </div>
+
+      <div class="authorship-note">
+        <strong>写作与审核声明：</strong>本系列文章的核心思想、演进脉络、边界反思与取舍判断均由人亲笔确立；具体实验数据核对、图表绘制与仓库链接索引由 Agent 辅助补全；最终对外发出前已由人从头至尾完整审读一遍。我们尽量把话说实、把图画清，绝不向社区倾倒无意义的冗余文字。另外，本篇面向人类读者，不堆砌底层代码、命令参数与算子实现细节——如果你或你的 Agent 想查源码、复现脚本和逐项实测日志，可以直接前往文末推荐的 <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
+      </div>
+
+      <h2>写在前面：我们的初心是什么？</h2>
+      <p>如果把这段时间所有折腾压缩成一句话，我们的初心其实非常朴素：<strong>做出真正高质量的大模型推理云服务</strong>。</p>
+      <p>什么叫“高质量”？在真实上线之前，大家最容易盯着一张单机离线跑分表看峰值吞吐。但只要真正面对过在线业务，就会很快意识到，客户为云服务买单时关心的是四件更接地气的事：<strong>高峰期首字不要超时、吐字节奏不要忽快忽慢、任何优化都不能悄悄伤精度、以及同样一笔电费和算力预算下能稳稳多扛几倍真实用户</strong>。</p>
+      <p>带着这颗初心，我们的研发自然走过了三个递进阶段：先在社区版本上把<strong>通用单机底座</strong>打牢打快；再把目光从单机抬到集群，围绕<strong>通用商业云场景的 PD 分离</strong>深挖吞吐、弹性与能效；最近，又进一步走到对时延和确定性最苛刻的<strong>智能驾驶与智能座舱场景</strong>，做了一轮面向真实车队云的设计与实证。眼下不少实验仍在热火朝天地进行中，我们把每个阶段的<strong>研发状态、实机成绩、坦诚不足与上游 PR 支撑</strong>一并摊开来讲。</p>
+
+      <div class="status-row">
+        <span class="badge badge-done">阶段一：单机底座已实机验证（新一轮算子调优持续推进中）</span>
+        <span class="badge badge-done">阶段二：PD 分离与潮汐弹性已实机验证（跨硬件 H800 联调进行中）</span>
+        <span class="badge badge-done">阶段三：智驾座舱公开基准已实机验证</span>
+        <span class="badge badge-next">下一阶段：真实智驾流量、产品形态与大集群运营</span>
+      </div>
+
+      <div class="stage-head">
+        <h2>第一阶段：在社区版本之上，把通用单机底座做到稳且优</h2>
+      </div>
+      <div class="status-row">
+        <span class="badge badge-done">已实机验证：昇腾 Atlas A3 / A5 主干与无损门禁</span>
+        <span class="badge badge-wip">持续研发中：Atlas A5 持久算子二轮调优与上游对齐</span>
+      </div>
+
+      <h3>我们想做什么</h3>
+      <p>在谈任何集群调度之前，单机引擎本身必须过硬。如果单卡的图编译动辄卡几十秒、关键算子在硬件上跑不满带宽、或者一上长上下文与投机解码就出现隐性精度漂移，上层调度写得再漂亮也是空中楼阁。所以第一阶段的目标很明确：<strong>直接基于开源社区主线版本，在通用框架层与算子层做无损、可开关（opt-in）的系统优化，把基础通用技术 Bench 推到单机最优，同时保证生产级可用性</strong>。</p>
+
+      <h3>我们做了什么</h3>
+      <p>这一阶段我们没有去魔改一套与社区割裂的私有分支，而是沿着社区最新演进路线（全面转向新一代原生图执行与执行器架构），围绕真实 Profiling 暴露出的物理瓶颈逐个击破：修复了混合架构与量化路径上的关键对齐和内存隐患；清理了投机解码和纯预填充路径上的冗余计算与死权重；补齐了新一代硬件（Atlas A5）上缺失的融合采样与关键算子加速能力；同时建立起一套一票否决的精度守门体系——任何改动想进主线，必须通过全量 2,374 题 MME 零抽样无损检验，绝不拿精度换速度。</p>
+
+      <h3>综合成绩表现</h3>
+      <p>单机底座的收益非常扎实，而且平滑跨越了两代昇腾硬件：在 <strong>Atlas A3（910C）</strong> 上，新一代纯原生图栈将静态图捕获耗时缩短了一个数量级（从 41s 压至 4s），单卡直通 1M 百万上下文无张量并行通信税，全量 MME 无损守在基准均值 ±2σ 带内（开启深度思考模式更在保持 97.3% 一致性的前提下提速 6.98×、总耗电直降 80.3%）；在 <strong>Atlas A5（950DT）</strong> 上，同套无损方法论顺利跑通并对齐最新社区主线，单卡峰值达到 9,439 tok/s，单机 8 卡离线洪峰达 71,599 tok/s（13.18M tok/MW），单卡 246K 长文全程保持 220+ tok/s/u 恒定解码与 100% 捞针准确；就在最近一次社区主线重基线与算子对齐中，单流解码时延又继续下探 10.6%，多并发首字中位延迟压低 15.5%。</p>
+    </div>
+
+    <div class="wide">
+      <figure class="figure-box">
+        <div class="figure-title">图 1 · 从社区基线到三阶段无损演进前沿（含主动否决与回滚点）</div>
+        <div class="figure-sub">参照“阶梯前沿 + 坦诚标红否决点”的可视化思路，呈现昇腾 Atlas A3 / A5 上从单机底座到多机 PD 与座舱场景的实机无损增益轨迹（纵轴为相对社区默认基线的综合达标吞吐倍率，全部严守全量 MME 无损门禁）。</div>
+        <svg viewBox="0 0 980 390" role="img" aria-label="三阶段无损演进前沿阶梯图">
+          <rect x="0" y="0" width="980" height="390" fill="#ffffff"/>
+          <!-- Subtle stage background bands -->
+          <rect x="68" y="42" width="290" height="286" fill="#f4f8fb"/>
+          <rect x="358" y="42" width="340" height="286" fill="#f2faf8"/>
+          <rect x="698" y="42" width="256" height="286" fill="#fcf8f2"/>
+          <!-- Stage headers -->
+          <text x="213" y="59" text-anchor="middle" font-size="13" font-weight="700" fill="#163a5f">阶段一：通用单机底座</text>
+          <text x="528" y="59" text-anchor="middle" font-size="13" font-weight="700" fill="#0f766e">阶段二：PD 分离与弹性潮汐</text>
+          <text x="826" y="59" text-anchor="middle" font-size="13" font-weight="700" fill="#9a5b13">阶段三：智驾座舱多模态</text>
+          <!-- Vertical stage dividers -->
+          <line x1="358" y1="42" x2="358" y2="328" stroke="#d5dce4" stroke-dasharray="4 4"/>
+          <line x1="698" y1="42" x2="698" y2="328" stroke="#d5dce4" stroke-dasharray="4 4"/>
+          <!-- Horizontal gridlines (1x, 2x, 4x, 6x, 8x, 10x, 11x) -->
+          <g stroke="#ece9e1" stroke-width="1">
+            <line x1="68" y1="305" x2="954" y2="305"/>
+            <line x1="68" y1="255" x2="954" y2="255"/>
+            <line x1="68" y1="205" x2="954" y2="205"/>
+            <line x1="68" y1="155" x2="954" y2="155"/>
+            <line x1="68" y1="105" x2="954" y2="105"/>
+          </g>
+          <!-- Baseline dashed reference -->
+          <line x1="68" y1="305" x2="954" y2="305" stroke="#b45309" stroke-width="1.5" stroke-dasharray="6 4"/>
+          <text x="946" y="298" text-anchor="end" font-size="11.5" font-weight="600" fill="#9a5b13">社区 Stock 默认基线 (1.0×)</text>
+          <!-- Axes -->
+          <line x1="68" y1="42" x2="68" y2="328" stroke="#8b929e" stroke-width="1.2"/>
+          <line x1="68" y1="328" x2="954" y2="328" stroke="#8b929e" stroke-width="1.2"/>
+          <!-- Y labels -->
+          <g font-size="11.5" fill="#646b78" text-anchor="end">
+            <text x="60" y="309">1.0×</text>
+            <text x="60" y="259">2.0×</text>
+            <text x="60" y="209">4.0×</text>
+            <text x="60" y="159">6.5×</text>
+            <text x="60" y="109">10.0×</text>
+          </g>
+          <text x="18" y="190" transform="rotate(-90 18 190)" text-anchor="middle" font-size="12" font-weight="600" fill="#3d434f">无损综合吞吐 / 场景提速倍率</text>
+          <!-- Step frontier path (Stage 1 + Stage 2) -->
+          <path d="M 92 305 L 155 305 L 155 292 L 222 292 L 222 276 L 315 276 L 315 262 L 405 262 L 405 225 L 510 225 L 510 164 L 620 164 L 620 100 L 688 100" fill="none" stroke="#163a5f" stroke-width="2.6" stroke-linejoin="round"/>
+          <!-- Stage 3 independent cockpit branch -->
+          <path d="M 718 170 L 845 170 L 845 128 L 936 128" fill="none" stroke="#0f766e" stroke-width="2.4" stroke-dasharray="5 3"/>
+          <!-- Accepted Milestone Dots -->
+          <g fill="#0f766e" stroke="#ffffff" stroke-width="1.6">
+            <circle cx="92" cy="305" r="5"/>
+            <circle cx="155" cy="292" r="5"/>
+            <circle cx="222" cy="276" r="5"/>
+            <circle cx="315" cy="262" r="5"/>
+            <circle cx="405" cy="225" r="5.5"/>
+            <circle cx="510" cy="164" r="5.5"/>
+            <circle cx="620" cy="100" r="6"/>
+            <circle cx="755" cy="170" r="5.5"/>
+            <circle cx="845" cy="128" r="5.5"/>
+            <circle cx="918" cy="128" r="5.5"/>
+          </g>
+          <!-- Rejected / Reverted Trial Crosses (Honest Gating) -->
+          <g stroke="#b91c1c" stroke-width="2" stroke-linecap="round">
+            <path d="M188 313 l7 7 m0 -7 l-7 7"/>
+            <path d="M272 287 l7 7 m0 -7 l-7 7"/>
+            <path d="M462 246 l7 7 m0 -7 l-7 7"/>
+            <path d="M792 215 l7 7 m0 -7 l-7 7"/>
+          </g>
+          <!-- Callout annotations -->
+          <g font-size="11.5" fill="#181a1f">
+            <rect x="82" y="232" width="128" height="22" rx="4" fill="#fff" stroke="#cfd8e3"/>
+            <text x="146" y="247" text-anchor="middle">M1: 原生图栈+MTP</text>
+            <line x1="146" y1="254" x2="155" y2="287" stroke="#64748b" stroke-width="1"/>
+
+            <rect x="196" y="198" width="148" height="22" rx="4" fill="#fff" stroke="#cfd8e3"/>
+            <text x="270" y="213" text-anchor="middle">M2: A5 对齐+TextGR 1.15×</text>
+            <line x1="295" y1="220" x2="313" y2="257" stroke="#64748b" stroke-width="1"/>
+
+            <rect x="372" y="182" width="132" height="22" rx="4" fill="#fff" stroke="#b9dfd8"/>
+            <text x="438" y="197" text-anchor="middle">M3: A3 16卡 +54%</text>
+            <line x1="418" y1="204" x2="407" y2="220" stroke="#0f766e" stroke-width="1"/>
+
+            <rect x="392" y="122" width="180" height="22" rx="4" fill="#fff" stroke="#b9dfd8"/>
+            <text x="482" y="137" text-anchor="middle">M4: A3 洪峰 6.11× / A5 3.29×</text>
+            <line x1="496" y1="144" x2="508" y2="159" stroke="#0f766e" stroke-width="1"/>
+
+            <rect x="486" y="70" width="202" height="22" rx="4" fill="#eaf6f4" stroke="#0f766e"/>
+            <text x="587" y="85" text-anchor="middle" font-weight="700" fill="#0f766e">M5: A5 32卡 SR-BRing 10.96×</text>
+            <line x1="604" y1="92" x2="616" y2="98" stroke="#0f766e" stroke-width="1"/>
+
+            <rect x="720" y="182" width="144" height="22" rx="4" fill="#fff" stroke="#e4cfa8"/>
+            <text x="792" y="197" text-anchor="middle">M6: 6路720P 4.02×</text>
+            <line x1="768" y1="182" x2="757" y2="174" stroke="#9a5b13" stroke-width="1"/>
+
+            <rect x="752" y="84" width="194" height="22" rx="4" fill="#fbf4e8" stroke="#9a5b13"/>
+            <text x="849" y="99" text-anchor="middle" font-weight="700" fill="#9a5b13">M7: 前缀卫生 6.76× / FC 100%</text>
+            <line x1="849" y1="106" x2="846" y2="123" stroke="#9a5b13" stroke-width="1"/>
+          </g>
+          <!-- Rejected labels -->
+          <g font-size="11" fill="#a82828">
+            <text x="192" y="346" text-anchor="middle">× 拒默开有损图压</text>
+            <text x="276" y="317" text-anchor="middle">× A5小批强开回滚</text>
+            <text x="466" y="275" text-anchor="middle">× 静态裸切丢包淘汰</text>
+            <text x="796" y="242" text-anchor="middle">× ViT抓图无增益淘汰</text>
+          </g>
+          <!-- Legend -->
+          <g font-size="11.5" fill="#3d434f">
+            <line x1="72" y1="22" x2="98" y2="22" stroke="#163a5f" stroke-width="2.6"/>
+            <text x="104" y="26">无损实机演进前沿</text>
+            <circle cx="242" cy="22" r="4.5" fill="#0f766e"/>
+            <text x="252" y="26">验收通过里程碑</text>
+            <path d="M366 18 l7 7 m0 -7 l-7 7" stroke="#b91c1c" stroke-width="2"/>
+            <text x="380" y="26">门禁否决 / 实测回滚（防退化与精度妥协）</text>
+            <line x1="636" y1="22" x2="662" y2="22" stroke="#0f766e" stroke-width="2.2" stroke-dasharray="5 3"/>
+            <text x="668" y="26">垂类座舱场景提速（独立口径）</text>
+          </g>
+          <!-- X axis stage caption -->
+          <text x="511" y="374" text-anchor="middle" font-size="12" fill="#646b78">演进阶段（全周期坚持零精度妥协与真机实证）</text>
+        </svg>
+        <figcaption class="figure-cap">注：图中每一点均来自昇腾真机实测而非仿真估算；阶段三为座舱多模态垂类提速倍率（独立于通用多租户口径，以虚线区分）。敢把被回滚、被门禁挡掉的试验画在图上，是为了说明我们不追“纸面加速”。</figcaption>
+      </figure>
+    </div>
+
+    <div class="prose">
+      <div class="reflect-box">
+        <h4>阶段一的不足与演进动因</h4>
+        <p>做到单机最优之后，我们很快撞上了三堵单机层无论如何绕不开的墙：第一，在线混跑时，一条长上下文预填充就会把同卡上几十路正在流畅吐字的短解码拖出百毫秒级抖动；第二，当多租户共享前缀工作集超过单卡显存时，随机或盲目路由会让前缀缓存命中率断崖坍塌；第三，线上早晚洪峰与凌晨低谷落差超过 3×，固定不变的静态进程白白在低谷烧电。于是，我们自然迈入了第二阶段——面向商业价值的 PD 分离深挖。</p>
+      </div>
+    </div>
+
+    <div class="wide">
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>阶段一 · 核心社区 PR / RFC</th>
+              <th>状态</th>
+              <th>核心贡献与技术支撑（具体源码与单测见链接）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/25901" target="_blank" rel="noopener">vllm-ascend#25901</a></td>
+              <td><span class="badge badge-merged">已合入 Merged</span></td>
+              <td>修复 W4A8 MoE 在非专家并行下的张量并行尺寸与激活回退问题，扫清主干基础正确性障碍。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/26755" target="_blank" rel="noopener">vllm-ascend#26755</a></td>
+              <td><span class="badge badge-open">Open · Approved</span></td>
+              <td>优化混合线性注意力预填充边界状态转置，消除整段序列的非必要张量搬运。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/26978" target="_blank" rel="noopener">vllm-ascend#26978</a></td>
+              <td><span class="badge badge-open">官方追踪</span></td>
+              <td>联合署名统一 DFlash2 分组因果卷积算子（源自 #26961 协同演进），服务昇腾主路径。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/26668" target="_blank" rel="noopener">vllm-ascend#26668</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26670" target="_blank" rel="noopener">#26670</a></td>
+              <td><span class="badge badge-open">Open · A5 实证</span></td>
+              <td>修复残差门控模块硬件对齐与动态图分发问题，解锁 Atlas A5 单流解码与多并发双提速。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28161" target="_blank" rel="noopener">vllm-ascend#28161</a></td>
+              <td><span class="badge badge-open">Open · 新提交</span></td>
+              <td>为昇腾 A5 开启融合分类采样能力，21 档实机验证 100% 逐 token 一致，采样提速最高 1.97×。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27404" target="_blank" rel="noopener">vllm-ascend#27404</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26964" target="_blank" rel="noopener">#26964</a></td>
+              <td><span class="badge badge-open">Open · 官方追踪</span></td>
+              <td>解码期共享专家门控融合与投机草稿本地 argmax 归约，压低小批量解码延迟。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27199" target="_blank" rel="noopener">vllm-ascend#27199</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27244" target="_blank" rel="noopener">#27244</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27324" target="_blank" rel="noopener">#27324</a></td>
+              <td><span class="badge badge-open">官方追踪</span></td>
+              <td>消除冗余设备到主机长度拷贝、修复超长序列偏移溢出，并剪枝不可达的投机解码静态图。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm/pull/76705" target="_blank" rel="noopener">vllm#76705</a> / <a href="https://gitcode.com/Ascend/torchair/pull/4342" target="_blank" rel="noopener">torchair#4342</a></td>
+              <td><span class="badge badge-open">Open · CI 绿</span></td>
+              <td>补齐上游 MRV2 纯预填充跳过冗余投机校验的缺口；规范跨进程静态核缓存哈希复现。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="prose">
+      <div class="stage-head">
+        <h2>第二阶段：面向通用商业价值，在 PD 分离场景下深挖</h2>
+      </div>
+      <div class="status-row">
+        <span class="badge badge-done">已实机验证：昇腾 A3 16卡 &amp; A5 32卡跨机 / 16卡自主潮汐自愈</span>
+        <span class="badge badge-wip">持续研发中：NVIDIA H800 跨厂商 PD 与能效对照验证</span>
+      </div>
+
+      <h3>我们想做什么</h3>
+      <p>当一个推理集群真正对外卖商业云服务，核心指标就不再是“一张卡跑多快”，而是<strong>在严格首字（TTFT）与吐字（TPOT）SLA 红线内，整群每张卡、每兆瓦电费能稳定承接多少并发用户</strong>。在 PD（Prefill / Decode）分离架构里，我们盯住了四个直接决定云服务毛利和稳定性的真问题：第一，多租户大工作集下的跨机前缀缓存坍塌与热点单卡打爆；第二，早晚潮汐流量剧变时，固定 P/D 比例造成的半边排队、半边空转；第三，租户规模突破 HBM 显存墙后的断崖式重算；第四，低谷算力如何秒级释出混部、突发洪峰如何零丢包接管。</p>
+
+      <h3>我们做了什么</h3>
+      <p>围绕这四个问题，我们提出并实机验证了一组环环相扣的系统设计（具体实现已全部开源沉淀在我们的核心仓库中，供读者与 Agent 随时检阅）：</p>
+      <ul>
+        <li><strong>非对称双池协同路由与零旋钮在线相变（SR-BRing）</strong>：看透 Prefill 和 Decode 在物理代价上的根本不对称——Prefill 漏缓存要重算整段上下文，宁可多排一点队也要死守亲和缓存；Decode 则以低抖动流畅吐字为先，主卡一满就应借道空闲卡，洪峰一过自动归位。更进一步，路由层通过在线滑动窗口自动感知“多租户长尾”与“全员共享热点”的流量相变，热点来时自动多副本扇出、热点退时自动撤防，运维人员无需手工拧旋钮。</li>
+        <li><strong>原地双角色热切换、两阶段优雅排空与闭环自主潮汐</strong>：打通单实例双向 KV 传输后，一张卡不需要杀进程、也不需要 40 秒冷重建，就能原地完成 Prefill 与 Decode 角色切换。为了做到“不停流、零丢包”，我们设计了两阶段优雅排空（先围栏禁新流、无锁等在途完成、再亚毫秒切角色），并在此之上构建了闭环潮汐控制器——流量起伏甚至某台 Decode 节点突发故障离场时，集群能自动把冗余卡切过去补位。</li>
+        <li><strong>二级主机内存 KV 池与秒级热休眠</strong>：当活跃租户总上下文超出显存物理容量时，通过锁页整页拼接的主机内存二级池托住多轮命中率；闲时 1–3 秒热休眠释放数十 GiB 干净显存去跑离线任务变现，高峰 2–5 秒暖唤醒满血归队。</li>
+        <li><strong>跨硬件验证（进行中）</strong>：这套调度与路由思想并不绑定单一芯片，我们正在同步推进 NVIDIA H800 集群上的跨厂商联合实测，以检验同一套生产级路由在异构算力上的普适价值（最新进展将持续同步至核心 GitHub 仓库）。</li>
+      </ul>
+
+      <h3>综合成绩表现</h3>
+      <p>在真实多机集群上，这一阶段的商业价值回报是数量级的：在 <strong>Atlas A3（16 卡）</strong> 上，120 租户 24K 多租户云场景实现每卡 393.8 tok/s（+54.0% 吞吐、尾延近腰斩），多租户洪峰能效跃升至基线的 6.11×（4.73M tok/MW），短文逼近单卡千 tok/s 天花板（7.60M tok/MW），并拿下连续 30,000 请求 100.00% 零错长稳；在 <strong>Atlas A5（32 卡 4 机跨节点）</strong> 上，高偏斜多租户洪峰有效吞吐达到社区默认亲和基线的 <strong>10.96×</strong>（176.0 vs 16.1 QPS），TTFT P95 尾延迟直降 <strong>16.31×</strong>；就在刚完成的 <strong>16 卡跨双机不停流自主潮汐与故障自愈</strong>实测中，连续 5,924 次请求 100% 零错误，期间集群无人值守完成 20 次跨机优雅排空角色切换，在线摘除故障节点仅耗时 2.7ms 接管、52–100ms 内 4 卡自动补位，业务全程无感知。</p>
+    </div>
+
+    <div class="wide">
+      <figure class="figure-box">
+        <div class="figure-title">图 2 · 商业在线流量下的有效达标吞吐对照（效仿“理想 100% 达标线”视角）</div>
+        <div class="figure-sub">左图：昇腾 Atlas A5 跨机多租户与共享相变实测有效吞吐对照（社区默认亲和基线 vs 我方 SR-BRing V5 全栈，全量 0 错）；右图：16 卡跨双机不停流自主潮汐与故障自愈四阶段实测表现（5,924/5,924 零错）。</div>
+        <svg viewBox="0 0 1000 364" role="img" aria-label="有效达标吞吐与自主潮汐故障自愈实测图">
+          <rect x="0" y="0" width="1000" height="364" fill="#ffffff"/>
+          <!-- Left Panel: Goodput vs Offered Load -->
+          <text x="20" y="24" font-size="13.5" font-weight="700" fill="#181a1f">有效达标吞吐 vs 压测到达负载（32卡 / 16卡跨机）</text>
+          <line x1="22" y1="44" x2="46" y2="44" stroke="#1d4ed8" stroke-width="2.6"/>
+          <text x="52" y="48" font-size="11.5" fill="#181a1f">我方 SR-BRing V5 全栈</text>
+          <line x1="196" y1="44" x2="220" y2="44" stroke="#64748b" stroke-width="2.2"/>
+          <text x="226" y="48" font-size="11.5" fill="#525866">社区默认基线</text>
+          <!-- Left grid -->
+          <g stroke="#ece9e1" stroke-width="1">
+            <line x1="68" y1="304" x2="555" y2="304"/>
+            <line x1="68" y1="250" x2="555" y2="250"/>
+            <line x1="68" y1="196" x2="555" y2="196"/>
+            <line x1="68" y1="142" x2="555" y2="142"/>
+            <line x1="68" y1="88" x2="555" y2="88"/>
+          </g>
+          <line x1="68" y1="64" x2="68" y2="304" stroke="#8b929e" stroke-width="1.2"/>
+          <line x1="68" y1="304" x2="555" y2="304" stroke="#8b929e" stroke-width="1.2"/>
+          <!-- Ideal 100% compliant diagonal -->
+          <line x1="68" y1="304" x2="520" y2="74" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <text x="278" y="172" transform="rotate(-27 278 172)" font-size="11" fill="#64748b">理想 100% 达标线</text>
+          <!-- Y labels left -->
+          <g font-size="11" fill="#646b78" text-anchor="end">
+            <text x="60" y="308">0</text>
+            <text x="60" y="254">50</text>
+            <text x="60" y="200">100</text>
+            <text x="60" y="146">150</text>
+            <text x="60" y="92">200</text>
+          </g>
+          <text x="18" y="186" transform="rotate(-90 18 186)" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3d434f">有效达标吞吐 (QPS)</text>
+          <!-- X labels left -->
+          <g font-size="11" fill="#646b78" text-anchor="middle">
+            <text x="132" y="322">16卡 回跳</text>
+            <text x="236" y="322">16卡 Zipf</text>
+            <text x="340" y="322">16卡 座舱</text>
+            <text x="438" y="322">32卡 Zipf</text>
+            <text x="526" y="322">32卡 座舱</text>
+          </g>
+          <!-- Our solution line -->
+          <polyline fill="none" stroke="#1d4ed8" stroke-width="2.8" points="132,221 236,175 340,157 438,114 526,68"/>
+          <g fill="#1d4ed8" stroke="#ffffff" stroke-width="1.6">
+            <circle cx="132" cy="221" r="4.5"/>
+            <circle cx="236" cy="175" r="4.5"/>
+            <circle cx="340" cy="157" r="4.5"/>
+            <circle cx="438" cy="114" r="5"/>
+            <circle cx="526" cy="68" r="5.5"/>
+          </g>
+          <!-- Baseline line -->
+          <polyline fill="none" stroke="#64748b" stroke-width="2.2" points="132,235 236,265 340,180 438,287 526,181"/>
+          <g fill="#64748b" stroke="#ffffff" stroke-width="1.5">
+            <circle cx="132" cy="235" r="4"/>
+            <circle cx="236" cy="265" r="4.5"/>
+            <circle cx="340" cy="180" r="4"/>
+            <circle cx="438" cy="287" r="5"/>
+            <circle cx="526" cy="181" r="4.5"/>
+          </g>
+          <!-- Callout badges left -->
+          <rect x="334" y="54" width="176" height="24" rx="5" fill="#edf3f8" stroke="#1d4ed8"/>
+          <text x="422" y="70" text-anchor="middle" font-size="11.5" font-weight="700" fill="#163a5f">32卡峰值 222.1 QPS (0错)</text>
+          <rect x="266" y="102" width="154" height="24" rx="5" fill="#eaf6f4" stroke="#0f766e"/>
+          <text x="343" y="118" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">Zipf 176.0 vs 16.1 (10.96×)</text>
+          <rect x="280" y="268" width="210" height="22" rx="4" fill="#f8fafc" stroke="#94a3b8"/>
+          <text x="385" y="283" text-anchor="middle" font-size="11" fill="#475569">基线热点坍塌：16.1 QPS / 尾延 27.9s</text>
+
+          <!-- Divider -->
+          <line x1="580" y1="16" x2="580" y2="344" stroke="#e4e1d8"/>
+
+          <!-- Right Panel: 16-Die Autonomous Tidal + Real Fault-Leave -->
+          <text x="600" y="24" font-size="13.5" font-weight="700" fill="#181a1f">16 卡跨双机不停流自主潮汐与故障自愈</text>
+          <text x="600" y="46" font-size="11.5" fill="#646b78">全程 5,924 / 5,924 零错 · 20/20 优雅排空 · 故障 2.7ms 摘除</text>
+          <g font-size="11.5">
+            <text x="600" y="96" font-weight="600" fill="#181a1f">P1 预填充涌浪</text>
+            <rect x="706" y="83" width="42" height="19" rx="4" fill="#163a5f"/>
+            <text x="756" y="97" fill="#3d434f">18.2 QPS · TPOT95 15.9ms · 0错</text>
+
+            <text x="600" y="148" font-weight="600" fill="#181a1f">P2 解码洪峰</text>
+            <rect x="706" y="135" width="256" height="19" rx="4" fill="#0f766e"/>
+            <text x="716" y="149" fill="#ffffff" font-weight="700">119.2 QPS · 4卡自动 P→D (6ms 排空)</text>
+
+            <text x="600" y="200" font-weight="600" fill="#181a1f">P3 预填充回跳</text>
+            <rect x="706" y="187" width="84" height="19" rx="4" fill="#163a5f"/>
+            <text x="798" y="201" fill="#3d434f">38.2 QPS · 自动回切 · 0错</text>
+
+            <text x="600" y="252" font-weight="600" fill="#a82828">P4 节点故障摘除</text>
+            <rect x="706" y="239" width="256" height="19" rx="4" fill="#1d4ed8"/>
+            <text x="716" y="253" fill="#ffffff" font-weight="700">107.6 QPS · 2.7ms 摘除 + 52ms 自愈</text>
+          </g>
+          <rect x="600" y="286" width="388" height="50" rx="8" fill="#eaf6f4" stroke="#b9dfd8"/>
+          <text x="614" y="306" font-size="11.5" font-weight="700" fill="#0f766e">真实在线故障自愈闭环（全程不中断任何请求）：</text>
+          <text x="614" y="325" font-size="10.5" fill="#3d434f">Decode 节点离场后，4 张弹性卡 52–100ms 补位，1,784 请求 0 错。</text>
+        </svg>
+        <figcaption class="figure-cap">注：左图数据全部采自 Atlas A5 16 卡与 32 卡跨节点真机实测（2,560–3,840 请求全量零错）；右图为 16 卡跨双机不停流自主潮汐与真实故障摘除实测结果（5,924/5,924 零错）。</figcaption>
+      </figure>
+    </div>
+
+    <div class="prose">
+      <div class="reflect-box">
+        <h4>阶段二的不足与演进动因</h4>
+        <p>通用云的吞吐、能效与弹性答卷越做越硬，但当我们把目光投向真实行业落地——尤其是<strong>智能驾驶与智能座舱</strong>时，很快发现了新的硬骨头：车端语音指令要求亚秒级首字且绝不能出现“口头说空调已打开、实际没调工具”的假执行幻觉；多路高清环视视频流和几十万字车书复盘混跑时，头阻效应比通用对话更凶猛；很多车企还把实时车速、经纬度拼在提示词最开头，白白把 90% 前缀缓存洗成零。通用云方案不能直接照搬，于是我们进入了第三阶段。</p>
+      </div>
+    </div>
+
+    <div class="wide">
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>阶段二 · 核心社区 PR / RFC 与开源补丁</th>
+              <th>状态</th>
+              <th>核心贡献与技术支撑（具体源码与压测见仓库）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28075" target="_blank" rel="noopener">vllm-ascend#28075</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27719" target="_blank" rel="noopener">#27719</a></td>
+              <td><span class="badge badge-open">Open · CI 绿</span></td>
+              <td>在昇腾 A5（MemFabric）与 A3（Mooncake）上原生打通双向角色（kv_both），解锁原地 P↔D 活迁移。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27287" target="_blank" rel="noopener">vllm-ascend#27287</a> / <a href="https://github.com/vllm-project/router/issues/741" target="_blank" rel="noopener">router#741</a></td>
+              <td><span class="badge badge-rfc">PR + RFC</span></td>
+              <td>提出状态非对称有界负载前缀亲和路由与暖影回归策略，根治多租户热点坍塌。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab/tree/main/patches/route_server" target="_blank" rel="noopener">RouteServer V5 三件套</a></td>
+              <td><span class="badge badge-done">开源已验证</span></td>
+              <td>面向生产级 Go 网关的零旋钮 SR-BRing 调度、两阶段优雅排空热切与闭环自主潮汐控制器补丁系列。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27820" target="_blank" rel="noopener">vllm-ascend#27820</a></td>
+              <td><span class="badge badge-open">Open</span></td>
+              <td>可开关锁页整页拼接二级主机内存 KV 池，突破单卡显存墙实现最高 9× 多轮回载提速。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27575" target="_blank" rel="noopener">vllm-ascend#27575</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26135" target="_blank" rel="noopener">#26135</a></td>
+              <td><span class="badge badge-open">Open · CI 绿</span></td>
+              <td>完善静态图休眠释放与原生图重捕生命周期，支撑秒级释放显存与零重编唤醒。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28024" target="_blank" rel="noopener">vllm-ascend#28024</a> / <a href="https://github.com/vllm-project/vllm/pull/75865" target="_blank" rel="noopener">vllm#75865</a></td>
+              <td><span class="badge badge-open">Open</span></td>
+              <td>修复远程 KV 拉取故障后的陈旧端点元数据失效与稀疏保留分块截断问题，守住跨机长稳。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27242" target="_blank" rel="noopener">vllm-ascend#27242</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27243" target="_blank" rel="noopener">#27243</a></td>
+              <td><span class="badge badge-open">Open</span></td>
+              <td>修复混合 Mamba 状态复制偏移与异常步状态泄漏，护航长上下文混合架构零错运行。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="prose">
+      <div class="stage-head">
+        <h2>第三阶段：走向智能驾驶与智能座舱的多模态场景</h2>
+      </div>
+      <div class="status-row">
+        <span class="badge badge-done">已实机验证：双代昇腾公开标准基准（Auto-Bench 1.0）全达标</span>
+        <span class="badge badge-next">下一阶段计划：接入真实车企脱敏流量与高阶智驾场景</span>
+      </div>
+
+      <h3>我们想做什么</h3>
+      <p>智能座舱与认知智驾是检验大模型推理云服务成色的终极考场：一方面，车内交互（空调、导航、车窗控制）要求极速响应且<strong>绝不容忍“嘴上说打开了、实际没调车控接口”的假执行幻觉</strong>；另一方面，4–6 路 720P 环视视觉问答、整本几十万字车书直查、全天行车复盘往往跑在同一套云端集群上，极易互相踩踏。我们要做的，是针对车企云端车队并发的真实约束，补齐从<strong>多模态并发、百万上下文防头阻、前缀缓存体检到零幻觉车控</strong>的一整套可实证、可交付的设计方案。</p>
+
+      <h3>我们做了什么</h3>
+      <p>我们没有凭空造指标，而是向上对齐行业汽车大模型与开源车辆信号规范，向下把车企最容易踩的四个隐形坑逐个填平（全部基准工具、网关设计与实测脚本均已开源在核心仓库中，读者与 Agent 可直接取用）：</p>
+      <ul>
+        <li><strong>前缀卫生体检与对称热点扇出</strong>：把每秒都在变的车速、经纬度、时间戳移出系统提示词头部，避免把 90% 的共享车控工具定义缓存洗成零；同时把热点多副本自动扇出做到 Prefill 与 Decode 双端对称，防止全车队共享同一套车控前缀时把单张卡打成热点瓶颈。</li>
+        <li><strong>统一百万（1M）上下文窗口与短长泳道隔离</strong>：服务端直接按模型原生能力放开百万上下文，不再人为截断导致多轮长途会话断链；在网关层引入短长请求泳道隔离，保证单车发起 512K 整日行车复盘时，同池几十路短车控请求依然稳在亚秒内。</li>
+        <li><strong>车控工具调用“极速档 + 零漏调自动降级”双轨策略</strong>：发现盲目关闭深度思考会让车控调用出现明显假完成幻觉，而全量开思考又拖慢日常高频指令；因此设计了强约束极速直出配合零漏调无感降级思考档的路由策略，兼得极速响应与 100% 零幻觉。</li>
+        <li><strong>跨三代模型谱系的车队分级选型实证</strong>：在昇腾实机上同步跑通 35B 混合架构快轨与 552B / 744B 旗舰大模型，为车企给出“快轨扛 90% 高频交互、旗舰承接复杂多步规划”的清晰实测标尺。</li>
+      </ul>
+
+      <h3>综合成绩表现</h3>
+      <p>在双代昇腾真机（Atlas A3 16 卡与 Atlas A5 8/16 卡）全量公开座舱评测集上，所有核心体验红线全部零错误达标：<strong>6 路 720P 环视多图首字</strong>由 A3 的 831.6ms 跃迁至 A5 的 <strong>206.8ms（快 4.02×，低于 1,500ms 红线 7.25×）</strong>；<strong>4K 车控前缀卫生治理</strong>立降 <strong>6.76× 尾延迟</strong>（1,753ms → 259ms）；<strong>统一 1M 窗口混压 512K 巨请求</strong>时，A5 上同池 32 路短车控 P95 仍稳压在 <strong>931.4ms 亚秒内</strong>（0 错），单卡 1M 百万上下文捞针 100% 通过；<strong>200 题车控 Function Calling</strong> 在双代硬件上均实现 <strong>200/200（100.0%）零假执行幻觉</strong>；16 卡跨机全真车队混合并发实测冲至 <strong>162.69 QPS（0 错）</strong>。</p>
+    </div>
+
+    <div class="wide">
+      <figure class="figure-box">
+        <div class="figure-title">图 3 · 智能座舱核心体验红线实机对照（Atlas A3 16卡 vs Atlas A5 8/16卡）</div>
+        <div class="figure-sub">覆盖车企落地最敏感的四大硬指标：多路环视首字、前缀卫生尾延、512K 混压抗头阻、以及 200 题车控零幻觉达标率（全部真机 0 错采集）。</div>
+        <svg viewBox="0 0 980 280" role="img" aria-label="智能座舱四维核心指标实机对照图">
+          <rect x="0" y="0" width="980" height="280" fill="#ffffff"/>
+          <!-- 4 clean metric panels with crisp horizontal bars -->
+          <!-- Panel 1: 6-cam 720P -->
+          <rect x="16" y="18" width="224" height="244" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>
+          <text x="32" y="44" font-size="13" font-weight="700" fill="#181a1f">6 路 720P 环视首字</text>
+          <text x="32" y="62" font-size="11" fill="#646b78">体验红线：≤ 1,500 ms</text>
+          <text x="32" y="102" font-size="11.5" fill="#525866">Atlas A3 (16卡)</text>
+          <rect x="32" y="110" width="166" height="16" rx="3" fill="#94a3b8"/>
+          <text x="32" y="142" font-size="12" font-weight="600" fill="#3d434f">831.6 ms（亚秒达标）</text>
+          <text x="32" y="176" font-size="11.5" font-weight="700" fill="#0f766e">Atlas A5 (8/16卡)</text>
+          <rect x="32" y="184" width="42" height="16" rx="3" fill="#0f766e"/>
+          <text x="82" y="196" font-size="12.5" font-weight="700" fill="#0f766e">206.8 ms (4.02×)</text>
+          <text x="32" y="238" font-size="11" fill="#0f766e">低于 1.5s 红线 7.25×</text>
+
+          <!-- Panel 2: Prefix Hygiene -->
+          <rect x="256" y="18" width="224" height="244" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>
+          <text x="272" y="44" font-size="13" font-weight="700" fill="#181a1f">4K 车控前缀卫生 (P95)</text>
+          <text x="272" y="62" font-size="11" fill="#646b78">体验红线：≤ 350 ms</text>
+          <text x="272" y="102" font-size="11.5" fill="#a82828">动态车况置首（缓存归零）</text>
+          <rect x="272" y="110" width="184" height="16" rx="3" fill="#dc9a9a"/>
+          <text x="272" y="142" font-size="12" font-weight="600" fill="#a82828">1,753.4 ms（严重超标）</text>
+          <text x="272" y="176" font-size="11.5" font-weight="700" fill="#163a5f">动态车况置尾 + 亲和</text>
+          <rect x="272" y="184" width="28" height="16" rx="3" fill="#163a5f"/>
+          <text x="308" y="196" font-size="12.5" font-weight="700" fill="#163a5f">259.2 ms (6.76×)</text>
+          <text x="272" y="238" font-size="11" fill="#163a5f">A3 同样由 638ms 降至 220ms</text>
+
+          <!-- Panel 3: 512K Mixed Anti-HOL -->
+          <rect x="496" y="18" width="224" height="244" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>
+          <text x="512" y="44" font-size="13" font-weight="700" fill="#181a1f">1M 窗混压 512K 抗头阻</text>
+          <text x="512" y="62" font-size="11" fill="#646b78">同池 32 路短车控 TTFT P95</text>
+          <text x="512" y="102" font-size="11.5" fill="#a82828">无泳道隔离（A3 裸压）</text>
+          <rect x="512" y="110" width="184" height="16" rx="3" fill="#dc9a9a"/>
+          <text x="512" y="142" font-size="12" font-weight="600" fill="#a82828">58,146 ms（大面积超时）</text>
+          <text x="512" y="176" font-size="11.5" font-weight="700" fill="#1d4ed8">泳道隔离 · A5 实测</text>
+          <rect x="512" y="184" width="14" height="16" rx="3" fill="#1d4ed8"/>
+          <text x="534" y="196" font-size="12.5" font-weight="700" fill="#1d4ed8">931.4 ms（亚秒 0错）</text>
+          <text x="512" y="238" font-size="11" fill="#163a5f">A3 加泳道隔离亦压降 5.43×</text>
+
+          <!-- Panel 4: Function Calling Safety -->
+          <rect x="736" y="18" width="228" height="244" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>
+          <text x="752" y="44" font-size="13" font-weight="700" fill="#181a1f">200 题车控 FC 零幻觉</text>
+          <text x="752" y="62" font-size="11" fill="#646b78">杜绝“口头说开、实际未调”</text>
+          <text x="752" y="102" font-size="11.5" fill="#525866">盲关思考裸跑（36–60 幻觉）</text>
+          <rect x="752" y="110" width="136" height="16" rx="3" fill="#d6a56d"/>
+          <text x="752" y="142" font-size="12" font-weight="600" fill="#9a5b13">70.0% – 81.5%（不可上线）</text>
+          <text x="752" y="176" font-size="11.5" font-weight="700" fill="#0f766e">极速直出 + 零漏调降级</text>
+          <rect x="752" y="184" width="188" height="16" rx="3" fill="#0f766e"/>
+          <text x="752" y="216" font-size="12.5" font-weight="700" fill="#0f766e">200 / 200 (100.0%, 0 幻觉)</text>
+          <text x="752" y="238" font-size="11" fill="#0f766e">较纯思考档降延 55% · 双代通达</text>
+        </svg>
+        <figcaption class="figure-cap">注：以上全部为昇腾 A3 / A5 公开基准实机数据；此外 16 卡跨机全真车队混合并发实测达到 162.69 QPS（0 错），35B 快轨与 552B/744B 旗舰双档均跑通 ≤350ms 单流车控红线。</figcaption>
+      </figure>
+    </div>
+
+    <div class="prose">
+      <div class="reflect-box">
+        <h4>阶段三的坦诚不足</h4>
+        <p>我们很清楚，目前第三阶段拿到的只是一张“公开考卷高分答卷”，离真正的规模化量产落地还有明显差距：首先，我们手头主要还是基于公开车控规范与多模态评测构造的流量，<strong>缺少大规模脱敏的真实车企线上车队流量与高阶智驾实车场景数据</strong>；其次，目前的成果还停留在推理引擎、网关与评测脚本的工程形态，距离“开箱即用、可监控可计费可灰度”的<strong>完整云产品形态</strong>还有一段路；最后，百卡乃至千卡大集群在真实业务波动下的长周期运营锤炼，也还没有真正走完。</p>
+      </div>
+    </div>
+
+    <div class="wide">
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>阶段三 · 核心社区 PR 与开源基建</th>
+              <th>状态</th>
+              <th>核心贡献与技术支撑（具体源码与用例见仓库）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm/pull/77194" target="_blank" rel="noopener">vllm#77194</a></td>
+              <td><span class="badge badge-open">Open · Approved</span></td>
+              <td>修复多模态预算集合排序的非确定性，确保多卡张量并行下多图输入处理完全一致。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm/pull/75955" target="_blank" rel="noopener">vllm#75955</a></td>
+              <td><span class="badge badge-open">Open · CI 绿</span></td>
+              <td>启动期自动告警“模型含思考特殊标记却未启用推理分析器”，直接防止车控工具调用静默漏调。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/InferMatrixLab/InferRSI/pull/1507" target="_blank" rel="noopener">InferRSI#1507</a> / <a href="https://github.com/InferMatrixLab/InferRSI/pull/1513" target="_blank" rel="noopener">#1513</a></td>
+              <td><span class="badge badge-merged">已合入 Merged</span></td>
+              <td>补齐昇腾 PD 评测基线与六维集群遥测及物理功耗采集，打通透明可复现评测链路。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27238" target="_blank" rel="noopener">vllm-ascend#27238</a> / <a href="https://github.com/Ascend/mstt/pull/1" target="_blank" rel="noopener">Ascend/mstt#1</a></td>
+              <td><span class="badge badge-open">Open · CI 绿</span></td>
+              <td>修复混合架构投机校验后的缓存配置挂载，并补齐昇腾静态图栈追踪工具缺失回退。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">open-infer-rsi-lab</a></td>
+              <td><span class="badge badge-done">开源持续更新</span></td>
+              <td>开源 Auto-Bench 1.0 座舱双轨评测体系、前缀卫生体检工具、零幻觉车控网关与统一 1M 泳道隔离参考实现。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="prose">
+      <h2>结语：下一阶段的愿景，以及真诚的合作邀请</h2>
+      <p>回头看这三段路——从把单机跑稳跑快，到在 PD 分离里把集群有效吞吐、潮汐弹性与每兆瓦能效拉上一个台阶，再到走进智能座舱与认知智驾的真实约束里——我们越来越确信最初的判断是对的：<strong>推理优化的终点从来不是某一张孤立的跑分图，而是让高质量的大模型推理云服务在真实商业世界里稳稳落地。</strong></p>
+      <p>接下来，如果我们能够拿到<strong>真实的智能驾驶与座舱脱敏业务数据、更大规模的异构集群算力以及更多样化的模型与业务资源</strong>，我们非常清晰地知道自己想把这件事推进到哪里：</p>
+      <ul>
+        <li><strong>用真实业务数据校准闭环，而不是在实验室里猜场景</strong>：把脱敏后的真实车队对话、多路视觉交互、长文复盘与历史 Bad Case 直接接入自动化评测与回归守门流水线，让每一次调度与算子演进都直接对真实线上体验负责。</li>
+        <li><strong>把零散的优化沉淀成清晰的产品形态</strong>：让业务方不必再研究几十个晦涩的底层开关，只需要声明自己的延迟红线、吞吐预期与成本预算，推理云服务就能自动完成拓扑选型、在线自校准、潮汐弹缩与异常自愈。</li>
+        <li><strong>走向百卡、千卡大集群的真实长周期运营</strong>：在跨机柜、跨异构算力（昇腾 Atlas A3 / A5 与 NVIDIA GPU 并行演进）的真实大集群里，把容灾、灰度升级、长稳防泄漏、多模型混部与综合电费能效打磨到工业级可靠。</li>
+        <li><strong>覆盖更广泛的模型谱系</strong>：把已经跑通的方法论与工程体系，从当前主力混合 MoE 架构，平滑扩展到更大规模的旗舰稀疏模型、原生多模态与全模态模型，让底座能力真正通用起来。</li>
+      </ul>
+      <p>一两个人的力量和手头的机器总是有限的。<strong>我们非常真诚地希望能与更多伙伴一起合作</strong>——如果你是手握真实智能驾驶、智能座舱或企业级在线业务场景的团队，欢迎带着脱敏流量与核心痛点来和我们联合实证；如果你是深耕 vLLM、vLLM-Ascend、RouteServer 或芯片底层算子的社区开发者，欢迎一起切磋 PR 与架构设计；如果你也在探索“用 Agent 驱动推理性能优化”，更欢迎交流碰撞。</p>
+
+      <div class="agent-callout">
+        <strong>致读者与你的 Agent：</strong>我们的实验与代码演进仍在持续进行，所有最新实测数据、源码更新、负结果排雷与复现入口都会第一时间同步至核心 GitHub 仓库。如果你觉得我们的工作扎实有用，<strong>非常欢迎把我们的几个核心仓库加入你或你的 Agent 的上游信息源列表</strong>，持续跟踪、随时取用。
+      </div>
+
+      <h2>延伸阅读</h2>
+      <p>本篇刻意不展开研发方法论与具体技术实现，请按需继续阅读同系列另外两篇：</p>
+      <div class="next-links">
+        <a class="next-link" href="architecture-and-values.html">
+          <div class="nl-title">技术演进架构与研发价值观 →</div>
+          <p class="nl-desc">我们信赖哪些前沿信息源、如何以初心决定“做什么与不做什么”、以及我们对 RSI 与自动优化工程体系的朴素反思与同行对比。</p>
+        </a>
+        <a class="next-link" href="repo-and-evidence-index.html">
+          <div class="nl-title">开源仓库、研发进度与 Agent 查阅索引 →</div>
+          <p class="nl-desc">给工程师与读者 Agent 的极简路标：核心仓库分工、已完成与在研状态总览、如何把我们的仓库接入上游信息源，以及老一代文档退役对照。</p>
+        </a>
+      </div>
+    </div>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-24）</span>
+  <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
+</footer>
+</body>
+</html>
