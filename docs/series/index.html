@@ -309,6 +309,11 @@
         </div>
         <div class="figure-sub" id="fig4-sub"></div>
 
+        <div class="demo-warn" style="margin-bottom:12px">
+          <strong>阅读边界：</strong>按钮只用于<strong>分别查看各硬件自身的维度分解</strong>，不是跨硬件排行榜。
+          当前三档分数来自各自独立校准锚点，<strong>不得直接比较高低或相减</strong>；真实同硬件对比还需共享校准锚点、拓扑与测量口径。
+        </div>
+
         <div class="sc-verdict" id="sc-verdict"></div>
 
         <div class="sc-bar-wrap">
@@ -663,7 +668,7 @@
     document.querySelectorAll('.sc-btn').forEach(b=>b.classList.toggle('active', b.dataset.sc===key));
     document.getElementById('fig4-sub').innerHTML =
       '当前档位：<strong>' + esc(d.service_label) + '</strong> · 硬件档位 <code>' + esc(d.hardware_profile) +
-      '</code> · 8 个子数据集由易到难（基础 → 进阶 → 高阶），每段颜色对应一个子数据集。';
+      '</code> · 8 个子数据集由易到难（基础 → 进阶 → 高阶）。<strong>仅看本档位内部强弱，不与其它硬件总分横比。</strong>';
     document.getElementById('sc-verdict').innerHTML =
       '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span>' +
       esc(d.verdict_zh) + ' <span style="color:var(--muted)">（置信度 ' + esc(d.confidence) + '）</span>';
