@@ -78,6 +78,36 @@
       ],
       "sunset_condition": "Active canonical cross-vendor GPU (nvidia-smi power) CC-Bench v1.1 three-phase driver with mandatory Run-Manifest archive."
     },
+    "trace_replay": {
+      "path": "infer_rsi/bench/trace_replay.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.trace_replay",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "url",
+        "model",
+        "trace",
+        "limit",
+        "seed",
+        "sweeps",
+        "ttft_sla_ms",
+        "tpot_sla_ms",
+        "power_source",
+        "chip_tag",
+        "npu_ids",
+        "gpu_indices",
+        "warmup_reqs",
+        "out",
+        "archive_dir",
+        "run_id",
+        "git_sha",
+        "hw_profile",
+        "image_tag",
+        "topology"
+      ],
+      "sunset_condition": "Active canonical real-public-trace replay driver (Mooncake FAST'25, Apache-2.0) with mandatory Run-Manifest archive; retire only when superseded by a newer public trace with wider adoption."
+    },
     "reprofile_4regime": {
       "path": "infer_rsi/bench/reprofile_4regime.py",
       "cli_entrypoint": "infer-rsi bench reprofile",
