@@ -157,6 +157,17 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         status="live_verified",
     ),
     BenchSpec(
+        bench_id="comm_commercial_composite_v1",
+        track="commercial",
+        name_zh="统一综合性商业基准 CC-Bench v1（通用云+代码Agent+座舱多模态+潮汐故障）",
+        purpose="同一冻结镜像、同一机型（A5默认/A3切换）、同一模型下驱动图1演进阶梯与图2有效达标吞吐曲线的唯一同源综合基准",
+        dataset_anchor="cc_bench_v1",
+        entrypoint="python3 -m infer_rsi.bench.commercial_composite --url http://127.0.0.1:8000 --model qwen4-35b-a3b",
+        key_metrics=("effective_goodput_qps", "sla_pass_rate", "tok_per_mw", "slice_c_cockpit_pass_rate", "errors"),
+        features_covered=("O27E_to_O30A_pack", "O35_kv_both", "proxy_rs_v213_dual_ledger", "Stage_E5_D2P_kv"),
+        status="ready",
+    ),
+    BenchSpec(
         bench_id="comm_mooncake_open_agent",
         track="commercial",
         name_zh="FAST'25 Mooncake 真实多轮有状态 Agent 轨迹复现",
