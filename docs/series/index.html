@@ -60,7 +60,7 @@
       <p>这一阶段我们没有去魔改一套与社区割裂的私有分支，而是沿着社区最新演进路线（全面转向新一代原生图执行与执行器架构），围绕真实 Profiling 暴露出的物理瓶颈逐个击破：修复了混合架构与量化路径上的关键对齐和内存隐患；清理了投机解码和纯预填充路径上的冗余计算与死权重；补齐了新一代硬件（Atlas A5）上缺失的融合采样与关键算子加速能力；同时建立起一套一票否决的精度守门体系——任何改动想进主线，必须通过全量 2,374 题 MME 零抽样无损检验，绝不拿精度换速度。</p>
 
       <h3>综合成绩表现</h3>
-      <p>单机底座的收益非常扎实，而且平滑跨越了两代昇腾硬件：在 <strong>Atlas A3（910C）</strong> 上，新一代纯原生图栈将静态图捕获耗时缩短了一个数量级（从 41s 压至 4s），单卡直通 1M 百万上下文无张量并行通信税，全量 MME 无损守在基准均值 ±2σ 带内（开启深度思考模式更在保持 97.3% 一致性的前提下提速 6.98×、总耗电直降 80.3%）；在 <strong>Atlas A5（950DT）</strong> 上，同套无损方法论顺利跑通并对齐最新社区主线，单卡峰值达到 9,439 tok/s，单机 8 卡离线洪峰达 71,599 tok/s（13.18M tok/MW），单卡 246K 长文全程保持 220+ tok/s/u 恒定解码与 100% 捞针准确；就在最近一次社区主线重基线与算子对齐中，单流解码时延又继续下探 10.6%，多并发首字中位延迟压低 15.5%。</p>
+      <p>单机底座的收益扎实且平滑跨越两代昇腾硬件，所有跨代差异均已收口到上游标准 <code>HardwareProfile</code> 单分支契约：在 <strong>Atlas A3（910C）</strong> 上，新一代纯原生图栈将静态图捕获耗时缩短一个数量级（41s → 4s），单卡直通 1M 百万上下文，全量 2,374 题 MME 稳守基准均值 ±2σ 无损带（深度思考模式在 97.3% 一致性下提速 6.98×、省电 80.3%）；在 <strong>Atlas A5（950DT）</strong> 上，2D 连续突发持久算子（PR #28171）令整模型 NPU 计算耗时直降 15.2%–16.0%，最新落地的 <strong>QSA 多步草稿片上 Metadata 原地刷新（PR #28296，关闭 RFC #28166）</strong> 在 MTP=2/3 双档拿到 <strong>16/16 逐字符 100% 一致</strong>、低并发 QPS +10.25% / c=32 吐字中位延迟 -16.41%；同时经 6 臂 14,244 次全量 MME 法医检验，主动物理删除了带 -20.5 分漂移的标量共享门控旧开关，以矢量持久化路径（#28188）替代，绝不拿精度换速度。</p>
     </div>
 
     <div class="wide">
@@ -73,7 +73,7 @@
           </div>
         </div>
         <div class="figure-sub" id="fig1-sub">Atlas A5（8 卡 · 镜像 <code>648228eb5ba7</code> · 统一单分支 <code>92b59f88ac</code> · 冷隔离种子 <code>20261224+c</code> · 全程 0 错，除 Stock c=128 崩溃）：同一套综合商业考卷（对话 + 长文 RAG + 真实 PNG 智驾座舱 + 编程）上的严格单变量递进与坦诚否决点。</div>
-        <svg id="fig1-svg" viewBox="0 0 980 340" role="img" aria-label="CC-Bench v1.1 同源无损演进阶梯图"></svg>
+        <svg id="fig1-svg" viewBox="0 0 980 390" role="img" aria-label="CC-Bench v1.1 同源无损演进阶梯图"></svg>
         <div class="run-id-strip" id="fig1-runs">
           <span>溯源 Run-Manifest（Gate 10 机械校验）：</span>
           <span class="run-pill" data-run-id="a5_b0_stock">a5_b0_stock</span>
@@ -184,7 +184,8 @@
       </ul>
 
       <h3>综合成绩表现</h3>
-      <p>在真实多机集群上，这一阶段的商业价值回报是数量级的：在 <strong>Atlas A3（16 卡）</strong> 上，120 租户 24K 多租户云场景实现每卡 393.8 tok/s（+54.0% 吞吐、尾延近腰斩），多租户洪峰能效跃升至基线的 6.11×（4.73M tok/MW），短文逼近单卡千 tok/s 天花板（7.60M tok/MW），并拿下连续 30,000 请求 100.00% 零错长稳；在 <strong>Atlas A5（32 卡 4 机跨节点）</strong> 上，高偏斜多租户洪峰有效吞吐达到社区默认亲和基线的 <strong>10.96×</strong>（176.0 vs 16.1 QPS），TTFT P95 尾延迟直降 <strong>16.31×</strong>；就在刚完成的 <strong>16 卡跨双机不停流自主潮汐与故障自愈</strong>实测中，连续 5,924 次请求 100% 零错误，期间集群无人值守完成 20 次跨机优雅排空角色切换，在线摘除故障节点仅耗时 2.7ms 接管、52–100ms 内 4 卡自动补位，业务全程无感知；而在 <strong>NVIDIA H800 141GB（2P+2D NVLink）</strong> 跨厂商复测中，同一套 RouteServer V5 路由同样零错误复现了调度相变红利——多租户 Zipf 洪峰有效吞吐再提 <strong>+36.0%</strong>、物理能效 <strong>+32.9% tok/MW</strong>、TTFT P95 压降 <strong>48.4%</strong>、TPOT P95 压降 <strong>38.6%</strong>，在线条件离场仅耗时 <strong>3.5ms</strong> 且全程零丢包。</p>
+      <p>在<strong>同一镜像、同一代码提交、同一商业综合考卷（<code>CC-Bench v1.1</code>，含对话 + 长文 RAG + 真实 PNG 智驾座舱 + 编程，严守冷隔离种子与 1s 物理功耗采样）</strong>上，双代昇腾 8 卡的演进规律高度一致：单机共址（<code>DP=8 EP=8</code>）哪怕叠满算子优化也受困于长短互扰，达标吞吐锁死在 0.06–0.22 QPS（社区 Stock 在 A5 <code>c=128</code> 甚至直接崩溃）；切至 <strong><code>5P+3D</code> PD 分离</strong>后立刻实现数量级跃升——<strong>Atlas A5</strong> 跃至 14.64 QPS，<strong>Atlas A3</strong> 跃至 <strong>5.46 QPS（91× 于 Stock、TTFT95 降 71.5%、TPOT95 降 81.4%、能效 1.81M tok/MW 达 3.41×）</strong>。在高峰饱和阶段（A5 <code>c=128</code>），换装开源跨仓 <strong>RouteServer V6 软快车道（MR #31）</strong> 再将达标吞吐拉高 <strong>+44.3%（10.82 → 15.61 QPS）</strong>、首字尾延暴降 <strong>-73.1%（7.27s → 1.96s）</strong>、能效再提 <strong>+22.7%（1.24M tok/MW）</strong>，并反证其优于引擎静态抢占（后者令长文分片饥饿至 0%）；叠加 2 GiB 视觉缓存后座舱分片 SLA 再涨 <strong>+14pp（54% → 68%）</strong>，泊松 18 QPS 下盘中实时 <code>P→D</code> 热切仅耗时 <strong>53 ms 且 0 丢包（MR #32）</strong>。同时我们也坦诚锚定了跨代边界：在未饱和的 A3 冷流 5-P 小池上直接套用快车道预留反会减少冷预填充槽位（Decode 侧仍降抖），因此路由软快车道保持默认关闭（opt-in），仅在饱和或高偏斜热点（如 32 卡 Zipf <strong>10.96×</strong> 与 16 卡 5,924/5,924 零错自主潮汐）下启用。</p>
+      <p>在 <strong>NVIDIA H800 141GB（2P+2D NVLink，NixlConnector）</strong> 跨厂商复测中，同一套 RouteServer 调度红利同样在满血 CUDA Graph 水位被显著放大：Zipf 洪峰有效吞吐再提 <strong>+71.4%（25.28 → 43.33 QPS）</strong>、物理能效 <strong>+63.0%（440.5K tok/MW）</strong>、TTFT P95 压降 <strong>-63.1%</strong>、TPOT P95 压降 <strong>-25.1%</strong>，在线条件离场仅耗时 <strong>0.9 ms 零丢包</strong>；此外我们也在 H800 上诚实证伪了“~60% 接受率下叠加 MTP=2”的乘数假设（TPOT 尾延恶化 +60%–75%、能效腰斩 -50%），明确将 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 定为 H800 满血最优组合。</p>
     </div>
 
     <div class="wide">
@@ -197,7 +198,8 @@
           </div>
         </div>
         <div class="figure-sub" id="fig2-sub">左图：同一镜像、同一代码提交与冷隔离种子下，随并发攀升的有效达标吞吐对照（共址 Stock vs 5P+3D apc+abc6 vs RouteServer V6）；右图：关键商业红线、泊松热切（53ms 零丢包）与跨代拐点摘要。</div>
-        <svg id="fig2-svg" viewBox="0 0 1000 340" role="img" aria-label="CC-Bench v1.1 有效达标吞吐与热切实测图"></svg>
+        <svg id="fig2-svg" viewBox="0 0 1000 356" role="img" aria-label="CC-Bench v1.1 有效达标吞吐与热切实测图"></svg>
+        <div class="tbl-wrap" style="margin:14px 0 8px"><table id="cc-compare-tbl"></table></div>
         <div class="run-id-strip" id="fig2-runs">
           <span>Atlas A3 同源溯源：</span>
           <span class="run-pill" data-run-id="a3_b0_stock">a3_b0_stock</span>
@@ -441,57 +443,67 @@
   const DATA = {
     a5: {
       sub1: 'Atlas A5（8 卡 · 镜像 <code>648228eb5ba7</code> · 统一单分支 <code>92b59f88ac</code> · 冷隔离种子 <code>20261224+c</code> · 全程 0 错，除 Stock c=128 崩溃）：同一套 CC-Bench v1.1（对话 + 长文 RAG + 真实 PNG 座舱 + 编程）上的严格单变量递进与坦诚否决点。',
-      sub2: 'Atlas A5（8 卡同源冷压 c=32/64/128）：左图对比社区 Stock、5P+3D apc+abc6 与 RouteServer V6 随并发的有效达标吞吐；右图展示 S3+ECCPU 泊松 18 QPS 实时热切（53ms 零丢包）与核心体验指标。',
-      yMax1: 18, yTicks1: [0, 4, 8, 12, 16], metricTitle: 'c=128 饱和态有效达标吞吐 (QPS)',
+      sub2: 'Atlas A5（8 卡同源冷压 c=32/64/128）：左图对比共址 Stock、5P+3D apc+abc6 与 RouteServer V6 随并发的有效达标吞吐；右图汇总高峰能效、ECCPU 座舱增益与 53ms 零丢包实时热切。',
+      yMax1: 18, yTicks1: [0, 4, 8, 12, 16], metricTitle: 'Atlas A5 · c=128 饱和态有效达标吞吐 (QPS · 越高越好)',
       steps: [
-        {label:'B0 Stock', sub:'DP8 EP8', val:0.0, tag:'c=128 崩溃 (c=64: 0.49)', color:'#94a3b8'},
-        {label:'S1 单机优化', sub:'HWProfile=2048', val:0.22, tag:'0.22 QPS (0错, TPOT95 218ms)', color:'#64748b'},
-        {label:'S2 5P+3D', sub:'apc+abc6', val:10.82, tag:'10.82 QPS (TTFT95 7.27s)', color:'#163a5f'},
-        {label:'S3 RS V6', sub:'sr-bring 软快车道', val:15.61, tag:'15.61 QPS (+44.3%, 1.24M/MW)', color:'#0f766e'},
-        {label:'S3+ECCPU', sub:'2GiB 视觉缓存', val:14.71, tag:'14.71 QPS (c=64 座舱 +14pp)', color:'#1d4ed8'}
+        {label:'B0 Stock', sub:'DP8 EP8 共址', val:0.0, valTxt:'崩溃', tag:'c=64 仅 0.49', color:'#94a3b8'},
+        {label:'S1 单机优化', sub:'HWProfile=2048', val:0.22, valTxt:'0.22', tag:'0 错 · TPOT 218ms', color:'#64748b'},
+        {label:'S2 5P+3D', sub:'Stock apc+abc6', val:10.82, valTxt:'10.82', tag:'TTFT95 7.27s', color:'#163a5f'},
+        {label:'S3 RS V6', sub:'sr-bring 软快车道', val:15.61, valTxt:'15.61', tag:'+44.3% · 1.24M/MW', color:'#0f766e'},
+        {label:'S3+ECCPU', sub:'2GiB 视觉缓存', val:14.71, valTxt:'14.71', tag:'c=64 座舱 +14pp', color:'#1d4ed8'}
       ],
-      rejects: [
-        {x:280, y:248, txt:'× FUSED_SHARED_GATE (-20.5 MME 淘汰)'},
-        {x:755, y:180, txt:'× S4 引擎静态 SJF (7.90 QPS, Slice B 0%)'}
-      ],
+      rejectBanner: '门禁否决与消融反例（绝不隐瞒）：  × FUSED_SHARED_GATE（全量 MME 掉 20.5 分，已物理删除）   |   × S4 引擎静态 SJF（c=128 跌至 7.90 QPS、Slice B 饿死至 0%，路由软快车道领先 +97.6%）',
       concs: ['c=32', 'c=64', 'c=128'], yMax2: 18, yTicks2: [0, 4, 8, 12, 16],
       series: [
-        {name:'RouteServer V6 (S3)', color:'#0f766e', pts:[9.08, 14.12, 15.61]},
-        {name:'Stock 5P+3D (S2)', color:'#163a5f', pts:[7.52, 14.64, 10.82]},
-        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.07, 0.13, 0.22]}
+        {name:'RouteServer V6 (S3)', color:'#0f766e', pts:[9.08, 14.12, 15.61], dy:[-10, 18, -10]},
+        {name:'Stock 5P+3D (S2)', color:'#163a5f', pts:[7.52, 14.64, 10.82], dy:[18, -10, 18]},
+        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.07, 0.13, 0.22], dy:[-9, -9, -9]}
       ],
       cards: [
-        {k:'c=128 饱和达标吞吐', v:'15.61 QPS (+44.3%)', d:'TTFT95 7,272 → 1,957 ms (-73.1%) · 0 错', c:'#0f766e'},
-        {k:'物理能效 (npu-smi 1s)', v:'1.237M tok/MW (+22.7%)', d:'S2 1.008M → S3 1.237M（6.06× 于 S1）', c:'#163a5f'},
+        {k:'c=128 饱和达标吞吐', v:'15.61 QPS (+44.3%)', d:'TTFT95 7,272 → 1,957 ms (-73.1%) · 全程 0 错', c:'#0f766e'},
+        {k:'物理能效 (npu-smi 1s)', v:'1.237M tok/MW (+22.7%)', d:'S2 1.008M → S3 1.237M（6.06× 于单机 S1）', c:'#163a5f'},
         {k:'ECCPU 视觉缓存 (c=64)', v:'座舱 SLA 54% → 68%', d:'Slice C 真实 PNG +14pp · 综合 14.58 QPS', c:'#1d4ed8'},
-        {k:'泊松 18 QPS 实时热切', v:'53 ms 零丢包 (80.5% SLA)', d:'b1 prefill→decode remaining_inflight=0', c:'#0f766e'}
+        {k:'泊松 18 QPS 实时热切', v:'53 ms 零丢包 (80.5% SLA)', d:'b1 prefill→decode 在途 0 丢包（RouteServer#32）', c:'#0f766e'}
+      ],
+      rows: [
+        ['B0 Stock (DP8)', '0.08 (3.8%)', '0.49 (14.0%)', '崩溃 (240/240)', '139.7 ms', '101.7K', '共址互扰锁死 SLA，c=128 崩溃'],
+        ['S1 单机优化 (DP8)', '0.07 (3.8%)', '0.13 (4.5%)', '0.22 (5.0%)', '217.6 ms', '204.2K', 'c=128 零错存活，但共址墙不可逾越'],
+        ['S2 5P+3D apc+abc6', '7.52 (63.1%)', '14.64 (64.0%)', '10.82 (42.9%)', '11.2 ms', '1.008M', 'PD 分离瞬间破墙，吐字尾延降 12×'],
+        ['S3 5P+3D RS V6', '9.08 (+20.7%)', '14.12 (62.0%)', '15.61 (+44.3%)', '12.6 ms', '1.237M', 'c=128 TTFT95 -73.1%，峰值最优'],
+        ['S3+ECCPU (2GiB)', '8.08 (64.4%)', '14.58 (65.0%)', '14.71 (45.0%)', '12.3 ms', '1.201M', '座舱 +14pp；泊松 80.5% SLA + 53ms 热切'],
+        ['S4 引擎静态 SJF', '8.58 (65.6%)', '13.58 (63.0%)', '7.90 (31.7%)', '13.2 ms', '0.946M', '反例：冷饱和饿死 Slice B 至 0%']
       ]
     },
     a3: {
-      sub1: 'Atlas A3（910C 空闲 8 卡 · 镜像 <code>d773baee928a</code> · 统一单分支 <code>92b59f88ac</code> · 冷隔离种子 <code>20261224+c</code> · 全程 0 错）：验证单机共址墙到 5P+3D 91× 跃升，并诚实呈现未饱和小池下 sr-bring 拐点。',
-      sub2: 'Atlas A3（910C 8 卡同源冷压 c=32/64）：左图对比共址 B0/S1 与 5P+3D apc/V6；右图给出跨代硬件拐点与能效实证（1.81M tok/MW，TPOT95 压至 19.2–24.1ms）。',
-      yMax1: 7, yTicks1: [0, 1.5, 3, 4.5, 6], metricTitle: 'c=64 综合有效达标吞吐 (QPS)',
+      sub1: 'Atlas A3（910C 空闲 8 卡 · 镜像 <code>d773baee928a</code> · 统一单分支 <code>92b59f88ac</code> · 冷隔离种子 <code>20261224+c</code> · 全程 0 错）：验证单机共址墙到 5P+3D 91× 跃升，并诚实锚定未饱和小池下 sr-bring 拐点。',
+      sub2: 'Atlas A3（910C 8 卡同源冷压 c=32/64）：左图对比共址 B0/S1 与 5P+3D apc/V6；右图汇总 91× 跃升、1.81M tok/MW 能效与跨代拐点结论。',
+      yMax1: 7, yTicks1: [0, 1.5, 3, 4.5, 6], metricTitle: 'Atlas A3 · c=64 综合有效达标吞吐 (QPS · 越高越好)',
       steps: [
-        {label:'B0 Stock', sub:'DP8 EP8', val:0.06, tag:'0.06 QPS (1.9%, TTFT95 5.88s)', color:'#94a3b8'},
-        {label:'S1 单机优化', sub:'HWProfile 闭环', val:0.07, tag:'0.07 QPS (TTFT95 -16.6%)', color:'#64748b'},
-        {label:'S2 5P+3D', sub:'Mooncake+apc', val:5.46, tag:'5.46 QPS (91× Stock, 1.81M/MW)', color:'#0f766e'},
-        {label:'S3 RS V6', sub:'A5 阈值 (40%快道)', val:3.85, tag:'3.85 QPS (Decode TPOT95 24.1ms)', color:'#9a5b13'},
-        {label:'S3b 缩快道', sub:'20%快道+8K松弛', val:2.73, tag:'2.73 QPS (Decode TPOT95 19.2ms)', color:'#b45309'}
+        {label:'B0 Stock', sub:'DP8 EP8 共址', val:0.06, valTxt:'0.06', tag:'TTFT95 5.88s', color:'#94a3b8'},
+        {label:'S1 单机优化', sub:'HWProfile 闭环', val:0.07, valTxt:'0.07', tag:'TTFT95 -16.6%', color:'#64748b'},
+        {label:'S2 5P+3D', sub:'Mooncake+apc', val:5.46, valTxt:'5.46', tag:'91× Stock · 1.81M/MW', color:'#0f766e'},
+        {label:'S3 RS V6', sub:'40% 快车道', val:3.85, valTxt:'3.85', tag:'Decode TPOT 24.1ms', color:'#9a5b13'},
+        {label:'S3b 缩快道', sub:'20% 快车道+8K', val:2.73, valTxt:'2.73', tag:'Decode TPOT 19.2ms', color:'#b45309'}
       ],
-      rejects: [
-        {x:680, y:248, txt:'★ 跨代拐点：未饱和冷流 5-P 池宜用 apc；饱和/热点洪峰再启 sr-bring'}
-      ],
+      rejectBanner: '跨代物理拐点实证（诚实标注）：  未饱和冷流 5-P 小池（apc 本身 TTFT95=1.67s）预留快车道会减少冷 P 并发；Decode 侧 sr-bring 仍压低 TPOT95（25.1→24.1ms），饱和/热点洪峰再启软快车道',
       concs: ['c=32', 'c=64'], yMax2: 7, yTicks2: [0, 1.5, 3, 4.5, 6],
       series: [
-        {name:'5P+3D apc+abc6 (S2)', color:'#0f766e', pts:[4.44, 5.46]},
-        {name:'5P+3D RS V6 (S3)', color:'#9a5b13', pts:[3.38, 3.85]},
-        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.06, 0.07]}
+        {name:'5P+3D apc+abc6 (S2)', color:'#0f766e', pts:[4.44, 5.46], dy:[-10, -10]},
+        {name:'5P+3D RS V6 (S3)', color:'#9a5b13', pts:[3.38, 3.85], dy:[18, 18]},
+        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.06, 0.07], dy:[-9, -9]}
       ],
       cards: [
         {k:'5P+3D 相对 Stock 跃升', v:'5.46 QPS (91×)', d:'c=32 4.44 (74×) / c=64 5.46 (91×) · 0 错', c:'#0f766e'},
         {k:'首字与吐字尾延暴降', v:'TTFT95 1,673 ms (-71.5%)', d:'TPOT95 135.0 → 25.1 ms (-81.4%)', c:'#163a5f'},
         {k:'物理能效 (npu-smi 1s)', v:'1.810M tok/MW (3.41×)', d:'整池仅 1,092 W · 3.41× 于 Stock (531K)', c:'#1d4ed8'},
-        {k:'跨代调度拐点定论', v:'Decode 更优 / 冷 P 勿预留', d:'sr-bring Decode TPOT95 24.1ms；未饱和冷 P 选 apc', c:'#9a5b13'}
+        {k:'跨代调度拐点定论', v:'Decode 更优 / 冷 P 勿预留', d:'sr-bring Decode 更低抖动；未饱和冷 P 选 apc', c:'#9a5b13'}
+      ],
+      rows: [
+        ['B0 Stock (DP8)', '0.06 (3.3%)', '0.06 (1.9%)', '—', '135.0 ms', '531.0K', '共址长短互扰，首字 5.88s / 吐字 135ms'],
+        ['S1 单机优化 (DP8)', '0.06 (3.3%)', '0.07 (2.5%)', '—', '161.7 ms', '505.7K', '首字尾延降 16.6%，但共址墙不变'],
+        ['S2 5P+3D apc+abc6', '4.44 (64.2%)', '5.46 (52.5%)', '—', '25.1 ms', '1.810M', 'A3 8 卡同源最优点：91× Stock、3.41× 能效'],
+        ['S3 5P+3D RS V6', '3.38 (53.3%)', '3.85 (39.4%)', '—', '24.1 ms', '1.465M', '拐点：Decode TPOT 更优，但未饱和 P 勿预留'],
+        ['S3b 5P+3D 缩快道', '2.18 (34.2%)', '2.73 (28.1%)', '—', '24.2 ms', '1.348M', '二次验证：未饱和冷流小池 P 侧直用 apc 最优']
       ]
     }
   };
@@ -500,40 +512,38 @@
     document.querySelectorAll('.hw-btn').forEach(b=>b.classList.toggle('active', b.dataset.hw===hw));
     document.getElementById('fig1-sub').innerHTML = d.sub1;
     document.getElementById('fig2-sub').innerHTML = d.sub2;
-    // Render Fig 1 Bar + Step Frontier
-    const w1=980, h1=340, padL=68, padR=28, padT=40, padB=66, pw=w1-padL-padR, ph=h1-padT-padB;
+    const w1=980, h1=390, padL=64, padR=24, padT=46, padB=112, pw=w1-padL-padR, ph=h1-padT-padB;
     let s1 = `<rect width="${w1}" height="${h1}" fill="#fff"/>`;
-    s1 += `<text x="${padL}" y="22" font-size="13" font-weight="700" fill="#181a1f">${d.metricTitle}</text>`;
+    s1 += `<text x="${padL}" y="24" font-size="13.5" font-weight="700" fill="#181a1f">${d.metricTitle}</text>`;
     d.yTicks1.forEach(t=>{
       const y = padT + ph - (t/d.yMax1)*ph;
       s1 += `<line x1="${padL}" y1="${y}" x2="${w1-padR}" y2="${y}" stroke="#ece9e1"/>`;
       s1 += `<text x="${padL-8}" y="${y+4}" text-anchor="end" font-size="11" fill="#646b78">${t}</text>`;
     });
+    s1 += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT+ph}" stroke="#8b929e"/>`;
+    s1 += `<line x1="${padL}" y1="${padT+ph}" x2="${w1-padR}" y2="${padT+ph}" stroke="#8b929e"/>`;
     const bw = 96, gap = (pw - d.steps.length*bw)/(d.steps.length+1);
     d.steps.forEach((st, i)=>{
       const x = padL + gap + i*(bw+gap);
-      const bh = Math.max(3, (st.val/d.yMax1)*ph);
+      const bh = Math.max(4, (st.val/d.yMax1)*ph);
       const y = padT + ph - bh;
       s1 += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="6" fill="${st.color}"/>`;
-      s1 += `<text x="${x+bw/2}" y="${y-8}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${st.color}">${st.val.toFixed(2)}</text>`;
-      s1 += `<text x="${x+bw/2}" y="${padT+ph+18}" text-anchor="middle" font-size="12" font-weight="700" fill="#181a1f">${st.label}</text>`;
-      s1 += `<text x="${x+bw/2}" y="${padT+ph+34}" text-anchor="middle" font-size="10.5" fill="#646b78">${st.sub}</text>`;
-      s1 += `<text x="${x+bw/2}" y="${padT+ph+50}" text-anchor="middle" font-size="10" fill="#3d434f">${st.tag}</text>`;
+      s1 += `<text x="${x+bw/2}" y="${y-8}" text-anchor="middle" font-size="12" font-weight="700" fill="${st.color}">${st.valTxt}</text>`;
+      s1 += `<text x="${x+bw/2}" y="${padT+ph+19}" text-anchor="middle" font-size="12" font-weight="700" fill="#181a1f">${st.label}</text>`;
+      s1 += `<text x="${x+bw/2}" y="${padT+ph+35}" text-anchor="middle" font-size="10.5" fill="#646b78">${st.sub}</text>`;
+      s1 += `<text x="${x+bw/2}" y="${padT+ph+51}" text-anchor="middle" font-size="10.5" fill="#3d434f">${st.tag}</text>`;
     });
-    d.rejects.forEach(r=>{
-      s1 += `<rect x="${r.x-150}" y="${r.y-16}" width="300" height="22" rx="4" fill="#fdf0ef" stroke="#dc9a9a"/>`;
-      s1 += `<text x="${r.x}" y="${r.y-1}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#a82828">${r.txt}</text>`;
-    });
+    s1 += `<rect x="${padL}" y="${h1-42}" width="${pw}" height="28" rx="6" fill="#fdf0ef" stroke="#e4b4b4"/>`;
+    s1 += `<text x="${padL+12}" y="${h1-24}" font-size="11" font-weight="600" fill="#a82828">${d.rejectBanner}</text>`;
     document.getElementById('fig1-svg').innerHTML = s1;
 
-    // Render Fig 2 Left Line Chart + Right KPI Cards
-    const w2=1000, h2=340, lpL=64, lpR=540, lpT=56, lpB=292, lpw=lpR-lpL, lph=lpB-lpT;
+    const w2=1000, h2=356, lpL=56, lpR=536, lpT=60, lpB=306, lpw=lpR-lpL, lph=lpB-lpT;
     let s2 = `<rect width="${w2}" height="${h2}" fill="#fff"/>`;
-    s2 += `<text x="18" y="24" font-size="13.5" font-weight="700" fill="#181a1f">有效达标吞吐 vs 并发度（冷隔离种子）</text>`;
+    s2 += `<text x="16" y="24" font-size="13.5" font-weight="700" fill="#181a1f">有效达标吞吐 vs 并发度（冷隔离种子）</text>`;
     d.series.forEach((sr, idx)=>{
-      const lx = 18 + idx*170;
-      s2 += `<line x1="${lx}" y1="42" x2="${lx+22}" y2="42" stroke="${sr.color}" stroke-width="2.6"/>`;
-      s2 += `<text x="${lx+28}" y="46" font-size="11" fill="#3d434f">${sr.name}</text>`;
+      const lx = 16 + idx*174;
+      s2 += `<line x1="${lx}" y1="43" x2="${lx+20}" y2="43" stroke="${sr.color}" stroke-width="2.6"/>`;
+      s2 += `<text x="${lx+26}" y="47" font-size="11" fill="#3d434f">${sr.name}</text>`;
     });
     d.yTicks2.forEach(t=>{
       const y = lpB - (t/d.yMax2)*lph;
@@ -542,28 +552,32 @@
     });
     s2 += `<line x1="${lpL}" y1="${lpT}" x2="${lpL}" y2="${lpB}" stroke="#8b929e"/>`;
     s2 += `<line x1="${lpL}" y1="${lpB}" x2="${lpR}" y2="${lpB}" stroke="#8b929e"/>`;
-    const xs = d.concs.map((_,i)=> lpL + (d.concs.length===1 ? lpw/2 : 60 + i*(lpw-120)/(d.concs.length-1)));
-    d.concs.forEach((c,i)=>{ s2 += `<text x="${xs[i]}" y="${lpB+20}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3d434f">${c}</text>`; });
+    const xs = d.concs.map((_,i)=> lpL + 64 + i*(lpw-128)/Math.max(1, d.concs.length-1));
+    d.concs.forEach((c,i)=>{ s2 += `<text x="${xs[i]}" y="${lpB+22}" text-anchor="middle" font-size="12" font-weight="600" fill="#3d434f">${c}</text>`; });
     d.series.forEach(sr=>{
       const pts = sr.pts.map((v,i)=> `${xs[i]},${lpB-(v/d.yMax2)*lph}`).join(' ');
       s2 += `<polyline fill="none" stroke="${sr.color}" stroke-width="2.6" points="${pts}"/>`;
       sr.pts.forEach((v,i)=>{
         const y = lpB - (v/d.yMax2)*lph;
         s2 += `<circle cx="${xs[i]}" cy="${y}" r="4.8" fill="${sr.color}" stroke="#fff" stroke-width="1.5"/>`;
-        s2 += `<text x="${xs[i]}" y="${y-9}" text-anchor="middle" font-size="11" font-weight="700" fill="${sr.color}">${v.toFixed(2)}</text>`;
+        s2 += `<text x="${xs[i]}" y="${y+sr.dy[i]}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${sr.color}">${v.toFixed(2)}</text>`;
       });
     });
-    s2 += `<line x1="566" y1="16" x2="566" y2="324" stroke="#e4e1d8"/>`;
-    s2 += `<text x="588" y="24" font-size="13.5" font-weight="700" fill="#181a1f">关键实证指标与物理拐点（Run-Manifest 归档）</text>`;
+    s2 += `<line x1="562" y1="16" x2="562" y2="338" stroke="#e4e1d8"/>`;
+    s2 += `<text x="584" y="24" font-size="13.5" font-weight="700" fill="#181a1f">关键实证指标与物理拐点（Run-Manifest 归档）</text>`;
     d.cards.forEach((c,i)=>{
-      const y = 44 + i*70;
-      s2 += `<rect x="588" y="${y}" width="394" height="58" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>`;
-      s2 += `<rect x="588" y="${y}" width="5" height="58" rx="2" fill="${c.c}"/>`;
-      s2 += `<text x="606" y="${y+20}" font-size="11.5" font-weight="600" fill="#646b78">${c.k}</text>`;
-      s2 += `<text x="970" y="${y+22}" text-anchor="end" font-size="13" font-weight="700" fill="${c.c}">${c.v}</text>`;
-      s2 += `<text x="606" y="${y+42}" font-size="11.5" fill="#3d434f">${c.d}</text>`;
+      const y = 46 + i*74;
+      s2 += `<rect x="584" y="${y}" width="398" height="62" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>`;
+      s2 += `<rect x="584" y="${y}" width="5" height="62" rx="2" fill="${c.c}"/>`;
+      s2 += `<text x="602" y="${y+22}" font-size="11.5" font-weight="600" fill="#646b78">${c.k}</text>`;
+      s2 += `<text x="970" y="${y+24}" text-anchor="end" font-size="13" font-weight="700" fill="${c.c}">${c.v}</text>`;
+      s2 += `<text x="602" y="${y+45}" font-size="11.5" fill="#3d434f">${c.d}</text>`;
     });
     document.getElementById('fig2-svg').innerHTML = s2;
+
+    const tbl = document.getElementById('cc-compare-tbl');
+    tbl.innerHTML = `<thead><tr><th>配置阶梯</th><th style="text-align:right">c=32 达标 QPS</th><th style="text-align:right">c=64 达标 QPS</th><th style="text-align:right">c=128 达标 QPS</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th>一句话结论</th></tr></thead><tbody>` +
+      d.rows.map(r=>`<tr><td><strong>${r[0]}</strong></td><td class="num">${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td><td class="num">${r[4]}</td><td class="num">${r[5]}</td><td>${r[6]}</td></tr>`).join('') + `</tbody>`;
   }
   document.querySelectorAll('.hw-btn').forEach(b=>b.addEventListener('click', ()=>render(b.dataset.hw)));
   render('a5');
