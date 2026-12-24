@@ -1,7 +1,192 @@
 {
   "schema_version": "1.0",
-  "run_count": 13,
+  "run_count": 21,
   "runs": {
+    "a3_b0_stock": {
+      "run_id": "a3_b0_stock",
+      "archived_at_utc": "2026-12-24T11:01:05Z",
+      "script_id": "cc_fair_sweep",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "DP8_EP8_stock_a3",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "sweeps": [
+          {
+            "concurrency": 32,
+            "offered_qps": 1.824,
+            "effective_goodput_qps": 0.061,
+            "sla_pass_rate": 0.0333,
+            "ttft_p95_ms": 4379.77,
+            "tpot_p95_ms": 123.54,
+            "avg_power_w": 965.5,
+            "tok_per_mw": 334293.1,
+            "errors": 0
+          },
+          {
+            "concurrency": 64,
+            "offered_qps": 3.126,
+            "effective_goodput_qps": 0.059,
+            "sla_pass_rate": 0.0187,
+            "ttft_p95_ms": 5874.62,
+            "tpot_p95_ms": 134.97,
+            "avg_power_w": 1063.2,
+            "tok_per_mw": 531000.8,
+            "errors": 0
+          }
+        ],
+        "poisson_rebind_ok": null
+      }
+    },
+    "a3_s1_clean": {
+      "run_id": "a3_s1_clean",
+      "archived_at_utc": "2026-12-24T11:13:57Z",
+      "script_id": "cc_fair_sweep",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "DP8_EP8_opt_a3",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "sweeps": [
+          {
+            "concurrency": 32,
+            "offered_qps": 1.686,
+            "effective_goodput_qps": 0.056,
+            "sla_pass_rate": 0.0333,
+            "ttft_p95_ms": 4433.6,
+            "tpot_p95_ms": 127.84,
+            "avg_power_w": 961.0,
+            "tok_per_mw": 330541.1,
+            "errors": 0
+          },
+          {
+            "concurrency": 64,
+            "offered_qps": 2.717,
+            "effective_goodput_qps": 0.068,
+            "sla_pass_rate": 0.025,
+            "ttft_p95_ms": 4898.49,
+            "tpot_p95_ms": 161.7,
+            "avg_power_w": 987.7,
+            "tok_per_mw": 505720.4,
+            "errors": 0
+          }
+        ],
+        "poisson_rebind_ok": null
+      }
+    },
+    "a3_s2_pd_apc": {
+      "run_id": "a3_s2_pd_apc",
+      "archived_at_utc": "2026-12-24T11:57:08Z",
+      "script_id": "cc_fair_sweep",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P3D_a3_rs_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "sweeps": [
+          {
+            "concurrency": 32,
+            "offered_qps": 6.924,
+            "effective_goodput_qps": 4.443,
+            "sla_pass_rate": 0.6417,
+            "ttft_p95_ms": 2060.9,
+            "tpot_p95_ms": 19.59,
+            "avg_power_w": 1129.8,
+            "tok_per_mw": 1117498.7,
+            "errors": 0
+          },
+          {
+            "concurrency": 64,
+            "offered_qps": 10.406,
+            "effective_goodput_qps": 5.463,
+            "sla_pass_rate": 0.525,
+            "ttft_p95_ms": 1673.37,
+            "tpot_p95_ms": 25.08,
+            "avg_power_w": 1092.5,
+            "tok_per_mw": 1809583.5,
+            "errors": 0
+          }
+        ],
+        "poisson_rebind_ok": null
+      }
+    },
+    "a3_s3_pd_v6": {
+      "run_id": "a3_s3_pd_v6",
+      "archived_at_utc": "2026-12-24T12:03:55Z",
+      "script_id": "cc_fair_sweep",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P3D_a3_rs_v6_hol",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "sweeps": [
+          {
+            "concurrency": 32,
+            "offered_qps": 6.342,
+            "effective_goodput_qps": 3.382,
+            "sla_pass_rate": 0.5333,
+            "ttft_p95_ms": 3603.23,
+            "tpot_p95_ms": 19.52,
+            "avg_power_w": 1262.6,
+            "tok_per_mw": 950015.8,
+            "errors": 0
+          },
+          {
+            "concurrency": 64,
+            "offered_qps": 9.768,
+            "effective_goodput_qps": 3.846,
+            "sla_pass_rate": 0.3937,
+            "ttft_p95_ms": 2695.47,
+            "tpot_p95_ms": 24.13,
+            "avg_power_w": 1254.3,
+            "tok_per_mw": 1464593.8,
+            "errors": 0
+          }
+        ],
+        "poisson_rebind_ok": null
+      }
+    },
+    "a3_s3b_pd_v6_a3tuned": {
+      "run_id": "a3_s3b_pd_v6_a3tuned",
+      "archived_at_utc": "2026-12-24T12:14:51Z",
+      "script_id": "cc_fair_sweep",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P3D_a3_rs_v6_a3tuned",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "sweeps": [
+          {
+            "concurrency": 32,
+            "offered_qps": 6.373,
+            "effective_goodput_qps": 2.177,
+            "sla_pass_rate": 0.3417,
+            "ttft_p95_ms": 4147.0,
+            "tpot_p95_ms": 19.25,
+            "avg_power_w": 1357.1,
+            "tok_per_mw": 830093.6,
+            "errors": 0
+          },
+          {
+            "concurrency": 64,
+            "offered_qps": 9.724,
+            "effective_goodput_qps": 2.735,
+            "sla_pass_rate": 0.2812,
+            "ttft_p95_ms": 4076.43,
+            "tpot_p95_ms": 24.23,
+            "avg_power_w": 1356.5,
+            "tok_per_mw": 1348286.0,
+            "errors": 0
+          }
+        ],
+        "poisson_rebind_ok": null
+      }
+    },
     "a5_30_rfc28166_v2": {
       "run_id": "a5_30_rfc28166_v2",
       "archived_at_utc": "2026-12-24T11:51:15Z",
@@ -370,189 +555,434 @@
         "poisson_rebind_ok": true
       }
     },
-    "a3_b0_stock": {
-      "run_id": "a3_b0_stock",
-      "archived_at_utc": "2026-12-24T11:01:05Z",
-      "script_id": "cc_fair_sweep",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a3_910c_8die",
-      "image_tag": "d773baee928a",
-      "topology": "DP8_EP8_stock_a3",
+    "h800_p0_eager_apc": {
+      "run_id": "h800_p0_eager_apc",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
       "retired_flags_clean": true,
       "result_summary": {
-        "sweeps": [
+        "phases": [
           {
-            "concurrency": 32,
-            "offered_qps": 1.824,
-            "effective_goodput_qps": 0.061,
-            "sla_pass_rate": 0.0333,
-            "ttft_p95_ms": 4379.77,
-            "tpot_p95_ms": 123.54,
-            "avg_power_w": 965.5,
-            "tok_per_mw": 334293.1,
-            "errors": 0
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 15.26,
+            "out_tok_per_mw": 208618,
+            "ttft_p95_ms": 3140,
+            "tpot_p95_ms": 171.0,
+            "errs": 0,
+            "steady_ttft_p95_ms": 962,
+            "out_tok_s": 342.7
           },
           {
-            "concurrency": 64,
-            "offered_qps": 3.126,
-            "effective_goodput_qps": 0.059,
-            "sla_pass_rate": 0.0187,
-            "ttft_p95_ms": 5874.62,
-            "tpot_p95_ms": 134.97,
-            "avg_power_w": 1063.2,
-            "tok_per_mw": 531000.8,
-            "errors": 0
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 19.86,
+            "out_tok_per_mw": 310923,
+            "ttft_p95_ms": 1710,
+            "tpot_p95_ms": 119.0,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 14.7,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": 3038,
+            "tpot_p95_ms": 103.0,
+            "errs": 0,
+            "steady_ttft_p95_ms": 2624
           }
         ],
-        "poisson_rebind_ok": null
+        "fault_leave": null,
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1023,
+          "run_id": "h800_p0_eager_apc"
+        }
       }
     },
-    "a3_s1_clean": {
-      "run_id": "a3_s1_clean",
-      "archived_at_utc": "2026-12-24T11:13:57Z",
-      "script_id": "cc_fair_sweep",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a3_910c_8die",
-      "image_tag": "d773baee928a",
-      "topology": "DP8_EP8_opt_a3",
+    "h800_p0_eager_srb": {
+      "run_id": "h800_p0_eager_srb",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
       "retired_flags_clean": true,
       "result_summary": {
-        "sweeps": [
+        "phases": [
           {
-            "concurrency": 32,
-            "offered_qps": 1.686,
-            "effective_goodput_qps": 0.056,
-            "sla_pass_rate": 0.0333,
-            "ttft_p95_ms": 4433.6,
-            "tpot_p95_ms": 127.84,
-            "avg_power_w": 961.0,
-            "tok_per_mw": 330541.1,
-            "errors": 0
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 20.76,
+            "out_tok_per_mw": 277359,
+            "ttft_p95_ms": 1619,
+            "tpot_p95_ms": 105.0,
+            "errs": 0,
+            "steady_ttft_p95_ms": 748,
+            "out_tok_s": 474.5
           },
           {
-            "concurrency": 64,
-            "offered_qps": 2.717,
-            "effective_goodput_qps": 0.068,
-            "sla_pass_rate": 0.025,
-            "ttft_p95_ms": 4898.49,
-            "tpot_p95_ms": 161.7,
-            "avg_power_w": 987.7,
-            "tok_per_mw": 505720.4,
-            "errors": 0
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 20.21,
+            "out_tok_per_mw": 316594,
+            "ttft_p95_ms": 1305,
+            "tpot_p95_ms": 98.0,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 13.67,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": 1763,
+            "tpot_p95_ms": 103.0,
+            "errs": 0,
+            "steady_ttft_p95_ms": 1953
           }
         ],
-        "poisson_rebind_ok": null
+        "fault_leave": {
+          "ms": 3.5,
+          "accepted": true,
+          "lost_packets": 0,
+          "note": "decode_capacity_halved_non_equivalent"
+        },
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1023,
+          "run_id": "h800_p0_eager_srb"
+        }
       }
     },
-    "a3_s2_pd_apc": {
-      "run_id": "a3_s2_pd_apc",
-      "archived_at_utc": "2026-12-24T11:57:08Z",
-      "script_id": "cc_fair_sweep",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a3_910c_8die",
-      "image_tag": "d773baee928a",
-      "topology": "5P3D_a3_rs_apc_abc6",
+    "h800_p1_cg_apc": {
+      "run_id": "h800_p1_cg_apc",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
       "retired_flags_clean": true,
       "result_summary": {
-        "sweeps": [
+        "phases": [
           {
-            "concurrency": 32,
-            "offered_qps": 6.924,
-            "effective_goodput_qps": 4.443,
-            "sla_pass_rate": 0.6417,
-            "ttft_p95_ms": 2060.9,
-            "tpot_p95_ms": 19.59,
-            "avg_power_w": 1129.8,
-            "tok_per_mw": 1117498.7,
-            "errors": 0
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 25.28,
+            "out_tok_per_mw": 270211,
+            "ttft_p95_ms": 4023,
+            "tpot_p95_ms": 76.7,
+            "errs": 0,
+            "steady_ttft_p95_ms": 1821,
+            "out_tok_s": 562.8
           },
           {
-            "concurrency": 64,
-            "offered_qps": 10.406,
-            "effective_goodput_qps": 5.463,
-            "sla_pass_rate": 0.525,
-            "ttft_p95_ms": 1673.37,
-            "tpot_p95_ms": 25.08,
-            "avg_power_w": 1092.5,
-            "tok_per_mw": 1809583.5,
-            "errors": 0
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 42.91,
+            "out_tok_per_mw": 476106,
+            "ttft_p95_ms": 1622,
+            "tpot_p95_ms": 63.9,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 38.19,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": null,
+            "tpot_p95_ms": 27.7,
+            "errs": 0
           }
         ],
-        "poisson_rebind_ok": null
+        "fault_leave": null,
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1026,
+          "run_id": "h800_p1_cg_apc"
+        }
       }
     },
-    "a3_s3_pd_v6": {
-      "run_id": "a3_s3_pd_v6",
-      "archived_at_utc": "2026-12-24T12:03:55Z",
-      "script_id": "cc_fair_sweep",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a3_910c_8die",
-      "image_tag": "d773baee928a",
-      "topology": "5P3D_a3_rs_v6_hol",
+    "h800_p1_cg_rep_apc": {
+      "run_id": "h800_p1_cg_rep_apc",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
       "retired_flags_clean": true,
       "result_summary": {
-        "sweeps": [
+        "phases": [
           {
-            "concurrency": 32,
-            "offered_qps": 6.342,
-            "effective_goodput_qps": 3.382,
-            "sla_pass_rate": 0.5333,
-            "ttft_p95_ms": 3603.23,
-            "tpot_p95_ms": 19.52,
-            "avg_power_w": 1262.6,
-            "tok_per_mw": 950015.8,
-            "errors": 0
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 25.3,
+            "out_tok_per_mw": 276770,
+            "ttft_p95_ms": 4083,
+            "tpot_p95_ms": 68.7,
+            "errs": 0,
+            "steady_ttft_p95_ms": 1860,
+            "out_tok_s": 573.3
           },
           {
-            "concurrency": 64,
-            "offered_qps": 9.768,
-            "effective_goodput_qps": 3.846,
-            "sla_pass_rate": 0.3937,
-            "ttft_p95_ms": 2695.47,
-            "tpot_p95_ms": 24.13,
-            "avg_power_w": 1254.3,
-            "tok_per_mw": 1464593.8,
-            "errors": 0
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 44.23,
+            "out_tok_per_mw": 505694,
+            "ttft_p95_ms": 1458,
+            "tpot_p95_ms": 36.2,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 36.48,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": 1044,
+            "tpot_p95_ms": 34.6,
+            "errs": 0
           }
         ],
-        "poisson_rebind_ok": null
+        "fault_leave": null,
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1039,
+          "run_id": "h800_p1_cg_rep_apc"
+        }
       }
     },
-    "a3_s3b_pd_v6_a3tuned": {
-      "run_id": "a3_s3b_pd_v6_a3tuned",
-      "archived_at_utc": "2026-12-24T12:14:51Z",
-      "script_id": "cc_fair_sweep",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a3_910c_8die",
-      "image_tag": "d773baee928a",
-      "topology": "5P3D_a3_rs_v6_a3tuned",
+    "h800_p1_cg_rep_srb": {
+      "run_id": "h800_p1_cg_rep_srb",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
       "retired_flags_clean": true,
       "result_summary": {
-        "sweeps": [
+        "phases": [
           {
-            "concurrency": 32,
-            "offered_qps": 6.373,
-            "effective_goodput_qps": 2.177,
-            "sla_pass_rate": 0.3417,
-            "ttft_p95_ms": 4147.0,
-            "tpot_p95_ms": 19.25,
-            "avg_power_w": 1357.1,
-            "tok_per_mw": 830093.6,
-            "errors": 0
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 35.78,
+            "out_tok_per_mw": 379590,
+            "ttft_p95_ms": 1445,
+            "tpot_p95_ms": 78.7,
+            "errs": 0,
+            "steady_ttft_p95_ms": 1290,
+            "out_tok_s": 787.6
           },
           {
-            "concurrency": 64,
-            "offered_qps": 9.724,
-            "effective_goodput_qps": 2.735,
-            "sla_pass_rate": 0.2812,
-            "ttft_p95_ms": 4076.43,
-            "tpot_p95_ms": 24.23,
-            "avg_power_w": 1356.5,
-            "tok_per_mw": 1348286.0,
-            "errors": 0
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 45.52,
+            "out_tok_per_mw": 533212,
+            "ttft_p95_ms": 1299,
+            "tpot_p95_ms": 47.3,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 28.34,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": 1810,
+            "tpot_p95_ms": 50.2,
+            "errs": 0
           }
         ],
-        "poisson_rebind_ok": null
+        "fault_leave": {
+          "ms": 2.2,
+          "accepted": true,
+          "lost_packets": 0,
+          "note": "decode_capacity_halved_non_equivalent"
+        },
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1039,
+          "run_id": "h800_p1_cg_rep_srb"
+        }
+      }
+    },
+    "h800_p1_cg_srb": {
+      "run_id": "h800_p1_cg_srb",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "phases": [
+          {
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 43.33,
+            "out_tok_per_mw": 440489,
+            "ttft_p95_ms": 1486,
+            "tpot_p95_ms": 57.4,
+            "errs": 0,
+            "steady_ttft_p95_ms": 1150,
+            "out_tok_s": 952.2
+          },
+          {
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 42.22,
+            "out_tok_per_mw": 504167,
+            "ttft_p95_ms": 1339,
+            "tpot_p95_ms": 48.6,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 31.84,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": null,
+            "tpot_p95_ms": 40.8,
+            "errs": 0
+          }
+        ],
+        "fault_leave": {
+          "ms": 0.9,
+          "accepted": true,
+          "lost_packets": 0,
+          "note": "decode_capacity_halved_non_equivalent"
+        },
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1026,
+          "run_id": "h800_p1_cg_srb"
+        }
+      }
+    },
+    "h800_p2a_mtp_apc": {
+      "run_id": "h800_p2a_mtp_apc",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "phases": [
+          {
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 20.94,
+            "out_tok_per_mw": 126371,
+            "ttft_p95_ms": 6138,
+            "tpot_p95_ms": 116.0,
+            "errs": 0,
+            "steady_ttft_p95_ms": 2520,
+            "out_tok_s": 237.5
+          },
+          {
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 46.11,
+            "out_tok_per_mw": 247352,
+            "ttft_p95_ms": 1447,
+            "tpot_p95_ms": 55.2,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 32.27,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": null,
+            "tpot_p95_ms": 97.9,
+            "errs": 0
+          }
+        ],
+        "fault_leave": null,
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1033,
+          "run_id": "h800_p2a_mtp_apc"
+        }
+      }
+    },
+    "h800_p2a_mtp_srb": {
+      "run_id": "h800_p2a_mtp_srb",
+      "archived_at_utc": "2026-12-24T14:31:08Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "f247de72b",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_qwen4_dev",
+      "topology": "2P2D_nixl_nvlink",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "phases": [
+          {
+            "phase": "P1_zipf32_10k_c64",
+            "conc": 64,
+            "qps": 43.91,
+            "out_tok_per_mw": 223198,
+            "ttft_p95_ms": 1788,
+            "tpot_p95_ms": 91.7,
+            "errs": 0,
+            "steady_ttft_p95_ms": 1274,
+            "out_tok_s": 504.8
+          },
+          {
+            "phase": "P2_cockpit_4k_c64",
+            "conc": 64,
+            "qps": 49.84,
+            "out_tok_per_mw": 244235,
+            "ttft_p95_ms": 1255,
+            "tpot_p95_ms": 85.1,
+            "errs": 0
+          },
+          {
+            "phase": "P3_snapback_fault_c48",
+            "conc": 48,
+            "qps": 31.34,
+            "out_tok_per_mw": null,
+            "ttft_p95_ms": null,
+            "tpot_p95_ms": 109.4,
+            "errs": 0
+          }
+        ],
+        "fault_leave": {
+          "ms": 2.5,
+          "accepted": true,
+          "lost_packets": 0,
+          "note": "decode_capacity_halved_non_equivalent"
+        },
+        "provenance": {
+          "data_source": "peer_node_relay_report",
+          "raw_artifact_pending": true,
+          "transcription": "relay_markdown_table",
+          "relay_seq": 1033,
+          "run_id": "h800_p2a_mtp_srb"
+        }
       }
     }
   }

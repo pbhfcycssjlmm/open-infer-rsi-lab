@@ -51,6 +51,33 @@
       ],
       "sunset_condition": "Active canonical multi-concurrency + power + rebind driver with mandatory Run-Manifest archive."
     },
+    "gpu_fair_sweep": {
+      "path": "infer_rsi/bench/gpu_fair_sweep.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.gpu_fair_sweep",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "rs_url",
+        "arm",
+        "fault_leave_inst",
+        "fault_leave_ip",
+        "fault_leave_port",
+        "seed",
+        "tenants",
+        "zipf_alpha",
+        "warmup_reqs",
+        "out",
+        "archive_dir",
+        "run_id",
+        "git_sha",
+        "hw_profile",
+        "image_tag",
+        "topology",
+        "params_json"
+      ],
+      "sunset_condition": "Active canonical cross-vendor GPU (nvidia-smi power) CC-Bench v1.1 three-phase driver with mandatory Run-Manifest archive."
+    },
     "reprofile_4regime": {
       "path": "infer_rsi/bench/reprofile_4regime.py",
       "cli_entrypoint": "infer-rsi bench reprofile",

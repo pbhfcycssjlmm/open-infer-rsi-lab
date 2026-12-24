@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""Official Registered Runner (`gpu_fair_sweep`): GPU (`nvidia-smi`) fair sweep + auto Run-Manifest archive.
+
+Cross-vendor counterpart of `cc_fair_sweep` (which samples `npu-smi`). Same three-phase
+commercial workload ladder (Zipf-32 10K multi-tenant storm / shared-cockpit 4K hot
+prefix / Zipf snapback with optional conditional fault-leave), 1 s physical power
+sampling, and mandatory immutable Run-Manifest archive.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import random
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+MODEL = "qwen4-35b-a3b"
+_VOCAB = (
+    "Disaggregated prefill decode cluster scheduling enforces bounded load asymmetry "
+    "across parallel prefill and decode engines with fast remote KV transfer. "
+).split()
+
+
+def make_text(words: int, tag: str) -> str:
+    reps = (words // len(_VOCAB)) + 2
+    return f"[TENANT:{tag}] " + " ".join((_VOCAB * reps)[:words])
+
+
+def zipf_weights(n: int, alpha: float = 1.30) -> list[float]:
+    w = [1.0 / ((i + 1) ** alpha) for i in range(n)]
+    s = sum(w)
+    return [x / s for x in w]
+
+
+class PowerSampler:
+    """1 s `nvidia-smi power.draw` aggregate sampler (cluster Watts)."""
+
+    def __init__(self) -> None:
+        self.samples_w: list[float] = []
+        self._stop = threading.Event()
+        self._thr = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> None:
+        self._thr.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                out = subprocess.check_output(
+                    ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"],
+                    text=True,
+                    timeout=3,
+                )
+                vals = [float(x.strip()) for x in out.splitlines() if x.strip()]
+                if vals:
+                    self.samples_w.append(sum(vals))
+            except Exception:
+                pass
+            self._stop.wait(1.0)
+
+    def stop_summary(self) -> dict[str, Any]:
+        self._stop.set()
+        self._thr.join(timeout=2)
+        if not self.samples_w:
+            return {"samples": 0, "avg_w": 0.0, "peak_w": 0.0}
+        return {
+            "samples": len(self.samples_w),
+            "avg_w": round(sum(self.samples_w) / len(self.samples_w), 1),
+            "peak_w": round(max(self.samples_w), 1),
+        }
+
+
+async def one_req(
+    sess: aiohttp.ClientSession, url: str, sys_msg: str, user_msg: str, max_tok: int
+) -> dict[str, Any]:
+    payload = {
+        "model": MODEL,
+        "messages": [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": user_msg},
+        ],
+        "max_tokens": max_tok,
+        "temperature": 0.0,
+        "stream": True,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    t0 = time.perf_counter()
+    first_t = None
+    chunks = 0
+    try:
+        async with sess.post(
+            f"{url}/v1/chat/completions", json=payload, timeout=aiohttp.ClientTimeout(total=180)
+        ) as resp:
+            if resp.status != 200:
+                return {"ok": False, "err": f"http_{resp.status}"}
+            async for raw in resp.content:
+                ln = raw.decode("utf-8", errors="ignore").strip()
+                if not ln.startswith("data:"):
+                    continue
+                d = ln[5:].strip()
+                if d == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(d)
+                except Exception:
+                    continue
+                choices = obj.get("choices") or []
+                if choices and (choices[0].get("delta", {}).get("content") or ""):
+                    if first_t is None:
+                        first_t = time.perf_counter()
+                    chunks += 1
+    except Exception as exc:
+        return {"ok": False, "err": str(exc)[:100]}
+    t1 = time.perf_counter()
+    if first_t is None:
+        return {"ok": False, "err": "no_tok"}
+    ttft = (first_t - t0) * 1000.0
+    tpot = ((t1 - first_t) * 1000.0) / max(1, chunks - 1) if chunks > 1 else 0.0
+    return {"ok": True, "ttft_ms": round(ttft, 2), "tpot_ms": round(tpot, 2), "chunks": chunks}
+
+
+async def run_phase(
+    sess: aiohttp.ClientSession,
+    url: str,
+    name: str,
+    items: list[tuple[str, str, int]],
+    conc: int,
+    fault_cb=None,
+) -> dict[str, Any]:
+    sem = asyncio.Semaphore(conc)
+    done_cnt = 0
+    fault_fired = False
+    pwr = PowerSampler()
+    pwr.start()
+
+    async def worker(item: tuple[str, str, int]) -> dict[str, Any]:
+        nonlocal done_cnt, fault_fired
+        async with sem:
+            res = await one_req(sess, url, item[0], item[1], item[2])
+            done_cnt += 1
+            if fault_cb is not None and not fault_fired and done_cnt >= len(items) // 3:
+                fault_fired = True
+                asyncio.create_task(fault_cb())
+            return res
+
+    t0 = time.perf_counter()
+    rows = await asyncio.gather(*[worker(x) for x in items])
+    wall = time.perf_counter() - t0
+    p_info = pwr.stop_summary()
+    ok = [r for r in rows if r["ok"]]
+    ttfts = sorted(r["ttft_ms"] for r in ok)
+    steady = sorted(r["ttft_ms"] for r in ok[len(ok) // 4 :]) if len(ok) >= 8 else ttfts
+    tpots = sorted(r["tpot_ms"] for r in ok if r["tpot_ms"] > 0)
+    out_toks = sum(r["chunks"] for r in ok)
+    out_tps = out_toks / max(1e-6, wall)
+    tok_per_mw = round(out_tps / (p_info["avg_w"] / 1e6), 1) if p_info["avg_w"] > 0 else 0.0
+
+    def _p(a: list[float], q: float) -> float:
+        return round(a[min(len(a) - 1, int(len(a) * q))], 2) if a else 0.0
+
+    out = {
+        "phase": name,
+        "conc": conc,
+        "ok": len(ok),
+        "errs": len(rows) - len(ok),
+        "wall_s": round(wall, 3),
+        "qps": round(len(ok) / max(1e-6, wall), 2),
+        "out_tok_s": round(out_tps, 1),
+        "power": p_info,
+        "out_tok_per_mw": tok_per_mw,
+        "ttft_p50_ms": _p(ttfts, 0.50),
+        "ttft_p95_ms": _p(ttfts, 0.95),
+        "steady_ttft_p95_ms": _p(steady, 0.95),
+        "tpot_p50_ms": _p(tpots, 0.50),
+        "tpot_p95_ms": _p(tpots, 0.95),
+    }
+    print("PHASE_GPU:", json.dumps(out), flush=True)
+    return out
+
+
+def build_workload(seed: int, tenants: int, zipf_alpha: float) -> dict[str, list[tuple[str, str, int]]]:
+    """Deterministic cold-isolated three-phase workload (Zipf storm / cockpit / snapback)."""
+    rng = random.Random(seed)
+    tenant_texts = [make_text(7200, f"t8_{i}") for i in range(tenants)]
+    w = zipf_weights(tenants, zipf_alpha)
+    cockpit = make_text(2900, "shared_cockpit_vss_4k")
+    return {
+        "p1": [
+            (rng.choices(tenant_texts, weights=w, k=1)[0], f"Turn {i}: concise status?", 24)
+            for i in range(256)
+        ],
+        "p2": [(cockpit, f"Driver cmd {i}: set AC 22C and check lane.", 24) for i in range(256)],
+        "p3": [
+            (rng.choices(tenant_texts, weights=w, k=1)[0], f"Snapback {i}: concise status?", 24)
+            for i in range(128)
+        ],
+    }
+
+
+async def main() -> None:
+    try:
+        import aiohttp  # lazy: GPU bench only needs it at run time
+    except ModuleNotFoundError as exc:  # pragma: no cover
+        raise SystemExit("gpu_fair_sweep requires `aiohttp` (pip install aiohttp)") from exc
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rs-url", required=True)
+    ap.add_argument("--arm", required=True, help="arm label, e.g. apc_abc6 / sr_bring")
+    ap.add_argument("--fault-leave-inst", default="")
+    ap.add_argument("--fault-leave-ip", default="127.0.0.1")
+    ap.add_argument("--fault-leave-port", type=int, default=22553)
+    ap.add_argument("--seed", type=int, default=20261224)
+    ap.add_argument("--tenants", type=int, default=32)
+    ap.add_argument("--zipf-alpha", type=float, default=1.30)
+    ap.add_argument("--warmup-reqs", type=int, default=24)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--archive-dir", default="", help="Run-Manifest archive dir (mandatory for delivery)")
+    ap.add_argument("--run-id", default="")
+    ap.add_argument("--git-sha", default="")
+    ap.add_argument("--hw-profile", default="")
+    ap.add_argument("--image-tag", default="")
+    ap.add_argument("--topology", default="")
+    ap.add_argument("--params-json", default="{}")
+    args = ap.parse_args()
+
+    wl = build_workload(args.seed, args.tenants, args.zipf_alpha)
+    conn = aiohttp.TCPConnector(limit=256)
+    async with aiohttp.ClientSession(connector=conn) as sess:
+        short_w = make_text(80, "nixl_warm")
+        for i in range(args.warmup_reqs):
+            r = await one_req(sess, args.rs_url, short_w, f"warm {i}", 8)
+            if not r["ok"]:
+                print(f"WARM_WARN_{i}: {r}", flush=True)
+        print("WARMUP_DONE", flush=True)
+
+        fault_res: dict[str, Any] = {}
+
+        async def do_fault_leave() -> None:
+            if not args.fault_leave_inst:
+                return
+            body = {
+                "instance_names": [args.fault_leave_inst],
+                "expected_routes": {
+                    args.fault_leave_inst: {
+                        "ip": args.fault_leave_ip,
+                        "port": args.fault_leave_port,
+                        "role": "decode",
+                    }
+                },
+            }
+            t0 = time.perf_counter()
+            async with sess.post(
+                f"{args.rs_url}/cluster/instance/leave/conditional",
+                json=body,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as r:
+                fault_res["status"] = r.status
+                fault_res["body"] = (await r.text())[:200]
+                fault_res["ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+            print("FAULT_LEAVE_RESULT:", json.dumps(fault_res), flush=True)
+
+        r1 = await run_phase(sess, args.rs_url, "P1_zipf32_10k_c64", wl["p1"], 64)
+        r2 = await run_phase(sess, args.rs_url, "P2_cockpit_4k_c64", wl["p2"], 64)
+        r3 = await run_phase(
+            sess,
+            args.rs_url,
+            "P3_snapback_fault_c48",
+            wl["p3"],
+            48,
+            fault_cb=do_fault_leave if args.fault_leave_inst else None,
+        )
+
+    out = {"arm": args.arm, "phases": [r1, r2, r3], "fault_leave": fault_res}
+    Path(args.out).write_text(json.dumps(out, indent=2, ensure_ascii=False))
+    print(f"SAVED_GPU_SWEEP: {args.out}", flush=True)
+
+    if args.archive_dir and args.run_id:
+        from infer_rsi.ops.run_archive import archive_run_manifest
+
+        params = json.loads(args.params_json or "{}")
+        params.update(
+            {
+                "topology": args.topology,
+                "arm": args.arm,
+                "seed_base": args.seed,
+                "tenants": args.tenants,
+                "zipf_alpha": args.zipf_alpha,
+                "warmup_reqs": args.warmup_reqs,
+                "rs_url": args.rs_url,
+            }
+        )
+        archive_run_manifest(
+            run_id=args.run_id,
+            script_id="gpu_fair_sweep",
+            code_provenance={"repo": "vllm", "git_sha": args.git_sha},
+            hardware_fingerprint={
+                "hardware_profile": args.hw_profile,
+                "image_tag": args.image_tag,
+                "model_id": MODEL,
+            },
+            params_snapshot=params,
+            result_summary=out,
+            archive_dir=args.archive_dir,
+        )
+        print(f"ARCHIVED_RUN_MANIFEST: {args.run_id}", flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
