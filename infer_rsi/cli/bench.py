@@ -372,17 +372,28 @@ def _cmd_cockpit_eval_fc(args: argparse.Namespace) -> int:
     return 0 if ok else 2
 
 
-def _cmd_bench_cc_v1(args: argparse.Namespace) -> int:
-    from infer_rsi.bench.commercial_composite import run_cc_bench_v1
+def _cmd_bench_cc(args: argparse.Namespace) -> int:
+    from infer_rsi.bench.commercial_composite import make_routeserver_rebind_hook, run_cc_bench_v1
 
+    hook = None
+    if args.rebind_admin_url and args.rebind_instance and args.rebind_port > 0:
+        hook = make_routeserver_rebind_hook(
+            args.rebind_admin_url,
+            instance_name=args.rebind_instance,
+            ip=args.rebind_ip,
+            port=args.rebind_port,
+            from_role=args.rebind_from_role,
+            to_role=args.rebind_to_role,
+            drain_timeout_ms=args.rebind_drain_ms,
+        )
     res = run_cc_bench_v1(
         args.base_url,
         args.model,
         concurrency=args.concurrency,
         total_requests=args.total_requests,
         seed=args.seed,
-        include_vision_payload=not args.text_only,
         arrival_rate_qps=args.arrival_rate_qps,
+        fault_hook=hook,
         enable_slice_priority=args.enable_slice_priority,
         reset_urls=args.reset_url or None,
     )
@@ -566,18 +577,24 @@ def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     b_tb.add_argument("--export-html", default="")
     b_tb.set_defaults(func=_cmd_bench_tidal)
 
-    b_cc = bp.add_parser("cc-v1", help="Run Unified Commercial Composite Benchmark (CC-Bench v1.1: 4 slices + PNG vision + Poisson)")
+    b_cc = bp.add_parser("cc", help="Run Unified Commercial Composite Benchmark (CC-Bench v1.1: 4 slices + mandatory PNG vision + Poisson + live rebind)")
     b_cc.add_argument("--base-url", required=True, help="Target server or RouteServer base URL")
     b_cc.add_argument("--model", default="qwen4-35b-a3b")
     b_cc.add_argument("--concurrency", type=int, default=64)
     b_cc.add_argument("--total-requests", type=int, default=200)
     b_cc.add_argument("--seed", type=int, default=20261224)
     b_cc.add_argument("--arrival-rate-qps", type=float, default=None, help="Open-loop Poisson arrival rate (QPS)")
-    b_cc.add_argument("--text-only", action="store_true", help="Legacy text-only mode (disable deterministic PNG vision frames)")
     b_cc.add_argument("--enable-slice-priority", action="store_true", help="Attach vLLM priority field for short chat/cockpit slices")
     b_cc.add_argument("--reset-url", action="append", default=[], help="Engine URL to POST /reset_prefix_cache before sweep")
+    b_cc.add_argument("--rebind-admin-url", default="", help="Optional RouteServer admin URL for mid-run rebind-role fault injection")
+    b_cc.add_argument("--rebind-instance", default="")
+    b_cc.add_argument("--rebind-ip", default="127.0.0.1")
+    b_cc.add_argument("--rebind-port", type=int, default=0)
+    b_cc.add_argument("--rebind-from-role", default="decode")
+    b_cc.add_argument("--rebind-to-role", default="prefill")
+    b_cc.add_argument("--rebind-drain-ms", type=int, default=5000)
     b_cc.add_argument("--out", default="")
-    b_cc.set_defaults(func=_cmd_bench_cc_v1)
+    b_cc.set_defaults(func=_cmd_bench_cc)
 
     b_rp = bp.add_parser(
         "reprofile",

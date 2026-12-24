@@ -94,7 +94,9 @@
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
-2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/feat/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + 全部默认关闭 `opt-in` 环境变量开关 + [`rsi-pd-router` V2.16](router/README.md) `P+D` 对称热点扇出），再按需开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cc-v1` 商业综合基准验证。
+2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/feat/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + `HardwareProfile` 自动代际适配 + 全部默认关闭 `opt-in` 开关 + [`RouteServer` 补丁集](patches/route_server/) / [`rsi-pd-router`](router/README.md)），再按需运行活跃基准验证：
+   - **活跃商业综合 Bench（唯一真源 `CC-Bench v1.1`）**：`infer-rsi bench cc --base-url <url> --concurrency 64 --total-requests 200 --enable-slice-priority`（强制真实 PNG 视觉帧、四分片商业 SLA、泊松开环与 RouteServer `rebind-role` 实时热切注入；已淘汰旧纯文本 `v1.0`），以及多租户 `infer-rsi bench multitenant`、座舱 `infer-rsi bench cockpit`、潮汐 `infer-rsi bench tidal-bench`；
+   - **活跃技术剖析 Bench（4 工况双卡同炉）**：`infer-rsi bench reprofile --ctrl-url <url0> --cand-url <url1> --ctrl-prof <dir0> --cand-prof <dir1>`（满长度不计时预热 + 4 题贪婪一致校验 + 稳态 `/start_profile` NPU Top-20 流水线剖析）与全量 `2,374` 题 MME 无损精度门禁。
 3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi advise hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
 ---
@@ -123,7 +125,8 @@ open-infer-rsi-lab/
 ├── knowledge/     # 统一知识库路由（kb_index.json）+ 33 源前沿情报引擎（intel_sources.json / sync_intel.py）
 ├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
 ├── docs/          # 通用云推理白皮书、智能座舱白皮书、参考手册、错误码手册、离线控制台与技术专题
-├── tests/         # 全量零加速卡 CPU 单元测试
+├── patches/       # 上游 RouteServer 生产级 Go 补丁集（0001–0004：sr-bring / quiesce-drain-rebind / auto-fanout / HoL 隔离）
+├── tests/         # 全量零加速卡 CPU 单元测试（227 项，由 .github/workflows/ci.yml 自动护航）
 └── .agents/       # Agent 原子技能库（7 个标准 Skills）
 ```
 

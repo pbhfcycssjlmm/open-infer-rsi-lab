@@ -426,11 +426,10 @@ def _build_chat_payload(
     model: str,
     req: CompositeRequest,
     *,
-    include_vision_payload: bool = True,
     vision_width: int = 320,
     vision_height: int = 180,
 ) -> dict[str, Any]:
-    if req.has_vision_frame and include_vision_payload:
+    if req.has_vision_frame:
         uri = make_deterministic_png_data_uri(width=vision_width, height=vision_height, frame_idx=req.vision_frame_idx)
         content: Any = [
             {"type": "image_url", "image_url": {"url": uri}},
@@ -458,7 +457,6 @@ def _send_stream(
     req: CompositeRequest,
     timeout_s: float = 180.0,
     *,
-    include_vision_payload: bool = True,
     vision_width: int = 320,
     vision_height: int = 180,
 ) -> RequestObservation:
@@ -468,7 +466,6 @@ def _send_stream(
     payload = _build_chat_payload(
         model,
         req,
-        include_vision_payload=include_vision_payload,
         vision_width=vision_width,
         vision_height=vision_height,
     )
@@ -510,7 +507,6 @@ def run_cc_bench_v1(
     total_requests: int = 200,
     avg_power_w: float = 0.0,
     seed: int = DEFAULT_SEED,
-    include_vision_payload: bool = True,
     vision_width: int = 320,
     vision_height: int = 180,
     arrival_rate_qps: float | None = None,
@@ -519,7 +515,7 @@ def run_cc_bench_v1(
     enable_slice_priority: bool = False,
     reset_urls: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Execute live CC-Bench v1.1 traffic (open-loop Poisson or closed-loop) with real vision & optional fault hook."""
+    """Execute live CC-Bench v1.1 traffic (open-loop Poisson or closed-loop) with mandatory PNG vision & optional fault hook."""
     cache_reset = reset_prefix_cache(reset_urls) if reset_urls else {}
     reqs = build_composite_dataset(
         total_requests=total_requests,
@@ -540,7 +536,6 @@ def run_cc_bench_v1(
                 base_url,
                 model,
                 r,
-                include_vision_payload=include_vision_payload,
                 vision_width=vision_width,
                 vision_height=vision_height,
             )
@@ -583,7 +578,6 @@ def run_cc_bench_v1(
     summary["seed"] = seed
     summary["arrival_mode"] = "poisson_open_loop" if (arrival_rate_qps and arrival_rate_qps > 0) else "closed_loop"
     summary["arrival_rate_qps"] = arrival_rate_qps
-    summary["include_vision_payload"] = include_vision_payload
     summary["vision_requests"] = sum(1 for r in reqs if r.has_vision_frame)
     summary["enable_slice_priority"] = enable_slice_priority
     summary["cache_reset"] = cache_reset
@@ -636,7 +630,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--total-requests", type=int, default=200)
     p.add_argument("--seed", type=int, default=DEFAULT_SEED)
     p.add_argument("--arrival-rate-qps", type=float, default=None)
-    p.add_argument("--text-only", action="store_true", help="Disable PNG image_url payloads (legacy v1 text-only)")
     p.add_argument("--enable-slice-priority", action="store_true")
     p.add_argument("--reset-url", action="append", default=[])
     p.add_argument("--rebind-admin-url", default="", help="Optional RouteServer admin URL for mid-run rebind-role")
@@ -665,7 +658,6 @@ def main(argv: list[str] | None = None) -> int:
         concurrency=args.concurrency,
         total_requests=args.total_requests,
         seed=args.seed,
-        include_vision_payload=not args.text_only,
         arrival_rate_qps=args.arrival_rate_qps,
         fault_hook=hook,
         enable_slice_priority=args.enable_slice_priority,

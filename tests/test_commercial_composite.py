@@ -79,7 +79,7 @@ class TestCommercialCompositeV11(unittest.TestCase):
         self.assertAlmostEqual(sum(s.weight for s in CANONICAL_SLICES), 1.0)
         vis_reqs = [r for r in reqs if r.has_vision_frame]
         self.assertGreater(len(vis_reqs), 0)
-        payload = _build_chat_payload("qwen4", vis_reqs[0], include_vision_payload=True, vision_width=64, vision_height=48)
+        payload = _build_chat_payload("qwen4", vis_reqs[0], vision_width=64, vision_height=48)
         content = payload["messages"][0]["content"]
         self.assertIsInstance(content, list)
         self.assertEqual(content[0]["type"], "image_url")
@@ -111,7 +111,6 @@ class TestCommercialCompositeV11(unittest.TestCase):
                 concurrency=4,
                 total_requests=12,
                 seed=7,
-                include_vision_payload=True,
                 vision_width=64,
                 vision_height=48,
                 arrival_rate_qps=200.0,
