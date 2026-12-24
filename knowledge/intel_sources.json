@@ -5,7 +5,17 @@
     "retire_empty_polls": 12,
     "auto_retire_on_superseded": true,
     "proxy": "",
-    "sync_cron": "0 */6 * * *"
+    "sync_cron": "0 */6 * * *",
+    "protected_sources": {
+      "S07": "Backs knowledge base K04 (ascend-cann-recipes-and-skills) which ascend-kernel-opt skill routes into",
+      "S04": "Named in AGENTS.md prior-art redline: licence compatibility must be verified before any upstream submission",
+      "S03": "Named in AGENTS.md prior-art redline alongside S04 (RSInfer)",
+      "S14": "ascend-kernel-opt skill mandatory entry routing (cannbot-skills)",
+      "S15": "ascend-kernel-opt skill mandatory entry routing (ops-transformer)",
+      "S16": "ascend-kernel-opt skill mandatory entry routing (cannbot-dsl)",
+      "S17": "Ascend MSTT profiler referenced by rsi-experiment-velocity skill (msprof)"
+    },
+    "protection_note": "Sources listed here may reach `probation` but never auto-retire on empty polls; retiring one requires an explicit human decision."
   },
   "sources": [
     {
@@ -122,16 +132,17 @@
         "triton_ple_spec",
         "delta_p"
       ],
-      "status": "retired",
+      "status": "probation",
       "ttl_days": 45,
       "poll_interval_hours": 6,
-      "consecutive_empty_polls": 12,
+      "consecutive_empty_polls": 6,
       "poll_count": 17,
       "hit_count": 10,
       "useful_hit_count": 0,
       "last_synced_utc": "2026-12-23T11:01:48Z",
       "last_useful_hit_utc": "2026-12-15T23:27:43Z",
-      "superseded_by": null
+      "superseded_by": null,
+      "restored_reason": "Restored \"knowledge\": still referenced (Named in AGENTS.md prior-art redline: licence compatibility must be verified before any upstream submission); auto-retire ignored reference protection."
     },
     {
       "id": "S05",
@@ -203,13 +214,14 @@
       "status": "probation",
       "ttl_days": 30,
       "poll_interval_hours": 12,
-      "consecutive_empty_polls": 11,
-      "poll_count": 12,
+      "consecutive_empty_polls": 6,
+      "poll_count": 13,
       "hit_count": 8,
       "useful_hit_count": 0,
-      "last_synced_utc": "2026-12-23T11:01:48Z",
+      "last_synced_utc": "2026-12-24T13:02:02Z",
       "last_useful_hit_utc": "2026-12-13T13:34:56Z",
-      "superseded_by": null
+      "superseded_by": null,
+      "restored_reason": "Restored \"knowledge\": still referenced (Backs knowledge base K04 (ascend-cann-recipes-and-skills) which ascend-kernel-opt skill routes into); auto-retire ignored reference protection."
     },
     {
       "id": "S08",
@@ -282,11 +294,11 @@
       "ttl_days": 21,
       "poll_interval_hours": 24,
       "consecutive_empty_polls": 0,
-      "poll_count": 9,
-      "hit_count": 72,
+      "poll_count": 10,
+      "hit_count": 80,
       "useful_hit_count": 0,
-      "last_synced_utc": "2026-12-23T11:01:48Z",
-      "last_useful_hit_utc": "2026-12-23T11:01:48Z",
+      "last_synced_utc": "2026-12-24T13:02:02Z",
+      "last_useful_hit_utc": "2026-12-24T13:02:02Z",
       "superseded_by": null
     },
     {
@@ -311,11 +323,11 @@
       "ttl_days": 21,
       "poll_interval_hours": 24,
       "consecutive_empty_polls": 0,
-      "poll_count": 10,
-      "hit_count": 41,
+      "poll_count": 11,
+      "hit_count": 49,
       "useful_hit_count": 0,
-      "last_synced_utc": "2026-12-23T11:01:48Z",
-      "last_useful_hit_utc": "2026-12-23T11:01:48Z",
+      "last_synced_utc": "2026-12-24T13:02:02Z",
+      "last_useful_hit_utc": "2026-12-24T13:02:02Z",
       "superseded_by": null
     },
     {
@@ -433,11 +445,11 @@
       "status": "probation",
       "ttl_days": 45,
       "poll_interval_hours": 12,
-      "consecutive_empty_polls": 7,
-      "poll_count": 8,
+      "consecutive_empty_polls": 8,
+      "poll_count": 9,
       "hit_count": 8,
       "useful_hit_count": 0,
-      "last_synced_utc": "2026-12-23T11:01:48Z",
+      "last_synced_utc": "2026-12-24T13:02:02Z",
       "last_useful_hit_utc": "2026-12-16T18:31:48Z",
       "superseded_by": null
     },
@@ -485,11 +497,11 @@
       "status": "probation",
       "ttl_days": 60,
       "poll_interval_hours": 12,
-      "consecutive_empty_polls": 7,
-      "poll_count": 8,
+      "consecutive_empty_polls": 8,
+      "poll_count": 9,
       "hit_count": 8,
       "useful_hit_count": 0,
-      "last_synced_utc": "2026-12-23T11:01:48Z",
+      "last_synced_utc": "2026-12-24T13:02:02Z",
       "last_useful_hit_utc": "2026-12-18T08:10:19Z",
       "superseded_by": null
     },

@@ -75,7 +75,7 @@
 | **推理引擎与上游 RFC**（7 源） | `S01` vLLM · `S02` vLLM-Ascend · `S06` vLLM Recipes · `S09` SGLang · `S29` vLLM-Ascend Core RFCs · `S30` vLLM Core RFCs · `S31` vLLM-Router RFCs |
 | **路由、弹性与分层 KV 存储**（9 源） | `S08` Mooncake KV · `S19` LMCache · `S21` NVIDIA Dynamo · `S23` llm-d Router · `S24` vLLM Rust Router · `S25` vLLM AIBrix · `S26` DeepSeek 3FS · `S32` AutoKernel 950DT 4P4D · `S33` InferTurbo RouteServer |
 | **算子、剖析与加速生态**（9 源） | `S07` Ascend Official/CANN · `S14` CANNBot Skills · `S15` CANN ops-transformer · `S16` CANNBot DSL · `S17` Ascend MSTT · `S18` msserviceprofiler · `S20` Flash Linear Attention · `S22` FlashInfer · `S10` Qwen/Quant Upstream |
-| **前沿论文与评测体系**（8 源） | `S03` RSInfer · `S04` RedRSI-Serve（已自动归档） · `S05` NVIDIA uSmith · `S11` arXiv Serving & Kernel Feed · `S12` Qwen4 1P1D TTFT Lab · `S13` InferRSI · `S27` Inference Techniques Library · `S28` InferRSI RFCs |
+| **前沿论文与评测体系**（8 源） | `S03` RSInfer · `S04` RedRSI-Serve · `S05` NVIDIA uSmith · `S11` arXiv Serving & Kernel Feed · `S12` Qwen4 1P1D TTFT Lab · `S13` InferRSI · `S27` Inference Techniques Library · `S28` InferRSI RFCs |
 
 - `(推荐默认)` 保持默认订阅清单开启 / 备选：按用户实际硬件删减无关生态或追加指定仓库/论文源。
 

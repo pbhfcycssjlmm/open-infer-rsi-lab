@@ -345,6 +345,7 @@ def cmd_prune() -> int:
     pol = reg.get("policy", {})
     prob_th = int(pol.get("probation_empty_polls", 6))
     retire_th = int(pol.get("retire_empty_polls", 12))
+    protected = set(pol.get("protected_sources", {}))
     now_dt = dt.datetime.now(dt.timezone.utc)
     changed: list[str] = []
     for src in reg.get("sources", []):
@@ -360,6 +361,12 @@ def cmd_prune() -> int:
             src["status"] = "probation"
             changed.append(f"- {utc_now()} | `{sid}` (`{src['name']}`): active -> probation (empty={empty}, stale_days={stale_days:.1f})")
         elif st == "probation" and empty >= retire_th:
+            if sid in protected:
+                # Referenced sources never auto-retire; capping at probation keeps them
+                # visible in the digest while a human decides whether to drop them.
+                if empty != retire_th:
+                    src["consecutive_empty_polls"] = retire_th
+                continue
             src["status"] = "retired"
             changed.append(f"- {utc_now()} | `{sid}` (`{src['name']}`): probation -> retired (empty={empty})")
     if changed:
