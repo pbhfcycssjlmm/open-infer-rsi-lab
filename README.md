@@ -35,9 +35,9 @@
 | :--- | :--- | :--- |
 | **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、31 源前沿情报引擎、7 域结构化零依赖 SDK、纯 Rust PD 路由网关（[`router/README.md`](router/README.md)）与自适应四合一控制台 | **必 Fork** |
 | **2. [`lightnateriver/open-op-wiki`（社区异构知识库）](https://github.com/lightnateriver/open-op-wiki)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例（含全套 Qwen4 A3/A5 案例）、无收益避坑账本与排障剧本 | **必 Fork** |
-| **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（分支 `a3/qwen4-35b-a3b` · `a5/qwen4-35b-a3b`） | **统一昇腾推理框架分支**：按代际对齐的 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化栈（原生 ACLGraph + Triton + FA3 + Slab L2 KV + `kv_both`）；其他机型或模型可直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
+| **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（唯一统一分支 `feat/qwen4-35b-a3b`） | **统一昇腾推理框架分支**：严格遵循 VA 上游 `HardwareProfile` 契约，以单一分支同时覆盖 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化栈（原生 ACLGraph + Persistent Triton + Slab L2 KV + `kv_both`）；其他机型或模型可直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
 
-- **推荐分支命名规范**：Fork 后建议在您自己的仓库里按 **`<机型>/<模型名>`** 拉取专属工作分支（例如 `a3/qwen4-35b-a3b`、`a5/deepseek-v3`、`h100/qwen3-32b`），保留同步上游的基线分支纯净以便日后一键拉取新优化。
+- **推荐分支命名规范**：遵循 `vllm-ascend` 上游单主线范式，按 **`feat/<模型或能力>`**（例如 `feat/qwen4-35b-a3b`）维护统一分支，**不按 A3/A5 硬件代际拆分支**；代际能力与策略差异统一由 `HardwareProfile` 管控，部署参数差异沉淀于 `open-infer-rsi-lab` 硬件配置模板中。
 - **欢迎反哺开源共建**：如果您在自己的硬件或模型上探索出新的性能突破、避坑经验或工具改进，**非常欢迎向以上仓库提交 PR 合入共建！**
 
 ---
@@ -54,7 +54,7 @@
 拿到登录方式后，请 Agent 自主上机探明：
 - 加速卡型号与数量（`npu-smi info` 或 `nvidia-smi`）、主机 DRAM 与可用磁盘分区、当前驱动/固件/容器环境；
 - 若探测为 **Atlas A3 (`910C`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) 核验驱动/镜像基线，版本不匹配时由 Agent 给出升级建议并在获准后自主升级适配；
-- 若探测为 **Atlas A5 (`950DT`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与 [`vllm-ascend@a5/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/tree/a5/qwen4-35b-a3b) 直接复用认证无损 5 层加速包（单卡峰值 `9,439 tok/s`、8 卡 `71.6K tok/s` / `13.18M tok/MW`，并按场景自动选择 `DP=8` vs `4P+4D DEVICE_URMA` PD）；
+- 若探测为 **Atlas A5 (`950DT`) + `Qwen4-35B-A3B`**：对照可选参考手册 [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与唯一统一框架分支 [`vllm-ascend@feat/qwen4-35b-a3b`](https://github.com/pbhfcycssjlmm/vllm-ascend/tree/feat/qwen4-35b-a3b) 直接复用认证无损 5 层加速包（单卡峰值 `9,439 tok/s`、8 卡 `71.6K tok/s` / `13.18M tok/MW`，并按场景自动选择 `DP=8` vs `5P+3D DEVICE_URMA` PD）；
 - 若探测为 **NVIDIA GPU / 其他昇腾机型 / 其他模型**：查阅 `open-op-wiki/wiki/hardware/` 硬件档案卡并运行 `infer-rsi advise hardware-sizing`（屋顶线诊断）与 `infer-rsi ops npu-probe`（统一 DSMI/DCMI 硬件探测），自动生成适配该硬件特性的部署与调优计划（例如 NVIDIA 自动切 `nvidia-smi` 与官方 `vLLM`/`SGLang`）。
 
 ### 2.3 第三步：一次性向用户展示清单，用极简选择题拍板（每题必带推荐默认项）
@@ -94,7 +94,7 @@
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
-2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/a3/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + 全部默认关闭 `opt-in` 环境变量开关 + [`rsi-pd-router` V2.16](router/README.md) `P+D` 对称热点扇出），再按需开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cockpit` 座舱基准验证。
+2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](docs/a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](docs/a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/feat/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + 全部默认关闭 `opt-in` 环境变量开关 + [`rsi-pd-router` V2.16](router/README.md) `P+D` 对称热点扇出），再按需开启弹性休眠、`kv_both` 热切与 `infer-rsi bench cc-v1` 商业综合基准验证。
 3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi advise hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
 ---
