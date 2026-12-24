@@ -591,6 +591,41 @@ def run_cc_bench_v1(
     return summary
 
 
+def make_routeserver_rebind_hook(
+    admin_base_url: str,
+    *,
+    instance_name: str,
+    ip: str,
+    port: int,
+    from_role: str = "decode",
+    to_role: str = "prefill",
+    drain_timeout_ms: int = 5000,
+    timeout_s: float = 15.0,
+) -> Callable[[], dict[str, Any]]:
+    """Build a fault_hook calling RouteServer POST /cluster/instance/rebind-role."""
+    payload = {
+        "instance_name": instance_name,
+        "ip": ip,
+        "port": int(port),
+        "from_role": from_role,
+        "to_role": to_role,
+        "drain_timeout_ms": int(drain_timeout_ms),
+    }
+
+    def _hook() -> dict[str, Any]:
+        req = urllib.request.Request(
+            f"{admin_base_url.rstrip('/')}/cluster/instance/rebind-role",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            return {"status": resp.status, "payload": payload, "body": body[:200]}
+
+    return _hook
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -604,8 +639,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--text-only", action="store_true", help="Disable PNG image_url payloads (legacy v1 text-only)")
     p.add_argument("--enable-slice-priority", action="store_true")
     p.add_argument("--reset-url", action="append", default=[])
+    p.add_argument("--rebind-admin-url", default="", help="Optional RouteServer admin URL for mid-run rebind-role")
+    p.add_argument("--rebind-instance", default="")
+    p.add_argument("--rebind-ip", default="127.0.0.1")
+    p.add_argument("--rebind-port", type=int, default=0)
+    p.add_argument("--rebind-from-role", default="decode")
+    p.add_argument("--rebind-to-role", default="prefill")
+    p.add_argument("--rebind-drain-ms", type=int, default=5000)
     p.add_argument("--output-json", default="")
     args = p.parse_args(argv)
+    hook = None
+    if args.rebind_admin_url and args.rebind_instance and args.rebind_port > 0:
+        hook = make_routeserver_rebind_hook(
+            args.rebind_admin_url,
+            instance_name=args.rebind_instance,
+            ip=args.rebind_ip,
+            port=args.rebind_port,
+            from_role=args.rebind_from_role,
+            to_role=args.rebind_to_role,
+            drain_timeout_ms=args.rebind_drain_ms,
+        )
     res = run_cc_bench_v1(
         args.base_url,
         args.model,
@@ -614,6 +667,7 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         include_vision_payload=not args.text_only,
         arrival_rate_qps=args.arrival_rate_qps,
+        fault_hook=hook,
         enable_slice_priority=args.enable_slice_priority,
         reset_urls=args.reset_url or None,
     )

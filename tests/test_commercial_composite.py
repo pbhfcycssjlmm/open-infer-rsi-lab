@@ -15,6 +15,7 @@ from infer_rsi.bench.commercial_composite import (
     _build_chat_payload,
     build_composite_dataset,
     make_deterministic_png_data_uri,
+    make_routeserver_rebind_hook,
     reset_prefix_cache,
     run_cc_bench_v1,
     validate_apples_to_apples,
@@ -24,6 +25,7 @@ from infer_rsi.bench.commercial_composite import (
 class _MockOpenAIHandler(BaseHTTPRequestHandler):
     seen_payloads: list[dict] = []
     reset_hits: int = 0
+    rebind_payloads: list[dict] = []
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         return
@@ -31,6 +33,13 @@ class _MockOpenAIHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length) if length > 0 else b"{}"
+        if self.path == "/cluster/instance/rebind-role":
+            payload = json.loads(body.decode("utf-8"))
+            type(self).rebind_payloads.append(payload)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"result":"accepted","drained_ms":12,"remaining_inflight":0}')
+            return
         if self.path == "/reset_prefix_cache":
             type(self).reset_hits += 1
             self.send_response(200)
@@ -80,13 +89,22 @@ class TestCommercialCompositeV11(unittest.TestCase):
     def test_open_loop_fault_hook_and_cache_reset(self) -> None:
         _MockOpenAIHandler.seen_payloads = []
         _MockOpenAIHandler.reset_hits = 0
+        _MockOpenAIHandler.rebind_payloads = []
         srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOpenAIHandler)
         port = srv.server_address[1]
         th = threading.Thread(target=srv.serve_forever, daemon=True)
         th.start()
         try:
             url = f"http://127.0.0.1:{port}"
-            hook_calls: list[int] = []
+            hook = make_routeserver_rebind_hook(
+                url,
+                instance_name="b1",
+                ip="127.0.0.1",
+                port=21107,
+                from_role="decode",
+                to_role="prefill",
+                drain_timeout_ms=3000,
+            )
             res = run_cc_bench_v1(
                 url,
                 "qwen4-35b-a3b",
@@ -97,7 +115,7 @@ class TestCommercialCompositeV11(unittest.TestCase):
                 vision_width=64,
                 vision_height=48,
                 arrival_rate_qps=200.0,
-                fault_hook=lambda: (hook_calls.append(1) or {"rebound": "b1"}),
+                fault_hook=hook,
                 enable_slice_priority=True,
                 reset_urls=[url],
             )
@@ -108,7 +126,9 @@ class TestCommercialCompositeV11(unittest.TestCase):
             self.assertEqual(_MockOpenAIHandler.reset_hits, 1)
             self.assertTrue(res["fault_event"]["triggered"])
             self.assertTrue(res["fault_event"]["ok"])
-            self.assertEqual(len(hook_calls), 1)
+            self.assertEqual(len(_MockOpenAIHandler.rebind_payloads), 1)
+            self.assertEqual(_MockOpenAIHandler.rebind_payloads[0]["instance_name"], "b1")
+            self.assertEqual(_MockOpenAIHandler.rebind_payloads[0]["to_role"], "prefill")
             self.assertTrue(any(isinstance(p["messages"][0]["content"], list) for p in _MockOpenAIHandler.seen_payloads))
         finally:
             srv.shutdown()
