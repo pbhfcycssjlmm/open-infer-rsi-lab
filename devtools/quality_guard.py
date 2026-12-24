@@ -224,8 +224,21 @@ def audit_unit_tests_anti_tautology(files: list[tuple[str, str]]) -> list[dict[s
 
 def audit_repo_anti_rot(repo_root: Path) -> dict[str, Any]:
     """Run mechanical anti-rot governance across infer-rsi patches, SDK layers, and CPU UTs."""
+    # The lossless patch pack lives in the `mallm` repo, not here. When it is absent we
+    # must say so explicitly: a silent `return issues, 0` made this gate look active while
+    # checking nothing (dead gate found in the 2026-12-24 self-audit).
     pack_dir = repo_root / "tools/mm_bench/qwen4_lossless_pack"
     issues, n_patches = audit_patch_lifecycle(pack_dir)
+    if not pack_dir.is_dir():
+        issues.append(
+            _issue(
+                "info",
+                "PATCH_LIFECYCLE_NOT_APPLICABLE",
+                str(pack_dir.relative_to(repo_root)) if pack_dir.is_relative_to(repo_root) else str(pack_dir),
+                "Patch-lifecycle gate has no pack to check in this repo (it lives in mallm); "
+                "patch sunset enforcement is NOT covered here.",
+            )
+        )
 
     code_files: list[tuple[str, str]] = []
     for base in (repo_root / "infer_rsi", repo_root / "devtools", pack_dir):
