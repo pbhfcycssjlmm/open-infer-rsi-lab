@@ -12,7 +12,7 @@ export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt"):
+for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -56,7 +56,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 docker exec -e HOST_IP="$HOST_IP" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
-  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" \
+  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" \
   "$CNAME" bash -lc '
 set -euo pipefail
 export SOC_VERSION=ascend950dt_9582 OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024
@@ -74,7 +74,8 @@ PYEOF
 fi
 LOGD="/a5_kit/${OUT_DIR#${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}/}"; mkdir -p "$LOGD"
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
-COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
+EC_ARG=""; [ -n "$EC_CPU_BYTES" ] && [ "$EC_CPU_BYTES" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_CPU_BYTES}}}"
+COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL $EC_ARG"
 if [ "$MODE" = "dp8" ]; then
   ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true}}"
   [ "$USE_OPT" = "1" ] && { export VLLM_ASCEND_MTP_W8A8_LM_HEAD=1; ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2}"; }
