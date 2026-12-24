@@ -39,10 +39,17 @@ def zipf_weights(n: int, alpha: float = 1.30) -> list[float]:
 
 
 class PowerSampler:
-    """1 s `nvidia-smi power.draw` aggregate sampler (cluster Watts)."""
+    """1 s `nvidia-smi power.draw` aggregate sampler (cluster Watts).
 
-    def __init__(self) -> None:
+    Sums EVERY GPU visible to `nvidia-smi`. When the container can see more GPUs than
+    the engines actually use, tok/MW is overstated unless `--gpu-indices` narrows the set,
+    so the sampled count and indices are always reported alongside the wattage.
+    """
+
+    def __init__(self, gpu_indices: set[int] | None = None) -> None:
         self.samples_w: list[float] = []
+        self.sampled_indices: list[int] = []
+        self._gpu_indices = gpu_indices
         self._stop = threading.Event()
         self._thr = threading.Thread(target=self._run, daemon=True)
 
@@ -53,13 +60,26 @@ class PowerSampler:
         while not self._stop.is_set():
             try:
                 out = subprocess.check_output(
-                    ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"],
+                    ["nvidia-smi", "--query-gpu=index,power.draw", "--format=csv,noheader,nounits"],
                     text=True,
                     timeout=3,
                 )
-                vals = [float(x.strip()) for x in out.splitlines() if x.strip()]
-                if vals:
-                    self.samples_w.append(sum(vals))
+                tot = 0.0
+                seen: list[int] = []
+                for line in out.splitlines():
+                    if "," not in line:
+                        continue
+                    idx_s, w_s = (x.strip() for x in line.split(",", 1))
+                    if not idx_s.isdigit() or not w_s:
+                        continue
+                    idx = int(idx_s)
+                    if self._gpu_indices is not None and idx not in self._gpu_indices:
+                        continue
+                    tot += float(w_s)
+                    seen.append(idx)
+                if seen:
+                    self.samples_w.append(tot)
+                    self.sampled_indices = seen
             except Exception:
                 pass
             self._stop.wait(1.0)
@@ -68,11 +88,13 @@ class PowerSampler:
         self._stop.set()
         self._thr.join(timeout=2)
         if not self.samples_w:
-            return {"samples": 0, "avg_w": 0.0, "peak_w": 0.0}
+            return {"samples": 0, "avg_w": 0.0, "peak_w": 0.0, "sampled_gpu_count": 0, "gpu_indices": []}
         return {
             "samples": len(self.samples_w),
             "avg_w": round(sum(self.samples_w) / len(self.samples_w), 1),
             "peak_w": round(max(self.samples_w), 1),
+            "sampled_gpu_count": len(self.sampled_indices),
+            "gpu_indices": list(self.sampled_indices),
         }
 
 
@@ -132,11 +154,12 @@ async def run_phase(
     items: list[tuple[str, str, int]],
     conc: int,
     fault_cb=None,
+    gpu_indices: set[int] | None = None,
 ) -> dict[str, Any]:
     sem = asyncio.Semaphore(conc)
     done_cnt = 0
     fault_fired = False
-    pwr = PowerSampler()
+    pwr = PowerSampler(gpu_indices)
     pwr.start()
 
     async def worker(item: tuple[str, str, int]) -> dict[str, Any]:
@@ -219,6 +242,12 @@ async def main() -> None:
     ap.add_argument("--tenants", type=int, default=32)
     ap.add_argument("--zipf-alpha", type=float, default=1.30)
     ap.add_argument("--warmup-reqs", type=int, default=24)
+    ap.add_argument(
+        "--gpu-indices",
+        default="",
+        help="Comma-separated GPU indices actually running the engines; restricts the "
+        "power denominator. Empty means all visible GPUs (then verify sampled_gpu_count).",
+    )
     ap.add_argument("--out", required=True)
     ap.add_argument("--archive-dir", default="", help="Run-Manifest archive dir (mandatory for delivery)")
     ap.add_argument("--run-id", default="")
@@ -228,6 +257,12 @@ async def main() -> None:
     ap.add_argument("--topology", default="")
     ap.add_argument("--params-json", default="{}")
     args = ap.parse_args()
+
+    gpu_set = (
+        {int(x) for x in args.gpu_indices.split(",") if x.strip()}
+        if args.gpu_indices
+        else None
+    )
 
     wl = build_workload(args.seed, args.tenants, args.zipf_alpha)
     conn = aiohttp.TCPConnector(limit=256)
@@ -265,8 +300,8 @@ async def main() -> None:
                 fault_res["ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
             print("FAULT_LEAVE_RESULT:", json.dumps(fault_res), flush=True)
 
-        r1 = await run_phase(sess, args.rs_url, "P1_zipf32_10k_c64", wl["p1"], 64)
-        r2 = await run_phase(sess, args.rs_url, "P2_cockpit_4k_c64", wl["p2"], 64)
+        r1 = await run_phase(sess, args.rs_url, "P1_zipf32_10k_c64", wl["p1"], 64, gpu_indices=gpu_set)
+        r2 = await run_phase(sess, args.rs_url, "P2_cockpit_4k_c64", wl["p2"], 64, gpu_indices=gpu_set)
         r3 = await run_phase(
             sess,
             args.rs_url,
@@ -274,6 +309,7 @@ async def main() -> None:
             wl["p3"],
             48,
             fault_cb=do_fault_leave if args.fault_leave_inst else None,
+            gpu_indices=gpu_set,
         )
 
     out = {"arm": args.arm, "phases": [r1, r2, r3], "fault_leave": fault_res}

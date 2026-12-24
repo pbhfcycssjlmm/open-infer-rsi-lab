@@ -68,6 +68,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     npu_set = {int(x) for x in args.npu_ids.split(",") if x.strip()} if args.npu_ids else None
+    # Record the ACTUAL power-sampling scope so tok/MW is never ambiguous: an empty
+    # --npu-ids means "all dies visible to npu-smi", which is NOT the same as "0..7"
+    # on hosts with a different die count or when only a subset is mounted.
+    power_scope = sorted(npu_set) if npu_set is not None else "ALL_VISIBLE_DIES"
     reset_list = [u.strip() for u in args.reset_urls.split(",") if u.strip()]
     extra_params = json.loads(args.params_json) if args.params_json else {}
     out: dict = {
@@ -153,7 +157,13 @@ def main(argv: list[str] | None = None) -> int:
                 "image_tag": args.image_tag,
                 "model_id": args.model,
                 "chip_tag": args.chip_tag,
-                "npu_ids": args.npu_ids or "0..7",
+                "npu_ids": args.npu_ids or "ALL_VISIBLE_DIES",
+                "power_sampled_die_ids": power_scope,
+                "power_scope_note": (
+                    "tok/MW denominator sums ONLY the dies listed in power_sampled_die_ids; "
+                    "cross-hardware tok/MW is comparable only when both sides sample the "
+                    "same number of dies as they actually run on."
+                ),
             },
             params_snapshot={
                 "topology": args.topology,
