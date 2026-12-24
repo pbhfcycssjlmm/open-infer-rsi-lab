@@ -126,6 +126,8 @@ body{margin:0;padding:18px 22px 28px;background:var(--bg);color:var(--ink);font-
 .ev .ev-top{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:3px;font-weight:600}
 .tech-only{display:none}
 body.view-tech .tech-only{display:block}
+body.mode-docs #nt-live,body.mode-docs #tab-live,body.mode-docs #live-dot,body.mode-docs #mode-pill,body.mode-docs #topo-pill,body.mode-docs #ts-pill{display:none!important}
+body.mode-ops #nt-overview,body.mode-ops #nt-docs,body.mode-ops #nt-rd,body.mode-ops #tab-overview,body.mode-ops #tab-docs,body.mode-ops #tab-rd,body.mode-ops .nav-tabs{display:none!important}
 __TABS_CSS__
 </style>
 </head>
@@ -515,7 +517,27 @@ function togglePlay(){
   const b = document.getElementById('btn-play');
   if(b) b.textContent = playing ? '暂停演练' : '继续演练';
 }
-if(BOOT.live){
+if(BOOT.mode === 'docs'){
+  document.body.classList.add('mode-docs');
+  const bt = document.getElementById('brand-title');
+  if(bt) bt.textContent = '推理云服务 · 全景实证与《For 客户》唯一真源信息门户';
+  const sl = document.getElementById('sub-line');
+  if(sl) sl.textContent = '静态只读信息门户（零实机探测依赖）· 唯一真源 docs/for_docs_data.js · 支持一键导出带分钟时间戳 Markdown 压缩包';
+  switchTab('docs');
+}else if(BOOT.mode === 'ops'){
+  document.body.classList.add('mode-ops');
+  const bt = document.getElementById('brand-title');
+  if(bt) bt.textContent = '内部算力运维控制台 · 实时遥测与弹性调度（仅限指定 H800 / A3 集群）';
+  const sl = document.getElementById('sub-line');
+  if(sl) sl.textContent = '纯运维遥测视图（与对外信息文档完全分离 · 不部署于共享 A5 集群）';
+  if(BOOT.live){
+    pollLive();
+  }else{
+    const db = document.getElementById('demo-btns');
+    if(db) db.style.display = 'flex';
+    if(frames.length) render(frames[0], true);
+  }
+}else if(BOOT.live){
   pollLive();
 }else{
   const db = document.getElementById('demo-btns');
@@ -545,15 +567,28 @@ def render_live_dashboard_html(
     live: bool = False,
     poll_ms: int = 1500,
     timeline: list[dict[str, Any]] | None = None,
+    mode: str = "all",
 ) -> str:
-    """Render the zero-CDN inline-SVG Customer Live Operations & Elasticity Console."""
-    if not live and timeline is None:
+    """Render the zero-CDN inline-SVG Console (`mode`: 'all' | 'docs' | 'ops').
+
+    - 'docs': static read-only Docs & Evidence Portal (no live cluster polling).
+    - 'ops': internal cluster telemetry & elasticity console (no external docs tabs;
+      restricted to work-accessible H800 / selected A3 hosts, never shared A5 fleet).
+    - 'all': unified preview mode (default for backwards compatibility).
+    """
+    if mode not in ("all", "docs", "ops"):
+        raise ValueError(f"Unsupported dashboard mode: {mode!r}")
+    effective_live = False if mode == "docs" else bool(live)
+    if mode == "docs":
+        timeline = []
+    elif not effective_live and timeline is None:
         timeline = build_demo_tidal_report().timeline
     boot = {
-        "live": bool(live),
+        "mode": mode,
+        "live": effective_live,
         "poll_ms": int(poll_ms),
         "timeline": list(timeline or []),
-        "overview": build_console_overview_payload(),
+        "overview": {} if mode == "ops" else build_console_overview_payload(),
     }
     html = (
         _HTML_PART1.replace("__TABS_CSS__", _TABS_CSS)
@@ -576,18 +611,21 @@ def create_live_dashboard_server(
     tpot_slo_ms: float = 30.0,
     npu_smi_cmd: str = "npu-smi info",
     poll_ms: int = 1500,
+    mode: str = "ops",
 ) -> ThreadingHTTPServer:
     """Create a ThreadingHTTPServer serving `/` (HTML) and `/api/snapshot` (JSON)."""
-    live_mode = bool(router_url)
+    live_mode = bool(router_url) and mode != "docs"
     timeline: list[dict[str, Any]] | None = None
-    if trace_file:
+    if mode == "docs":
+        timeline = []
+    elif trace_file:
         raw = json.loads(Path(trace_file).read_text(encoding="utf-8"))
         timeline = raw.get("timeline") if isinstance(raw, dict) else list(raw)
         live_mode = False
     elif not live_mode:
         timeline = build_demo_tidal_report().timeline
 
-    page_bytes = render_live_dashboard_html(live=live_mode, poll_ms=poll_ms, timeline=timeline).encode("utf-8")
+    page_bytes = render_live_dashboard_html(live=live_mode, poll_ms=poll_ms, timeline=timeline, mode=mode).encode("utf-8")
     idx_box = {"i": 0}
 
     class _Handler(BaseHTTPRequestHandler):

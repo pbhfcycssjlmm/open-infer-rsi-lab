@@ -343,6 +343,18 @@ class TestLiveDemoDashboardAndTidalBench(unittest.TestCase):
             self.assertTrue(data["ok"])
             self.assertEqual(data["timeline_frames"], 4)
 
+    def test_separated_docs_portal_and_ops_console_modes(self) -> None:
+        docs_html = render_live_dashboard_html(live=True, mode="docs")
+        ops_html = render_live_dashboard_html(live=False, mode="ops")
+        self.assertIn('"mode": "docs"', docs_html)
+        self.assertIn('"live": false', docs_html)
+        self.assertIn('"timeline": []', docs_html)
+        self.assertIn("hero_cards", docs_html)
+        self.assertIn('"mode": "ops"', ops_html)
+        self.assertIn('"overview": {}', ops_html)
+        with self.assertRaises(ValueError):
+            render_live_dashboard_html(mode="invalid")
+
 
 if __name__ == "__main__":
     unittest.main()
