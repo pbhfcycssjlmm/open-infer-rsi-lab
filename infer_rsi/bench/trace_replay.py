@@ -27,35 +27,10 @@ from infer_rsi.bench.mooncake_trace_adapter import (
     load_mooncake_trace_jsonl,
     synthesize_replay_prompts,
 )
+from infer_rsi.bench._common import percentile_or_zero, sample_npu_power
 from infer_rsi.bench import commercial_composite as cc
+from infer_rsi.bench._common import sample_npu_power
 from infer_rsi.bench.gpu_fair_sweep import PowerSampler  # reuse GPU scope-aware sampler
-
-
-def _sample_npu_power(stop: threading.Event, samples: list[float], chip_tag: str, npu_ids: set[int] | None) -> None:
-    """1 s `npu-smi` aggregate power sampler (mirrors cc_fair_sweep scope semantics)."""
-    while not stop.is_set():
-        try:
-            out = subprocess.check_output(["npu-smi", "info"], text=True, timeout=4)
-            tot = 0.0
-            for line in out.splitlines():
-                if chip_tag not in line:
-                    continue
-                cols = [x.strip() for x in line.split("|") if x.strip()]
-                if len(cols) < 3:
-                    continue
-                nid = int(cols[0].split()[0])
-                if npu_ids is not None and nid not in npu_ids:
-                    continue
-                ok_idx = next((i for i, c in enumerate(cols) if c in ("OK", "Alarm", "Warning")), -1)
-                if ok_idx >= 0 and ok_idx + 1 < len(cols):
-                    w_tok = cols[ok_idx + 1].split()[0]
-                    if w_tok != "-":
-                        tot += float(w_tok)
-            if tot > 0:
-                samples.append(tot)
-        except Exception:
-            pass
-        stop.wait(1.0)
 
 
 def _send(url: str, model: str, prompt: str, max_tokens: int, timeout_s: float) -> dict[str, Any]:
@@ -103,11 +78,7 @@ def _send(url: str, model: str, prompt: str, max_tokens: int, timeout_s: float) 
         return {"ok": False, "ttft_ms": 0.0, "tpot_ms": 0.0, "out_tokens": 0, "error": str(exc)[:160]}
 
 
-def _pctl(vals: list[float], q: float) -> float:
-    if not vals:
-        return 0.0
-    s = sorted(vals)
-    return round(s[min(len(s) - 1, int(len(s) * q))], 2)
+_pctl = percentile_or_zero  # canonical nearest-rank (floor) rule, shared across benches
 
 
 def run_replay(
@@ -216,7 +187,7 @@ def main(argv: "list[str] | None" = None) -> int:
         stop = threading.Event()
         sampler = None
         if args.power_source == "npu":
-            th = threading.Thread(target=_sample_npu_power, args=(stop, pw, args.chip_tag, npu_set), daemon=True)
+            th = threading.Thread(target=sample_npu_power, args=(stop, pw, args.chip_tag, npu_set), daemon=True)
             th.start()
         elif args.power_source == "gpu":
             sampler = PowerSampler(gpu_set)

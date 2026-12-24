@@ -37,6 +37,8 @@ from typing import Any, Callable
 import urllib.request
 import zlib
 
+from infer_rsi.bench._common import percentile as _percentile
+
 DATASET_ID = "cc_bench_v1.1"
 LEGACY_DATASET_IDS = frozenset({"cc_bench_v1", "cc_bench_v1.1"})
 DEFAULT_SEED = 20261224
@@ -303,13 +305,6 @@ def build_composite_dataset(
     return reqs
 
 
-def _percentile(vals: list[float], q: float) -> float:
-    if not vals:
-        return 0.0
-    s = sorted(vals)
-    return s[min(len(s) - 1, int(math.floor(len(s) * q)))]
-
-
 def evaluate_goodput(
     observations: list[RequestObservation],
     *,
@@ -337,8 +332,8 @@ def evaluate_goodput(
             "errors": len(obs) - len(ok_obs),
             "sla_passed": len(sla_ok),
             "sla_pass_rate": round(len(sla_ok) / max(len(obs), 1), 4),
-            "ttft_p95_ms": round(_percentile([o.ttft_ms for o in ok_obs], 0.95), 2),
-            "tpot_p95_ms": round(_percentile([o.tpot_ms for o in ok_obs if o.output_tokens > 1], 0.95), 2),
+            "ttft_p95_ms": round(_percentile([o.ttft_ms for o in ok_obs], 0.95) or 0.0, 2),
+            "tpot_p95_ms": round(_percentile([o.tpot_ms for o in ok_obs if o.output_tokens > 1], 0.95) or 0.0, 2),
         }
 
     offered_qps = total / dur
@@ -357,8 +352,8 @@ def evaluate_goodput(
         "sla_pass_rate": round(passed_total / max(total, 1), 4),
         "out_tok_s": round(out_tok_s, 2),
         "tok_per_mw": round(tok_per_mw, 1),
-        "ttft_p95_ms": round(_percentile([o.ttft_ms for o in all_ok], 0.95), 2),
-        "tpot_p95_ms": round(_percentile([o.tpot_ms for o in all_ok if o.output_tokens > 1], 0.95), 2),
+        "ttft_p95_ms": round(_percentile([o.ttft_ms for o in all_ok], 0.95) or 0.0, 2),
+        "tpot_p95_ms": round(_percentile([o.tpot_ms for o in all_ok if o.output_tokens > 1], 0.95) or 0.0, 2),
         "per_slice": per_slice,
     }
 

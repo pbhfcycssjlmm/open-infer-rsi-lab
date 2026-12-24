@@ -12,33 +12,10 @@ import sys
 import threading
 
 from infer_rsi.bench import commercial_composite as cc
+from infer_rsi.bench._common import sample_npu_power
 from infer_rsi.ops.run_archive import archive_run_manifest
 
-
-def _sample_power(stop: threading.Event, samples: list[float], chip_tag: str, npu_ids: set[int] | None) -> None:
-    while not stop.is_set():
-        try:
-            out = subprocess.check_output(["npu-smi", "info"], text=True, timeout=4)
-            tot = 0.0
-            for line in out.splitlines():
-                if chip_tag not in line:
-                    continue
-                cols = [x.strip() for x in line.split("|") if x.strip()]
-                if len(cols) < 3:
-                    continue
-                nid = int(cols[0].split()[0])
-                if npu_ids is not None and nid not in npu_ids:
-                    continue
-                ok_idx = next((i for i, c in enumerate(cols) if c in ("OK", "Alarm", "Warning")), -1)
-                if ok_idx >= 0 and ok_idx + 1 < len(cols):
-                    w_tok = cols[ok_idx + 1].split()[0]
-                    if w_tok != "-":
-                        tot += float(w_tok)
-            if tot > 0:
-                samples.append(tot)
-        except Exception:
-            pass
-        stop.wait(1.0)
+_sample_power = sample_npu_power  # single shared NPU power sampler (scope-aware)
 
 
 def main(argv: list[str] | None = None) -> int:
