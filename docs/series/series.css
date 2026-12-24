@@ -132,6 +132,28 @@ blockquote p:last-child { margin-bottom: 0; }
   font-family: var(--serif); font-size: 17px; font-weight: 700; color: var(--ink);
   margin: 0 0 4px;
 }
+.figure-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 6px;
+}
+.hw-toggle {
+  display: inline-flex; background: var(--surface-tint); border: 1px solid var(--line-strong);
+  border-radius: 999px; padding: 3px; gap: 3px;
+}
+.hw-toggle button {
+  border: 0; background: transparent; color: var(--ink-soft); font-family: var(--sans);
+  font-size: 12.5px; font-weight: 600; padding: 4px 12px; border-radius: 999px;
+  cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.hw-toggle button.active { background: var(--navy); color: #ffffff; }
+.hw-toggle button:hover:not(.active) { background: var(--line); color: var(--ink); }
+.run-id-strip {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--muted);
+}
+.run-pill {
+  font-family: var(--mono); font-size: 11.5px; background: var(--surface-tint);
+  border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; color: var(--ink-soft);
+}
 .figure-sub { font-size: 13.5px; color: var(--muted); margin: 0 0 14px; }
 .figure-box svg { width: 100%; height: auto; display: block; }
 .figure-cap {

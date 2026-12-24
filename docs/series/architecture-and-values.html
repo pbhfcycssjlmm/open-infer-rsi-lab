@@ -123,12 +123,12 @@
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">pbhfcycssjlmm/vllm-ascend</a></td>
               <td><span class="badge badge-wip">持续更新中</span></td>
-              <td>与社区主线平滑对齐的引擎与算子 opt-in 优化栈（含 Atlas A3 / A5 演进分支），所有新特性默认关闭并配齐零卡单测，成熟项持续提报上游 PR。</td>
+              <td>与社区主线平滑对齐的单分支引擎与算子 opt-in 优化栈（统一 <code>feat/qwen4-35b-a3b</code>，跨代硬件差异全走上游 <code>HardwareProfile</code> 契约），所有新特性默认关闭并配齐零卡单测，成熟项持续提报上游 PR。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">pbhfcycssjlmm/open-infer-rsi-lab</a></td>
               <td><span class="badge badge-wip">持续更新中</span></td>
-              <td>研发控制面、透明双轨 Benchmark、Auto-Bench 1.0 智驾座舱评测集、Rust 与 RouteServer V5 生产调度补丁系列，以及本套公开演进文档总仓。</td>
+              <td>研发控制面、统一商业出口 <code>CC-Bench v1.1</code>、零临时脚本注册表 + 不可变 Run-Manifest 审计门禁（Gate 9/10）、RouteServer V6 调度与潮汐补丁，以及本套公开演进文档总仓。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">lightnateriver/open-op-wiki</a></td>
@@ -163,7 +163,7 @@
       <p>基于这个判断，我们的核心母题并不是“造一个更复杂的 Agent 概念”，而是脚踏实地地<strong>建设自动优化工程体系</strong>。我们在充分参考了多家开源 RSI 架构之后，反其道而行之做了一次彻底的“减法”——淘汰了厚重的角色卡与繁琐仪式，只保留一套极简、高内聚的管理架构与配套工具链：</p>
       <ul>
         <li><strong>一层极简硬红线</strong>：全系统只守少数不可逾越的底线——合入主线默认 opt-in、全量精度零妥协、绝不干扰共享集群他人作业、代码干净模块化、所有对外内容严格脱敏并清晰注明前人开源归属。</li>
-        <li><strong>一组按需触发的原子工具链</strong>：把真机算力池安全领卡、实验提速漏斗（热切验证、持久编译缓存、分钟级快速失败）、Profile → 微基准 → 零卡单测 → E2E 复测 → 精度守门的闭环、以及前沿情报自动同步与查重，封装成相互正交、开箱即用的轻量能力。</li>
+        <li><strong>一组按需触发的原子工具链与防腐化门禁</strong>：把真机算力池安全领卡、实验提速漏斗（热切验证、持久编译缓存、分钟级快速失败）、Profile → 微基准 → 零卡单测 → E2E 复测 → 精度守门闭环封装为正交能力；并引入<strong>零临时脚本注册表（<code>SCRIPT_REGISTRY.json</code>）、退役开关启动前熔断、不可变 Run-Manifest 单变量公平性审计（<code>FAIRNESS_VIOLATION</code>）与对外文档 <code>run_id</code> 溯源门禁（Gate 9/10）</strong>，从机械层面杜绝“无源数字”与热缓存污染。</li>
         <li><strong>一份人机共享的单一真源知识闭环</strong>：每一次真机实验收口后，实测数据按不同受众自动收割进代码仓、机理与负结果知识库以及公开文档，既不重复搬砖，也让下一轮优化和外部读者的 Agent 都能站在前人的肩膀上起步。</li>
       </ul>
     </div>

@@ -49,23 +49,23 @@
           <tbody>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">pbhfcycssjlmm/vllm-ascend</a></td>
-              <td>引擎与算子 opt-in 优化栈（<code>a3/qwen4-35b-a3b</code>、<code>a5/qwen4-35b-a3b</code> 分支）</td>
-              <td>与社区主线平滑对齐的引擎改动、全部 opt-in 开关生命周期表、零卡单元测试以及对应上游 PR 补丁实现。</td>
+              <td>统一单分支引擎与算子 opt-in 优化栈（<code>feat/qwen4-35b-a3b</code>，基于 <code>HardwareProfile</code> 统一覆盖 A3 / A5）</td>
+              <td>与社区主线平滑对齐的引擎改动、全部 opt-in 开关生命周期表（<code>FEATURE_LIFECYCLE.json</code>）、零卡单元测试以及对应上游 PR 补丁（含最新 <a href="https://github.com/vllm-project/vllm-ascend/pull/28296" target="_blank" rel="noopener">#28296</a>）。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">pbhfcycssjlmm/open-infer-rsi-lab</a></td>
-              <td>研发控制面、基准评测、路由补丁与公开文档总仓</td>
-              <td>透明数据集口径规范、Auto-Bench 1.0 智驾座舱评测工具、Rust 轻量路由与 RouteServer V5 生产级三件套补丁（<code>patches/route_server/</code>）。</td>
+              <td>研发控制面、唯一商业出口 <code>CC-Bench v1.1</code>、Run-Manifest 溯源索引与公开文档总仓</td>
+              <td>注册式实验 Runner（<code>SCRIPT_REGISTRY.json</code>）、<code>docs/run_manifests_index.json</code> 公开溯源索引、<code>infer-rsi ops audit-runs</code> 单变量审计与 RouteServer V6 补丁。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">lightnateriver/open-op-wiki</a></td>
               <td>跨硬件/跨模型机理与负结果排雷知识库</td>
-              <td>每一条实机验证的硬件性能拐点、显存/通信/精度排障 Playbook，以及被证伪或回滚的负结果记录（最省算力的避坑指南）。</td>
+              <td>每一条实机验证的硬件性能拐点（含 A3/A5 <code>sr-bring</code> 饱和分界与冷热种子公平性避坑）、排障 Playbook 及被否决/回滚的负结果记录。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://gitcode.com/InferTurbo/mallm" target="_blank" rel="noopener">InferTurbo/mallm</a> &amp; <a href="https://gitcode.com/InferTurbo/RouteServer" target="_blank" rel="noopener">RouteServer</a></td>
-              <td>企业级引擎生态与 Go 路由底座</td>
-              <td>面向生产级大规模部署的框架能力集成与高性能调度网关底座，承接我们从轻量原型到重型生产系统的演进。</td>
+              <td>企业级引擎生态与 Go 路由底座（已提上游 MR <a href="https://gitcode.com/InferTurbo/RouteServer/pull/31" target="_blank" rel="noopener">#31</a> / <a href="https://gitcode.com/InferTurbo/RouteServer/pull/32" target="_blank" rel="noopener">#32</a>）</td>
+              <td>面向生产级大规模部署的框架能力集成与 <code>sr-bring</code> V6 / 两阶段优雅排空热切 / 闭环潮汐控制器底座。</td>
             </tr>
           </tbody>
         </table>
@@ -94,14 +94,14 @@
               <td>双代昇腾主干对齐、全量 2,374 题 MME 无损验证、A5 融合采样 PR（#28161）已提交并同步自有仓库。</td>
             </tr>
             <tr>
-              <td><strong>阶段一 · A5 持久算子第二轮 Profile-Optimize</strong></td>
+              <td><strong>阶段一 · A5 持久算子与 QSA 多步草稿原地刷新</strong></td>
               <td><span class="badge badge-done">已实机验证</span></td>
-              <td>2D 连续突发持久算子微基准提速 2.87×（2.78 TB/s）；端到端四档实测整模型 NPU 计算耗时直降 15.2%–16.0%、高并发吞吐 +9.7%、TPOT P50 -11.2% 且 L1 一致性 0.0000 零漂移，已同步 <code>vllm-ascend</code> 并提交上游 PR（<a href="https://github.com/vllm-project/vllm-ascend/pull/28171" target="_blank" rel="noopener">#28171</a>）。</td>
+              <td>2D 持久 TextGR（<code>#28171</code>，NPU 算时 -15.96%）、Loop #3–#8 算子 PR（<code>#28175/#28176/#28183/#28188/#28194/#28220</code>）及 QSA 原地刷新 <a href="https://github.com/vllm-project/vllm-ascend/pull/28296" target="_blank" rel="noopener">#28296</a>（关闭 RFC #28166，MTP=2/3 16/16 比特一致、c=32 TPOT50 -16.41%）；主动剔除有 -20.5 分 MME 漂移的退役标量开关。</td>
             </tr>
             <tr>
-              <td><strong>阶段二 · 32卡跨机 SR-BRing &amp; 16卡自主潮汐自愈</strong></td>
+              <td><strong>阶段二 · 双代 A5 / A3 同源 <code>CC-Bench v1.1</code> &amp; RouteServer V6</strong></td>
               <td><span class="badge badge-done">已实机验证</span></td>
-              <td>32 卡 10.96× 有效吞吐、16 卡 5,924/5,924 零错自主潮汐与 2.7ms 故障自愈已封板，补丁与指南已合入 <code>open-infer-rsi-lab</code> 与 <code>open-op-wiki</code>。</td>
+              <td>同镜像同提交冷隔离种子 13 份 Run-Manifest 归档：A5 <code>5P+3D</code> + <code>RouteServer V6</code> <code>c=128</code> 达 15.61 QPS（+44.3% vs apc, TTFT95 -73.1%）、叠加 <code>ECCPUConnector</code> 座舱 +14pp、53ms 零丢包热切；A3 <code>5P+3D</code> <code>c=64</code> 达 5.46 QPS（91× vs Stock）并锚定未饱和小池拐点；上游跨仓 MR <a href="https://gitcode.com/InferTurbo/RouteServer/pull/31" target="_blank" rel="noopener">#31</a> / <a href="https://gitcode.com/InferTurbo/RouteServer/pull/32" target="_blank" rel="noopener">#32</a> 已开。</td>
             </tr>
             <tr>
               <td><strong>阶段二 · NVIDIA H800 跨厂商 PD 与能效对照</strong></td>
@@ -124,11 +124,12 @@
     </div>
 
     <div class="prose">
-      <h2>三、新一代与老一代文档演进交接</h2>
-      <p>本系列三篇 HTML 文档是面向外部读者的<strong>新一代统一对外输出</strong>。待整体审阅定稿后，原有分散的多份旧版说明文档将统一进入退役归档状态，仅保留单一公开事实真源与机器可读基准文件供 Agent 检索，避免多份文档漂移：</p>
+      <h2>三、新一代与老一代文档演进交接（旧版已正式退役归档）</h2>
+      <p>本系列三篇 HTML 文档已正式接棒成为面向外部读者的<strong>新一代唯一对外输出</strong>，所有性能指标均通过 <code>docs/run_manifests_index.json</code> 强制绑定 <code>run_id</code> 接受 Gate 10 机械校验。以下老一代分散文档已全部标注 <strong><code>RETIRED</code> 退役归档</strong>，不再更新：</p>
       <ul>
-        <li><strong>总入口与综合成绩</strong>：由 <a href="index.html">《初心、成绩与未来计划》</a> 统一承载（取代分散的旧版客户白皮书综述）。</li>
-        <li><strong>方法论、信息源与 RSI 体系</strong>：由 <a href="architecture-and-values.html">《技术演进架构与研发价值观》</a> 统一承载。</li>
+        <li><strong>已退役 · <code>docs/inference_cloud_for_customers.md</code></strong> → 由 <a href="index.html">《初心、成绩与未来计划》</a>（支持 Atlas A5 默认 / A3 一键切换的同源 <code>CC-Bench v1.1</code> 图表）接替。</li>
+        <li><strong>已退役 · <code>docs/smart_cockpit_for_customers.md</code></strong> → 已融合进统一商业综合出口 <code>CC-Bench v1.1</code>（含 25% 座舱视觉分片）与 <a href="index.html">《初心、成绩与未来计划》</a>第三阶段。</li>
+        <li><strong>已退役 · <code>docs/docs_portal.html</code></strong> → 旧版混杂门户已退役，纯集群运维控制台独立归口至 <code>docs/ops_console.html</code>，公开文档统一归口本系列三篇。</li>
         <li><strong>底层数据集口径与具体实现细节</strong>：直接归口至 <a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab/tree/main/docs/references" target="_blank" rel="noopener">open-infer-rsi-lab/docs/references/</a>、<a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">vllm-ascend</a> 与 <a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">open-op-wiki</a>，交由读者的 Agent 按需检索与自动化复现。</li>
       </ul>
 
