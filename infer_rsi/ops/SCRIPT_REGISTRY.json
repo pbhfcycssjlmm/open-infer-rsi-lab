@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0",
+  "policy": "Zero ad-hoc scripts. Every executable experiment/ops runner MUST be registered here with typed parameters and sunset conditions; per-run knobs and results MUST be archived as immutable Run-Manifests for post-hoc audit.",
+  "retired_flags": {
+    "VLLM_ASCEND_FUSED_SHARED_GATE": "Retired 2026-12-24: 0-D scalar tl.sigmoid caused -20.5 pt (-13 net Q) MME drift and +57ms latency; superseded by vector moe_gate_add (#28188).",
+    "O29A_FUSED_SHARED_GATE": "Retired alias of VLLM_ASCEND_FUSED_SHARED_GATE (#27404 closed)."
+  },
+  "scripts": {
+    "cc_bench_v1_1": {
+      "path": "infer_rsi/bench/commercial_composite.py",
+      "cli_entrypoint": "infer-rsi bench cc",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "base_url",
+        "model",
+        "concurrency",
+        "total_requests",
+        "seed",
+        "arrival_rate_qps",
+        "enable_slice_priority",
+        "rebind_admin_url"
+      ],
+      "sunset_condition": "Retire only when superseded by CC-Bench v2.0 with full A5/A3 re-baseline."
+    },
+    "cc_fair_sweep": {
+      "path": "infer_rsi/bench/cc_fair_sweep.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.cc_fair_sweep",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "url",
+        "model",
+        "tag",
+        "hw_profile",
+        "image_tag",
+        "git_sha",
+        "topology",
+        "chip_tag",
+        "npu_ids",
+        "sweeps",
+        "enable_slice_priority",
+        "reset_urls",
+        "poisson_qps",
+        "rebind_admin_url",
+        "archive_dir",
+        "params_json",
+        "out"
+      ],
+      "sunset_condition": "Active canonical multi-concurrency + power + rebind driver with mandatory Run-Manifest archive."
+    },
+    "reprofile_4regime": {
+      "path": "infer_rsi/bench/reprofile_4regime.py",
+      "cli_entrypoint": "infer-rsi bench reprofile",
+      "category": "technical_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "url",
+        "model",
+        "regimes",
+        "warmup_mode",
+        "profile_dir",
+        "output_json"
+      ],
+      "sunset_condition": "Active canonical 4-regime full-length warmup profiling loop."
+    },
+    "a5_cc_ladder": {
+      "path": "infer_rsi/bench/runners/a5_cc_ladder.sh",
+      "cli_entrypoint": "bash infer_rsi/bench/runners/a5_cc_ladder.sh <spec.json>",
+      "category": "experiment_runner",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "spec_json"
+      ],
+      "sunset_condition": "Active parameterized Atlas A5 CC-Bench v1.1 runner driven strictly by archived JSON Run-Specs."
+    },
+    "a3_cc_ladder": {
+      "path": "infer_rsi/bench/runners/a3_cc_ladder.sh",
+      "cli_entrypoint": "bash infer_rsi/bench/runners/a3_cc_ladder.sh <spec.json>",
+      "category": "experiment_runner",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "spec_json"
+      ],
+      "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v1.1 runner driven strictly by archived JSON Run-Specs."
+    }
+  }
+}
