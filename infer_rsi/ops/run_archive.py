@@ -80,6 +80,29 @@ def _sanitize_value(val: Any) -> Any:
     return val
 
 
+# Internal cross-host wording that must never reach a public repo (AGENTS.md: public
+# repos are strictly zero-`relay`). Private manifests keep the original strings.
+_INTERNAL_WORDING = {
+    "peer_node_relay_report": "peer_node_measured_report",
+    "relay_markdown_table": "peer_markdown_table",
+    "relay_adhoc_bench": "peer_unregistered_bench",
+}
+_INTERNAL_KEYS = frozenset({"relay_seq"})
+
+
+def _scrub_public(val: Any) -> Any:
+    """Neutralise internal cross-host wording and drop internal-only keys."""
+    if isinstance(val, str):
+        for bad, good in _INTERNAL_WORDING.items():
+            val = val.replace(bad, good)
+        return val
+    if isinstance(val, dict):
+        return {k: _scrub_public(v) for k, v in val.items() if k not in _INTERNAL_KEYS}
+    if isinstance(val, list):
+        return [_scrub_public(v) for v in val]
+    return val
+
+
 def archive_run_manifest(
     *,
     run_id: str,
@@ -247,18 +270,20 @@ def build_run_manifests_index(
                 continue
             retired = check_retired_flags(m.get("params_snapshot", {}))
             res = m.get("result_summary", {})
-            runs[rid] = _sanitize_value(
-                {
-                    "run_id": rid,
-                    "archived_at_utc": m.get("archived_at_utc", ""),
-                    "script_id": m.get("script_id", ""),
-                    "git_sha": m.get("code_provenance", {}).get("git_sha", ""),
-                    "hardware_profile": m.get("hardware_fingerprint", {}).get("hardware_profile", ""),
-                    "image_tag": m.get("hardware_fingerprint", {}).get("image_tag", ""),
-                    "topology": m.get("params_snapshot", {}).get("topology", ""),
-                    "retired_flags_clean": len(retired) == 0,
-                    "result_summary": res,
-                }
+            runs[rid] = _scrub_public(
+                _sanitize_value(
+                    {
+                        "run_id": rid,
+                        "archived_at_utc": m.get("archived_at_utc", ""),
+                        "script_id": m.get("script_id", ""),
+                        "git_sha": m.get("code_provenance", {}).get("git_sha", ""),
+                        "hardware_profile": m.get("hardware_fingerprint", {}).get("hardware_profile", ""),
+                        "image_tag": m.get("hardware_fingerprint", {}).get("image_tag", ""),
+                        "topology": m.get("params_snapshot", {}).get("topology", ""),
+                        "retired_flags_clean": len(retired) == 0,
+                        "result_summary": res,
+                    }
+                )
             )
     idx = {"schema_version": "1.0", "run_count": len(runs), "runs": runs}
     if out_path is not None:

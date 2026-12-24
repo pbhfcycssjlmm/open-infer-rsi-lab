@@ -29,18 +29,28 @@ jobs:
           bad = []
           ip_re = re.compile(r"\b(?:192\.168\.|10\.\d+\.\d+\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+\b")
           path_re = re.compile(r"/Users/[A-Za-z0-9_.-]+/")
+          # Internal cross-host bus wording and lab-account identifiers must never be
+          # tracked in this public repo (AGENTS.md: public repos are strictly zero-relay).
+          internal_re = re.compile(r"\b(?:peer_node_relay_report|relay_markdown_table|relay_adhoc_bench|relay_seq|host-19\d|host-32\d)\b")
+          lab_re = re.compile(r"\blzp[-_][A-Za-z0-9_-]*")
+          # Files that must name the forbidden patterns in order to detect or scrub them.
+          self_exempt = {"ci.yml", "run_archive.py", "test_ops_hygiene_v23.py", "test_script_registry_and_archive.py"}
           for p in root.rglob("*"):
               if any(part.startswith(".") for part in p.parts) or not p.is_file():
                   continue
               if p.name == ".DS_Store":
                   bad.append(f"DS_Store tracked: {p}")
                   continue
-              if p.suffix in {".py", ".md", ".json", ".js", ".yml", ".yaml", ".patch"}:
+              if p.suffix in {".py", ".md", ".json", ".js", ".yml", ".yaml", ".patch", ".sh"}:
                   txt = p.read_text(encoding="utf-8", errors="ignore")
-                  if path_re.search(txt):
+                  if p.name not in self_exempt and path_re.search(txt):
                       bad.append(f"local path leak: {p}")
                   if p.suffix != ".patch" and "op-wiki" in txt and "open-op-wiki" not in txt:
                       bad.append(f"private kb ref: {p}")
+                  if p.name not in self_exempt and internal_re.search(txt):
+                      bad.append(f"internal relay wording: {p}")
+                  if p.name not in self_exempt and lab_re.search(txt):
+                      bad.append(f"lab account identifier: {p}")
           if bad:
               print("\n".join(bad))
               sys.exit(1)

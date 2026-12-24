@@ -4,8 +4,8 @@
 # Driven strictly by an archived JSON Run-Spec (zero ad-hoc launch scripts).
 set -euo pipefail
 SPEC_JSON="${1:?Usage: a3_cc_ladder.sh <run_spec.json>}"
-LAB_ROOT="${LAB_ROOT:-/root/lzp_r11/open-infer-rsi-lab}"
-RS_KIT="${RS_KIT:-/root/lzp_r11/rs_kit}"
+LAB_ROOT="${LAB_ROOT:-/root/lab_root/open-infer-rsi-lab}"
+RS_KIT="${RS_KIT:-/root/lab_root/rs_kit}"
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
 python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder --repo-root "$LAB_ROOT"
 
@@ -18,7 +18,7 @@ for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base
 PY
 )"
 
-CNAME="lzp-w2-a3-${RUN_ID}"
+CNAME="ccbench-a3-${RUN_ID}"
 RS_PID=""
 cleanup() {
   [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }

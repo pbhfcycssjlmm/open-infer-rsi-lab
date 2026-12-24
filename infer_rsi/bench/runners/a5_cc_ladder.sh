@@ -4,7 +4,7 @@
 # Driven strictly by an archived JSON Run-Spec (zero ad-hoc launch scripts).
 set -euo pipefail
 SPEC_JSON="${1:?Usage: a5_cc_ladder.sh <run_spec.json>}"
-KIT="${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}"
+KIT="${KIT:-/mnt/sfs_turbo/kit_root}"
 LAB_ROOT="${LAB_ROOT:-$KIT/open-infer-rsi-lab}"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
@@ -19,7 +19,7 @@ for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port",
 PY
 )"
 
-CNAME="lzp-w2-a5-${NODE_ID}-${RUN_ID}"
+CNAME="ccbench-a5-${NODE_ID}-${RUN_ID}"
 HOST_IP="$(ip -4 -o addr show | awk '$4 ~ /^192\.168\./ {split($4,a,"/"); print a[1]; exit}')"
 RS_PID=""
 cleanup() {
@@ -73,7 +73,7 @@ from vllm_ascend.models.qwen4_exp.opt_config import hc_decomposed_prefill_min_ro
 print("[HW_PROFILE_VERIFY] prefill_min_rows=", hc_decomposed_prefill_min_rows(), flush=True)
 PYEOF
 fi
-LOGD="/a5_kit/${OUT_DIR#${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}/}"; mkdir -p "$LOGD"
+LOGD="/a5_kit/${OUT_DIR#${KIT:-/mnt/sfs_turbo/kit_root}/}"; mkdir -p "$LOGD"
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
 EC_ARG=""; [ -n "$EC_CPU_BYTES" ] && [ "$EC_CPU_BYTES" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_CPU_BYTES}}}"
 COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL $EC_ARG"

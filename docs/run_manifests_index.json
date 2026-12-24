@@ -599,10 +599,9 @@
         ],
         "fault_leave": null,
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1023,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p0_eager_apc"
         }
       }
@@ -656,10 +655,9 @@
           "note": "decode_capacity_halved_non_equivalent"
         },
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1023,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p0_eager_srb"
         }
       }
@@ -707,10 +705,9 @@
         ],
         "fault_leave": null,
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1026,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p1_cg_apc"
         }
       }
@@ -758,10 +755,9 @@
         ],
         "fault_leave": null,
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1039,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p1_cg_rep_apc"
         }
       }
@@ -814,10 +810,9 @@
           "note": "decode_capacity_halved_non_equivalent"
         },
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1039,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p1_cg_rep_srb"
         }
       }
@@ -870,10 +865,9 @@
           "note": "decode_capacity_halved_non_equivalent"
         },
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1026,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p1_cg_srb"
         }
       }
@@ -921,10 +915,9 @@
         ],
         "fault_leave": null,
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1033,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p2a_mtp_apc"
         }
       }
@@ -977,10 +970,9 @@
           "note": "decode_capacity_halved_non_equivalent"
         },
         "provenance": {
-          "data_source": "peer_node_relay_report",
+          "data_source": "peer_node_measured_report",
           "raw_artifact_pending": true,
-          "transcription": "relay_markdown_table",
-          "relay_seq": 1033,
+          "transcription": "peer_markdown_table",
           "run_id": "h800_p2a_mtp_srb"
         }
       }

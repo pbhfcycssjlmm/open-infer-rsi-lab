@@ -4,7 +4,7 @@
 # Kernel A/B + L1 Greedy/Long-Gen Parity + 4-Regime Full-Length Warmup Re-Profile Runner.
 set -euo pipefail
 SPEC_JSON="${1:?Usage: a5_2die_reprofile_ab.sh <run_spec.json>}"
-KIT="${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}"
+KIT="${KIT:-/mnt/sfs_turbo/kit_root}"
 LAB_ROOT="${LAB_ROOT:-$KIT/open-infer-rsi-lab}"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
@@ -18,7 +18,7 @@ for k in ("run_id","node_id","ctrl_die","cand_die","img","ctrl_tar","cand_tar","
 PY
 )"
 
-CNAME="lzp-w2-a5-${NODE_ID}-${RUN_ID}"
+CNAME="ccbench-a5-${NODE_ID}-${RUN_ID}"
 cleanup() {
   docker stop -t 15 "$CNAME" >/dev/null 2>&1 || true
   docker rm -f "$CNAME" >/dev/null 2>&1 || true
@@ -62,7 +62,7 @@ export VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH=1 VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS=1
 export VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1 VLLM_ASCEND_MTP_W8A8_LM_HEAD=1
 export TRITON_CACHE_DIR="/local_cache/${SIDE}/triton" VLLM_CACHE_ROOT="/local_cache/${SIDE}/vllm" TORCH_EXTENSIONS_DIR="/local_cache/${SIDE}/ext"
 [ -n "$EXTRA_ENV" ] && eval "export $EXTRA_ENV"
-LOGD="/a5_kit/${OUT_DIR#${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}/}"; mkdir -p "$LOGD"
+LOGD="/a5_kit/${OUT_DIR#${KIT:-/mnt/sfs_turbo/kit_root}/}"; mkdir -p "$LOGD"
 vllm serve /models/Qwen4-35B-A3B-w4a8-mxfp --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$PORT" \
   --trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --max-num-seqs 128 \
   --max-num-batched-tokens 16384 --gpu-memory-utilization 0.88 --enable-chunked-prefill --enable-prefix-caching \
