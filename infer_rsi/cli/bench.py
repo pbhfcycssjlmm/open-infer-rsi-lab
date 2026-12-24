@@ -8,6 +8,7 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import sys
 
 from infer_rsi.bench import (
     BENCH_V2_ARCHETYPES,
@@ -34,6 +35,12 @@ from infer_rsi.bench import (
     run_multitenant_benchmark,
     run_serving_bench,
     write_active_workload,
+    build_scorecard,
+    build_stacked_bar,
+    compare_scorecards,
+    Anchor,
+    COMPOSITE_LADDER,
+    SubMeasurement,
 )
 from infer_rsi.core.types import ExitCode
 from infer_rsi.graph_lifecycle import (
@@ -134,6 +141,53 @@ def _cmd_bench_v2(args: argparse.Namespace) -> int:
         for f in rep.findings:
             print(f"  - [{f.severity.value.upper():5s}] {f.code}: {f.message}")
     return int(rep.exit_code)
+
+
+def _cmd_bench_scorecard(args: argparse.Namespace) -> int:
+    if args.list_ladder:
+        items = [s.to_dict() for s in COMPOSITE_LADDER]
+        if args.json:
+            print(json.dumps(items, indent=2, ensure_ascii=False))
+        else:
+            for s in COMPOSITE_LADDER:
+                print(
+                    f"- {s.sub_id:24s} T{s.tier} d={s.difficulty:.1f} {s.name_zh:16s} "
+                    f"in={s.input_tokens[0]}-{s.input_tokens[1]} out={s.output_tokens} "
+                    f"SLA ttft<={s.ttft_sla_ms:.0f} tpot<={s.tpot_sla_ms:.0f}"
+                )
+        return int(ExitCode.OK)
+    if not args.measurements:
+        print("error: --measurements required (JSON list of SubMeasurement)", file=sys.stderr)
+        return int(ExitCode.FAIL)
+    meas = [SubMeasurement(**m) for m in json.loads(Path(args.measurements).read_text(encoding="utf-8"))]
+    anchors = (
+        [Anchor(**a) for a in json.loads(Path(args.anchors).read_text(encoding="utf-8"))]
+        if args.anchors
+        else []
+    )
+    card = build_scorecard(
+        list(COMPOSITE_LADDER),
+        meas,
+        anchors,
+        hardware_profile=args.hw_profile,
+        service_label=args.service_label,
+    )
+    card["stacked_bar"] = build_stacked_bar(card)
+    if args.out:
+        Path(args.out).write_text(json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.json:
+        print(json.dumps(card, indent=2, ensure_ascii=False))
+    else:
+        print(card["verdict_zh"])
+        for d in card["dimensions"].values():
+            sc = "n/a" if d["score"] is None else f"{d['score']:.1f}"
+            print(f"  - {d['name_zh']:10s} {sc:>6s} | {d['verdict_zh']}")
+        for g in card["stacked_bar"]["segments"]:
+            print(
+                f"  [{g['color']}] {g['name_zh']:16s} w={g['weight_share_pct']:5.1f}% "
+                f"score={g['sub_score']:6.1f} contrib={g['contribution']:5.2f}"
+            )
+    return int(ExitCode.OK)
 
 
 def _cmd_bench_multitenant(args: argparse.Namespace) -> int:
@@ -595,6 +649,19 @@ def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     b_cc.add_argument("--rebind-drain-ms", type=int, default=5000)
     b_cc.add_argument("--out", default="")
     b_cc.set_defaults(func=_cmd_bench_cc)
+
+    b_sc = bp.add_parser(
+        "scorecard",
+        help="CC-Bench v2 composite capability scorecard (difficulty-weighted index + per-dimension report + stacked bar)",
+    )
+    b_sc.add_argument("--measurements", default="", help="JSON list of SubMeasurement")
+    b_sc.add_argument("--anchors", default="", help="JSON list of calibrated Anchor ceilings")
+    b_sc.add_argument("--hw-profile", default="atlas_a5_950dt_8die")
+    b_sc.add_argument("--service-label", default="candidate")
+    b_sc.add_argument("--list-ladder", action="store_true", help="Print the composite sub-dataset ladder")
+    b_sc.add_argument("--out", default="")
+    b_sc.add_argument("--json", action="store_true")
+    b_sc.set_defaults(func=_cmd_bench_scorecard)
 
     b_rp = bp.add_parser(
         "reprofile",

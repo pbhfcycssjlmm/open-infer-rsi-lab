@@ -290,6 +290,49 @@
       </div>
     </div>
 
+    <div class="wide">
+      <figure class="figure-box" id="fig4-box">
+        <div class="figure-head">
+          <div class="figure-title">图 4 · CC-Bench v2 综合服务能力指数：子数据集堆叠总条与多维分解（设计演示）</div>
+          <div class="hw-toggle" role="group" aria-label="切换评分卡硬件档位">
+            <button type="button" class="sc-btn active" data-sc="a5">Atlas A5 (950DT)</button>
+            <button type="button" class="sc-btn" data-sc="a3">Atlas A3 (910C)</button>
+            <button type="button" class="sc-btn" data-sc="h800">NVIDIA H800 (141GB)</button>
+          </div>
+        </div>
+        <div class="demo-warn">
+          <strong>设计演示 · 非实测数据。</strong>本图用于展示 CC-Bench v2 的评分与呈现形态：
+          下方条形由 <code>infer_rsi/bench/cc_scorecard.py</code> 真实评分代码对<strong>合成样例输入</strong>计算得出
+          （三档数值均为示意，<code>data_source=SYNTHETIC_DEMO_NOT_MEASURED</code>）。
+          真实分数需按 8 个子数据集逐一实机压测后回填，届时本条将替换为 Run-Manifest 溯源结果。
+        </div>
+        <div class="figure-sub" id="fig4-sub"></div>
+
+        <div class="sc-verdict" id="sc-verdict"></div>
+
+        <div class="sc-bar-wrap">
+          <div class="sc-bar-label">
+            <span>综合服务能力指数（各子集按难度加权贡献拼成总条）</span>
+            <span class="sc-total" id="sc-total"></span>
+          </div>
+          <div class="sc-bar" id="sc-bar" role="img" aria-label="子数据集堆叠总条"></div>
+          <div class="sc-axis"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+        </div>
+
+        <div class="sc-legend" id="sc-legend"></div>
+
+        <div class="sc-tiers" id="sc-tiers"></div>
+
+        <div class="tbl-wrap" style="margin:14px 0 8px"><table id="sc-dim-tbl"></table></div>
+
+        <figcaption class="figure-cap">
+          注：<strong>总条 = 各子集贡献之和</strong>，每段颜色对应一个子数据集，段宽 = 该子集难度权重 × 自身得分 ÷ 总权重，
+          因此越难的子集对综合分影响越大。评分口径：SLA 达标率 30%、时延余量 20%、有效吞吐 15%、可靠性 15%、物理能效 10%、输出质量 10%；
+          未提供校准锚点的维度<strong>不计入综合分</strong>（绝不猜测）；单轮测量置信度记为 <code>low</code> 且综合分封顶 79.9（无法进入 A/S 级）；
+          跨硬件档位禁止直接比较综合分。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
+        </figcaption>
+      </figure>
+    </div>
     <div class="prose">
       <div class="stage-head">
         <h2>第三阶段：走向智能驾驶与智能座舱的多模态场景</h2>
@@ -458,6 +501,7 @@
   <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-24）</span>
   <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
 </footer>
+<script src="scorecard_demo_data.js"></script>
 <script>
 (function(){
   const DATA = {
@@ -605,6 +649,58 @@
   }
   document.querySelectorAll('.hw-btn').forEach(b=>b.addEventListener('click', ()=>render(b.dataset.hw)));
   render('a5');
+})();
+<script>
+(function(){
+  const SC = window.SCORECARD_DEMO;
+  if (!SC) return;
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  function renderScorecard(key){
+    const d = SC[key];
+    if (!d) return;
+    document.querySelectorAll('.sc-btn').forEach(b=>b.classList.toggle('active', b.dataset.sc===key));
+    document.getElementById('fig4-sub').innerHTML =
+      '当前档位：<strong>' + esc(d.service_label) + '</strong> · 硬件档位 <code>' + esc(d.hardware_profile) +
+      '</code> · 8 个子数据集由易到难（基础 → 进阶 → 高阶），每段颜色对应一个子数据集。';
+    document.getElementById('sc-verdict').innerHTML =
+      '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span>' +
+      esc(d.verdict_zh) + ' <span style="color:var(--muted)">（置信度 ' + esc(d.confidence) + '）</span>';
+    document.getElementById('sc-total').textContent =
+      d.composite_score.toFixed(1) + ' / 100 · ' + d.composite_grade + ' 级';
+
+    // Stacked total bar: each segment width = its difficulty-weighted contribution.
+    const bar = document.getElementById('sc-bar');
+    bar.innerHTML = d.segments.map(g => {
+      const tip = g.name_zh + '（' + g.tier_zh + '）：得分 ' + g.sub_score.toFixed(1) + ' / ' + g.grade +
+        '，权重占比 ' + g.weight_share_pct.toFixed(1) + '%，贡献 ' + g.contribution.toFixed(2) + ' 分';
+      return '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color +
+        '" title="' + esc(tip) + '" data-sub-id="' + esc(g.sub_id) + '">' +
+        (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>';
+    }).join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
+
+    document.getElementById('sc-legend').innerHTML = d.segments.map(g =>
+      '<div class="sc-leg"><span class="sc-swatch" style="background:' + g.color + '"></span>' +
+      '<span>' + esc(g.name_zh) + ' <span style="color:var(--muted)">· ' + esc(g.tier_zh) + '</span></span>' +
+      '<span class="sc-leg-num">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>'
+    ).join('');
+
+    document.getElementById('sc-tiers').innerHTML = d.tiers.map(t =>
+      '<div class="sc-tier"><div class="sc-tier-name">' + esc(t.tier_zh) + '</div>' +
+      '<div class="sc-tier-score">' + t.score.toFixed(1) + ' <span style="font-size:12px;color:var(--muted)">' +
+      esc(t.grade) + ' 级</span></div></div>'
+    ).join('');
+
+    const tbl = document.getElementById('sc-dim-tbl');
+    tbl.innerHTML = '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th>' +
+      '<th style="text-align:right">得分</th><th style="text-align:right">等级</th><th>文字评价（基于实测数值）</th></tr></thead><tbody>' +
+      d.dimensions.map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td>' +
+        '<td class="num">' + (x.weight ? (x.weight*100).toFixed(0) + '%' : '—') + '</td>' +
+        '<td class="num">' + (x.score === null ? 'n/a' : x.score.toFixed(1)) + '</td>' +
+        '<td class="num">' + esc(x.grade || '—') + '</td>' +
+        '<td class="sc-dim-verdict">' + esc(x.verdict_zh) + '</td></tr>').join('') + '</tbody>';
+  }
+  document.querySelectorAll('.sc-btn').forEach(b=>b.addEventListener('click', ()=>renderScorecard(b.dataset.sc)));
+  renderScorecard('a5');
 })();
 </script>
 </body>
