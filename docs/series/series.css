@@ -154,6 +154,14 @@ blockquote p:last-child { margin-bottom: 0; }
   font-family: var(--mono); font-size: 11.5px; background: var(--surface-tint);
   border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; color: var(--ink-soft);
 }
+.run-group-hidden { display: none; }
+.reject-banner {
+  margin: 10px 0 4px; padding: 9px 13px; border-radius: 7px;
+  background: var(--brick-soft); border: 1px solid #e4b4b4;
+  color: var(--brick); font-size: 12.5px; line-height: 1.55; font-weight: 600;
+}
+#cc-compare-tbl th, #cc-compare-tbl td { padding: 9px 10px; font-size: 13px; }
+#cc-compare-tbl td.num { font-size: 12.5px; }
 .figure-sub { font-size: 13.5px; color: var(--muted); margin: 0 0 14px; }
 .figure-box svg { width: 100%; height: auto; display: block; }
 .figure-cap {

@@ -106,7 +106,7 @@
             <tr>
               <td><strong>阶段二 · NVIDIA H800 跨厂商 PD 与能效对照</strong></td>
               <td><span class="badge badge-done">已实机验证</span></td>
-              <td>已完成 NVIDIA H800 141GB 2P+2D 真实 NIXL NVLink 全程零错对照：Zipf 洪峰 QPS +36.0%、物理能效 +32.9% tok/MW、TTFT P95 -48.4%、TPOT P95 -38.6%，3.5ms 条件离场零丢包，跨厂商排雷指南已同步公开仓。</td>
+              <td>已完成 NVIDIA H800 141GB（HBM3e 实测 4.242 TB/s · NV18 478 GB/s，2P+2D NIXL）全程零错对照：满血 CUDA Graph + <code>sr-bring</code> Zipf 洪峰 QPS +71.4%（43.33 QPS）、能效 +63.0%（440.5K tok/MW）、TTFT95 -63.1%、TPOT95 -25.1%、0.9ms 零丢包条件离场，并证伪 ~60% 接受率下 MTP=2 乘数假设。</td>
             </tr>
             <tr>
               <td><strong>阶段三 · 智能座舱公开基准（Auto-Bench 1.0）</strong></td>

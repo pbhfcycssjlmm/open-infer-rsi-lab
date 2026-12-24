@@ -73,17 +73,23 @@
           </div>
         </div>
         <div class="figure-sub" id="fig1-sub">Atlas A5（8 卡 · 镜像 <code>648228eb5ba7</code> · 统一单分支 <code>92b59f88ac</code> · 冷隔离种子 <code>20261224+c</code> · 全程 0 错，除 Stock c=128 崩溃）：同一套综合商业考卷（对话 + 长文 RAG + 真实 PNG 智驾座舱 + 编程）上的严格单变量递进与坦诚否决点。</div>
-        <svg id="fig1-svg" viewBox="0 0 980 390" role="img" aria-label="CC-Bench v1.1 同源无损演进阶梯图"></svg>
+        <svg id="fig1-svg" viewBox="0 0 980 342" role="img" aria-label="CC-Bench v1.1 同源无损演进阶梯图"></svg>
+        <div class="reject-banner" id="fig1-banner"></div>
         <div class="run-id-strip" id="fig1-runs">
-          <span>溯源 Run-Manifest（Gate 10 机械校验）：</span>
-          <span class="run-pill" data-run-id="a5_b0_stock">a5_b0_stock</span>
-          <span class="run-pill" data-run-id="a5_s1_clean">a5_s1_clean</span>
-          <span class="run-pill" data-run-id="a5_s2_pd_apc">a5_s2_pd_apc</span>
-          <span class="run-pill" data-run-id="a5_s3_pd_v6">a5_s3_pd_v6</span>
-          <span class="run-pill" data-run-id="a5_s3_ec_cpu">a5_s3_ec_cpu</span>
-          <span class="run-pill" data-run-id="a5_s4_pd_v6_sjf">a5_s4_pd_v6_sjf</span>
-          <span class="run-pill" data-run-id="a5_30_rfc28166_v2">a5_30_rfc28166_v2</span>
-          <span class="run-pill" data-run-id="a5_30_rfc28166_v2_mtp3">a5_30_rfc28166_v2_mtp3</span>
+          <span id="fig1-runs-lbl">Atlas A5 溯源 Run-Manifest（Gate 10 机械校验）：</span>
+          <span class="run-pill run-a5" data-run-id="a5_b0_stock">a5_b0_stock</span>
+          <span class="run-pill run-a5" data-run-id="a5_s1_clean">a5_s1_clean</span>
+          <span class="run-pill run-a5" data-run-id="a5_s2_pd_apc">a5_s2_pd_apc</span>
+          <span class="run-pill run-a5" data-run-id="a5_s3_pd_v6">a5_s3_pd_v6</span>
+          <span class="run-pill run-a5" data-run-id="a5_s3_ec_cpu">a5_s3_ec_cpu</span>
+          <span class="run-pill run-a5" data-run-id="a5_s4_pd_v6_sjf">a5_s4_pd_v6_sjf</span>
+          <span class="run-pill run-a5" data-run-id="a5_30_rfc28166_v2">a5_30_rfc28166_v2</span>
+          <span class="run-pill run-a5" data-run-id="a5_30_rfc28166_v2_mtp3">a5_30_rfc28166_v2_mtp3</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_b0_stock">a3_b0_stock</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s1_clean">a3_s1_clean</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s2_pd_apc">a3_s2_pd_apc</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s3_pd_v6">a3_s3_pd_v6</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s3b_pd_v6_a3tuned">a3_s3b_pd_v6_a3tuned</span>
         </div>
         <figcaption class="figure-cap" id="fig1-cap">注：点击右上角按钮可一键在 Atlas A5（默认）与 Atlas A3 之间切换同源曲线。所有数字均直接来自 <code>docs/run_manifests_index.json</code> 归档实测（已剔除早期同种子热缓存偏差），并如实标红被门禁否决或触及物理边界的对照臂。</figcaption>
       </figure>
@@ -185,7 +191,7 @@
 
       <h3>综合成绩表现</h3>
       <p>在<strong>同一镜像、同一代码提交、同一商业综合考卷（<code>CC-Bench v1.1</code>，含对话 + 长文 RAG + 真实 PNG 智驾座舱 + 编程，严守冷隔离种子与 1s 物理功耗采样）</strong>上，双代昇腾 8 卡的演进规律高度一致：单机共址（<code>DP=8 EP=8</code>）哪怕叠满算子优化也受困于长短互扰，达标吞吐锁死在 0.06–0.22 QPS（社区 Stock 在 A5 <code>c=128</code> 甚至直接崩溃）；切至 <strong><code>5P+3D</code> PD 分离</strong>后立刻实现数量级跃升——<strong>Atlas A5</strong> 跃至 14.64 QPS，<strong>Atlas A3</strong> 跃至 <strong>5.46 QPS（91× 于 Stock、TTFT95 降 71.5%、TPOT95 降 81.4%、能效 1.81M tok/MW 达 3.41×）</strong>。在高峰饱和阶段（A5 <code>c=128</code>），换装开源跨仓 <strong>RouteServer V6 软快车道（MR #31）</strong> 再将达标吞吐拉高 <strong>+44.3%（10.82 → 15.61 QPS）</strong>、首字尾延暴降 <strong>-73.1%（7.27s → 1.96s）</strong>、能效再提 <strong>+22.7%（1.24M tok/MW）</strong>，并反证其优于引擎静态抢占（后者令长文分片饥饿至 0%）；叠加 2 GiB 视觉缓存后座舱分片 SLA 再涨 <strong>+14pp（54% → 68%）</strong>，泊松 18 QPS 下盘中实时 <code>P→D</code> 热切仅耗时 <strong>53 ms 且 0 丢包（MR #32）</strong>。同时我们也坦诚锚定了跨代边界：在未饱和的 A3 冷流 5-P 小池上直接套用快车道预留反会减少冷预填充槽位（Decode 侧仍降抖），因此路由软快车道保持默认关闭（opt-in），仅在饱和或高偏斜热点（如 32 卡 Zipf <strong>10.96×</strong> 与 16 卡 5,924/5,924 零错自主潮汐）下启用。</p>
-      <p>在 <strong>NVIDIA H800 141GB（2P+2D NVLink，NixlConnector）</strong> 跨厂商复测中，同一套 RouteServer 调度红利同样在满血 CUDA Graph 水位被显著放大：Zipf 洪峰有效吞吐再提 <strong>+71.4%（25.28 → 43.33 QPS）</strong>、物理能效 <strong>+63.0%（440.5K tok/MW）</strong>、TTFT P95 压降 <strong>-63.1%</strong>、TPOT P95 压降 <strong>-25.1%</strong>，在线条件离场仅耗时 <strong>0.9 ms 零丢包</strong>；此外我们也在 H800 上诚实证伪了“~60% 接受率下叠加 MTP=2”的乘数假设（TPOT 尾延恶化 +60%–75%、能效腰斩 -50%），明确将 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 定为 H800 满血最优组合。</p>
+      <p>在 <strong>NVIDIA H800 141GB（HBM3e 实测带宽 4.242 TB/s · NV18 478 GB/s，2P+2D NixlConnector）</strong> 跨厂商复测中，同一套 RouteServer 调度红利同样在满血 CUDA Graph 水位被显著放大：Zipf 洪峰有效吞吐再提 <strong>+71.4%（25.28 → 43.33 QPS）</strong>、物理能效 <strong>+63.0%（440.5K tok/MW）</strong>、TTFT P95 压降 <strong>-63.1%</strong>、TPOT P95 压降 <strong>-25.1%</strong>，在线条件离场仅耗时 <strong>0.9 ms 零丢包</strong>；此外我们也在 H800 上诚实证伪了“~60% 接受率下叠加 MTP=2”的乘数假设（TPOT 尾延恶化 +60%–75%、能效腰斩 -50%），明确将 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 定为 H800 满血最优组合。</p>
     </div>
 
     <div class="wide">
@@ -201,12 +207,15 @@
         <svg id="fig2-svg" viewBox="0 0 1000 356" role="img" aria-label="CC-Bench v1.1 有效达标吞吐与热切实测图"></svg>
         <div class="tbl-wrap" style="margin:14px 0 8px"><table id="cc-compare-tbl"></table></div>
         <div class="run-id-strip" id="fig2-runs">
-          <span>Atlas A3 同源溯源：</span>
-          <span class="run-pill" data-run-id="a3_b0_stock">a3_b0_stock</span>
-          <span class="run-pill" data-run-id="a3_s1_clean">a3_s1_clean</span>
-          <span class="run-pill" data-run-id="a3_s2_pd_apc">a3_s2_pd_apc</span>
-          <span class="run-pill" data-run-id="a3_s3_pd_v6">a3_s3_pd_v6</span>
-          <span class="run-pill" data-run-id="a3_s3b_pd_v6_a3tuned">a3_s3b_pd_v6_a3tuned</span>
+          <span id="fig2-runs-lbl">当前视图同源 Run-Manifest：</span>
+          <span class="run-pill run-a5" data-run-id="a5_s2_pd_apc">a5_s2_pd_apc</span>
+          <span class="run-pill run-a5" data-run-id="a5_s3_pd_v6">a5_s3_pd_v6</span>
+          <span class="run-pill run-a5" data-run-id="a5_s3_ec_cpu">a5_s3_ec_cpu</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_b0_stock">a3_b0_stock</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s1_clean">a3_s1_clean</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s2_pd_apc">a3_s2_pd_apc</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s3_pd_v6">a3_s3_pd_v6</span>
+          <span class="run-pill run-a3 run-group-hidden" data-run-id="a3_s3b_pd_v6_a3tuned">a3_s3b_pd_v6_a3tuned</span>
         </div>
         <figcaption class="figure-cap" id="fig2-cap">注：A5 默认展示 <code>c=32/64/128</code> 完整冷压阶梯（c=128 RouteServer V6 较 apc+abc6 有效吞吐 +44.3%、TTFT95 -73.1%、能效 1.24M tok/MW）；切至 A3 可查看 910C 8 卡同源 <code>c=32/64</code> 阶梯（5P+3D 91× 于 Stock）及未饱和小池 <code>sr-bring</code> 拐点。</figcaption>
       </figure>
@@ -455,9 +464,9 @@
       rejectBanner: '门禁否决与消融反例（绝不隐瞒）：  × FUSED_SHARED_GATE（全量 MME 掉 20.5 分，已物理删除）   |   × S4 引擎静态 SJF（c=128 跌至 7.90 QPS、Slice B 饿死至 0%，路由软快车道领先 +97.6%）',
       concs: ['c=32', 'c=64', 'c=128'], yMax2: 18, yTicks2: [0, 4, 8, 12, 16],
       series: [
-        {name:'RouteServer V6 (S3)', color:'#0f766e', pts:[9.08, 14.12, 15.61], dy:[-10, 18, -10]},
-        {name:'Stock 5P+3D (S2)', color:'#163a5f', pts:[7.52, 14.64, 10.82], dy:[18, -10, 18]},
-        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.07, 0.13, 0.22], dy:[-9, -9, -9]}
+        {name:'RouteServer V6 (S3)', color:'#0f766e', pts:[9.08, 14.12, 15.61], dx:[0, 26, 0], dy:[-10, 17, -10]},
+        {name:'Stock 5P+3D (S2)', color:'#163a5f', pts:[7.52, 14.64, 10.82], dx:[0, 0, 0], dy:[18, -11, 18]},
+        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.07, 0.13, 0.22], dx:[0, 0, 0], dy:[-10, -10, -10]}
       ],
       cards: [
         {k:'c=128 饱和达标吞吐', v:'15.61 QPS (+44.3%)', d:'TTFT95 7,272 → 1,957 ms (-73.1%) · 全程 0 错', c:'#0f766e'},
@@ -488,9 +497,9 @@
       rejectBanner: '跨代物理拐点实证（诚实标注）：  未饱和冷流 5-P 小池（apc 本身 TTFT95=1.67s）预留快车道会减少冷 P 并发；Decode 侧 sr-bring 仍压低 TPOT95（25.1→24.1ms），饱和/热点洪峰再启软快车道',
       concs: ['c=32', 'c=64'], yMax2: 7, yTicks2: [0, 1.5, 3, 4.5, 6],
       series: [
-        {name:'5P+3D apc+abc6 (S2)', color:'#0f766e', pts:[4.44, 5.46], dy:[-10, -10]},
-        {name:'5P+3D RS V6 (S3)', color:'#9a5b13', pts:[3.38, 3.85], dy:[18, 18]},
-        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.06, 0.07], dy:[-9, -9]}
+        {name:'5P+3D apc+abc6 (S2)', color:'#0f766e', pts:[4.44, 5.46], dx:[0, 0], dy:[-10, -10]},
+        {name:'5P+3D RS V6 (S3)', color:'#9a5b13', pts:[3.38, 3.85], dx:[0, 0], dy:[18, 18]},
+        {name:'单机优化 DP8 (S1)', color:'#94a3b8', pts:[0.06, 0.07], dx:[0, 0], dy:[-10, -10]}
       ],
       cards: [
         {k:'5P+3D 相对 Stock 跃升', v:'5.46 QPS (91×)', d:'c=32 4.44 (74×) / c=64 5.46 (91×) · 0 错', c:'#0f766e'},
@@ -512,7 +521,12 @@
     document.querySelectorAll('.hw-btn').forEach(b=>b.classList.toggle('active', b.dataset.hw===hw));
     document.getElementById('fig1-sub').innerHTML = d.sub1;
     document.getElementById('fig2-sub').innerHTML = d.sub2;
-    const w1=980, h1=390, padL=64, padR=24, padT=46, padB=112, pw=w1-padL-padR, ph=h1-padT-padB;
+    document.getElementById('fig1-banner').textContent = d.rejectBanner;
+    document.getElementById('fig1-runs-lbl').textContent = (hw==='a5' ? 'Atlas A5' : 'Atlas A3') + ' 溯源 Run-Manifest（Gate 10 机械校验）：';
+    document.getElementById('fig2-runs-lbl').textContent = (hw==='a5' ? 'Atlas A5' : 'Atlas A3') + ' 同源 Run-Manifest：';
+    document.querySelectorAll('.run-a5').forEach(el=>el.classList.toggle('run-group-hidden', hw!=='a5'));
+    document.querySelectorAll('.run-a3').forEach(el=>el.classList.toggle('run-group-hidden', hw!=='a3'));
+    const w1=980, h1=342, padL=64, padR=24, padT=46, padB=66, pw=w1-padL-padR, ph=h1-padT-padB;
     let s1 = `<rect width="${w1}" height="${h1}" fill="#fff"/>`;
     s1 += `<text x="${padL}" y="24" font-size="13.5" font-weight="700" fill="#181a1f">${d.metricTitle}</text>`;
     d.yTicks1.forEach(t=>{
@@ -533,8 +547,6 @@
       s1 += `<text x="${x+bw/2}" y="${padT+ph+35}" text-anchor="middle" font-size="10.5" fill="#646b78">${st.sub}</text>`;
       s1 += `<text x="${x+bw/2}" y="${padT+ph+51}" text-anchor="middle" font-size="10.5" fill="#3d434f">${st.tag}</text>`;
     });
-    s1 += `<rect x="${padL}" y="${h1-42}" width="${pw}" height="28" rx="6" fill="#fdf0ef" stroke="#e4b4b4"/>`;
-    s1 += `<text x="${padL+12}" y="${h1-24}" font-size="11" font-weight="600" fill="#a82828">${d.rejectBanner}</text>`;
     document.getElementById('fig1-svg').innerHTML = s1;
 
     const w2=1000, h2=356, lpL=56, lpR=536, lpT=60, lpB=306, lpw=lpR-lpL, lph=lpB-lpT;
@@ -559,8 +571,9 @@
       s2 += `<polyline fill="none" stroke="${sr.color}" stroke-width="2.6" points="${pts}"/>`;
       sr.pts.forEach((v,i)=>{
         const y = lpB - (v/d.yMax2)*lph;
+        const dx = (sr.dx && sr.dx[i]) || 0;
         s2 += `<circle cx="${xs[i]}" cy="${y}" r="4.8" fill="${sr.color}" stroke="#fff" stroke-width="1.5"/>`;
-        s2 += `<text x="${xs[i]}" y="${y+sr.dy[i]}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${sr.color}">${v.toFixed(2)}</text>`;
+        s2 += `<text x="${xs[i]+dx}" y="${y+sr.dy[i]}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${sr.color}" style="paint-order:stroke;stroke:#ffffff;stroke-width:5px;stroke-linejoin:round">${v.toFixed(2)}</text>`;
       });
     });
     s2 += `<line x1="562" y1="16" x2="562" y2="338" stroke="#e4e1d8"/>`;
