@@ -180,8 +180,17 @@ def main(argv: "list[str] | None" = None) -> int:
             continue
         conc, nreq = (int(x) for x in item.split(":"))
         batch = prompts[:nreq]
-        for w in batch[: max(0, min(args.warmup_reqs, len(batch)))]:
+        # Warm-up requests must not enter the measured set: replaying the same
+        # prefix twice would turn the first N requests into warm-cache samples.
+        warmup_n = min(args.warmup_reqs, len(batch))
+        for w in batch[:warmup_n]:
             _send(args.url, args.model, w["prompt"], min(w["max_tokens"], 16), 120.0)
+        measured = batch[warmup_n:]
+        if not measured:
+            raise SystemExit(
+                f"sweep {item!r} has {len(batch)} requests but warmup_reqs={args.warmup_reqs}; "
+                "increase the sweep request count or lower --warmup-reqs"
+            )
 
         pw: list[float] = []
         stop = threading.Event()
@@ -194,15 +203,17 @@ def main(argv: "list[str] | None" = None) -> int:
             sampler.start()
 
         res = run_replay(
-            args.url, args.model, batch,
+            args.url, args.model, measured,
             concurrency=conc, ttft_sla_ms=args.ttft_sla_ms, tpot_sla_ms=args.tpot_sla_ms,
         )
+        res["warmup_reqs_excluded"] = warmup_n
 
         scope: dict[str, Any] = {}
         if args.power_source == "npu":
             stop.set()
             th.join(timeout=2)
             scope = {"power_sampled_die_ids": sorted(npu_set) if npu_set else "ALL_VISIBLE_DIES"}
+            res["avg_power_w"] = round(sum(pw) / len(pw), 1) if pw else 0.0
         elif args.power_source == "gpu" and sampler is not None:
             scope = sampler.stop_summary()
             res["avg_power_w"] = scope.get("avg_w", 0.0)
@@ -212,7 +223,7 @@ def main(argv: "list[str] | None" = None) -> int:
         res["concurrency"] = conc
         out["sweeps"].append(res)
         print(
-            f"[trace_replay] c={conc:3d} n={len(batch)}: offered={res['offered_qps']:.2f} "
+            f"[trace_replay] c={conc:3d} n={len(measured)}: offered={res['offered_qps']:.2f} "
             f"goodput={res['effective_goodput_qps']:.2f} sla={res['sla_pass_rate']*100:.1f}% "
             f"err={res['errors']} ttft95={res['ttft_p95_ms']:.0f}ms tpot95={res['tpot_p95_ms']:.1f}ms",
             flush=True,

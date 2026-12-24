@@ -164,6 +164,27 @@ class TestScorecard(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_scorecard(subs, meas, [], hardware_profile=PROFILE, service_label="svc")
 
+    def test_foreign_hardware_anchor_is_refused_not_uncalibrated(self) -> None:
+        subs = list(COMPOSITE_LADDER)
+        meas = [_meas(s.sub_id) for s in subs]
+        anchors = [
+            Anchor(
+                sub_id=subs[0].sub_id,
+                hardware_profile="nvidia_h800_141gb_hbm3e_2p2d",
+                ref_goodput_qps=1.0,
+                ref_tok_per_mw=1.0,
+                calibrated=True,
+            )
+        ]
+        with self.assertRaisesRegex(ValueError, "anchor hardware mismatch"):
+            build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="svc")
+
+    def test_absent_anchor_remains_uncalibrated(self) -> None:
+        subs = list(COMPOSITE_LADDER)
+        meas = [_meas(s.sub_id) for s in subs]
+        card = build_scorecard(subs, meas, [], hardware_profile=PROFILE, service_label="svc")
+        self.assertIn("throughput", card["uncalibrated_dimensions"])
+
     def test_compare_refuses_cross_hardware(self) -> None:
         base = self._card()
         other = dict(base, hardware_profile="nvidia_h800_141gb_hbm3e_2p2d")

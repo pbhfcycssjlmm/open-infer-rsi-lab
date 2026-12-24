@@ -29,6 +29,7 @@ def _prompts(n: int) -> list[dict]:
 class TestTraceReplay(unittest.TestCase):
     def setUp(self) -> None:
         self._orig = tr._send
+        self._orig_sampler = tr.sample_npu_power
 
     def tearDown(self) -> None:
         tr._send = self._orig
@@ -88,6 +89,59 @@ class TestTraceReplay(unittest.TestCase):
             p.write_text("", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 tr.main(["--url", "http://x", "--trace", str(p), "--out", str(Path(td) / "o.json")])
+
+    def test_cli_excludes_warmup_and_reports_npu_power(self) -> None:
+        self._stub()
+        seen_prompts: list[str] = []
+        original = tr._send
+
+        def recording_send(url, model, prompt, max_tokens, timeout_s):
+            seen_prompts.append(prompt)
+            return original(url, model, prompt, max_tokens, timeout_s)
+
+        tr._send = recording_send
+        sampler_calls: list[tuple] = []
+
+        def fake_sampler(stop, samples, chip_tag, npu_ids):
+            sampler_calls.append((chip_tag, npu_ids))
+            samples.extend([400.0, 600.0])
+
+        tr.sample_npu_power = fake_sampler
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                trace = Path(td) / "t.jsonl"
+                trace.write_text("", encoding="utf-8")
+                for i in range(4):
+                    rec = {"timestamp": i, "input_length": 4096, "output_length": 8, "hash_ids": [i]}
+                    trace.write_text(trace.read_text() + json.dumps(rec) + "\n", encoding="utf-8")
+                out = Path(td) / "o.json"
+                rc = tr.main([
+                    "--url", "http://x", "--trace", str(trace), "--sweeps", "2:3",
+                    "--warmup-reqs", "1", "--power-source", "npu", "--out", str(out),
+                ])
+                self.assertEqual(rc, 0)
+                sweep = json.loads(out.read_text())["sweeps"][0]
+                self.assertEqual(sweep["total_requests"], 2)
+                self.assertEqual(sweep["warmup_reqs_excluded"], 1)
+                self.assertEqual(sweep["avg_power_w"], 500.0)
+                self.assertGreater(sweep["tok_per_mw"], 0.0)
+                self.assertEqual(len(seen_prompts), 3)
+                self.assertEqual(len(sampler_calls), 1)
+        finally:
+            tr._send = self._orig
+            tr.sample_npu_power = self._orig_sampler
+
+    def test_cli_rejects_warmup_consuming_whole_sweep(self) -> None:
+        self._stub()
+        with tempfile.TemporaryDirectory() as td:
+            trace = Path(td) / "t.jsonl"
+            rec = {"timestamp": 0, "input_length": 4096, "output_length": 8, "hash_ids": [1]}
+            trace.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "increase the sweep request count"):
+                tr.main([
+                    "--url", "http://x", "--trace", str(trace), "--sweeps", "1:1",
+                    "--warmup-reqs", "1", "--out", str(Path(td) / "o.json"),
+                ])
 
     def test_cli_archives_run_manifest(self) -> None:
         self._stub()

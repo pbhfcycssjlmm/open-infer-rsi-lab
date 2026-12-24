@@ -282,7 +282,15 @@ def build_scorecard(
                 f"cross-profile measurement refused: {s.sub_id} measured on "
                 f"{m.hardware_profile!r}, scorecard is {hardware_profile!r}"
             )
-        rows.append(score_subdataset(s, m, anchor_by_key.get((s.sub_id, hardware_profile))))
+        anchor = anchor_by_key.get((s.sub_id, hardware_profile))
+        if anchor is None and any(a.sub_id == s.sub_id for a in anchors):
+            supplied = sorted({a.hardware_profile for a in anchors if a.sub_id == s.sub_id})
+            raise ValueError(
+                f"anchor hardware mismatch for {s.sub_id}: scorecard is "
+                f"{hardware_profile!r}, supplied anchors are for {supplied}; "
+                "calibrate this hardware explicitly rather than treating it as uncalibrated"
+            )
+        rows.append(score_subdataset(s, m, anchor))
 
     dsum = sum(r["difficulty"] for r in rows)
     if dsum <= 0:
