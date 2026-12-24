@@ -120,6 +120,15 @@ class TestCommercialCompositeV11(unittest.TestCase):
         chk = validate_apples_to_apples([p0, p1])
         self.assertFalse(chk["ok"])
 
+    def test_aggregate_cluster_power_sums_real_nodes_without_doubling(self) -> None:
+        from infer_rsi.bench.commercial_composite import aggregate_cluster_power_w
+
+        agg = aggregate_cluster_power_w({"node_p": [4700.0, 4900.0], "node_d": [3100.0, 3300.0]}, min_nodes=2)
+        self.assertTrue(agg["all_nodes_measured"])
+        self.assertEqual(agg["node_count"], 2)
+        self.assertEqual(agg["total_power_w"], 8000.0)
+        self.assertEqual(agg["per_node_avg_w"], {"node_d": 3200.0, "node_p": 4800.0})
+
 
 if __name__ == "__main__":
     unittest.main()

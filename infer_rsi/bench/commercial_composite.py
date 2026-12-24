@@ -388,6 +388,26 @@ def validate_apples_to_apples(points: list[EvolutionPoint]) -> dict[str, Any]:
     }
 
 
+def aggregate_cluster_power_w(
+    node_power_samples: dict[str, list[float]],
+    *,
+    min_nodes: int = 1,
+) -> dict[str, Any]:
+    """Sum measured per-node mean power (W) across all active cluster nodes without single-node *N approximation."""
+    per_node: dict[str, float] = {}
+    for node_id, samples in sorted(node_power_samples.items()):
+        valid = [float(w) for w in samples if w > 0]
+        if valid:
+            per_node[node_id] = round(sum(valid) / len(valid), 1)
+    total_w = round(sum(per_node.values()), 1)
+    return {
+        "total_power_w": total_w,
+        "node_count": len(per_node),
+        "per_node_avg_w": per_node,
+        "all_nodes_measured": len(per_node) >= max(1, min_nodes),
+    }
+
+
 def reset_prefix_cache(base_urls: list[str], timeout_s: float = 15.0) -> dict[str, bool]:
     """Reset vLLM prefix cache on every engine endpoint between multi-arm A/B runs."""
     results: dict[str, bool] = {}
