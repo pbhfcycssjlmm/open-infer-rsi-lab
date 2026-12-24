@@ -394,6 +394,35 @@ def _cmd_bench_cc_v1(args: argparse.Namespace) -> int:
     return 0 if int(res.get("errors", 0)) == 0 else 2
 
 
+def _cmd_bench_reprofile(args: argparse.Namespace) -> int:
+    from infer_rsi.bench.reprofile_4regime import CANONICAL_REGIMES, run_reprofile_4regime
+
+    selected = CANONICAL_REGIMES
+    if args.regimes:
+        wanted = {x.strip() for x in args.regimes.split(",") if x.strip()}
+        selected = tuple(r for r in CANONICAL_REGIMES if r.name in wanted)
+        if not selected:
+            raise SystemExit(f"Unknown --regimes: {args.regimes}")
+    res = run_reprofile_4regime(
+        args.ctrl_url,
+        cand_url=args.cand_url,
+        model=args.model,
+        ctrl_prof_dir=Path(args.ctrl_prof) if args.ctrl_prof else None,
+        cand_prof_dir=Path(args.cand_prof) if args.cand_prof else None,
+        regimes=selected,
+        warmup_max_reqs=args.warmup_max_reqs,
+        warmup_max_tokens=args.warmup_max_tokens,
+        prof_settle_s=args.prof_settle_s,
+    )
+    txt = json.dumps(res, indent=2, ensure_ascii=False)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(txt + "\n", encoding="utf-8")
+    print(txt)
+    errs = sum(int(r.get("errs", 0)) for r in res["control"] + res["candidate"])
+    return 0 if errs == 0 else 2
+
+
 def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     p_bench = top.add_parser("bench", help="Online serving benchmarks, Smart Cockpit Auto-Bench & ledgers")
     bp = p_bench.add_subparsers(dest="action", required=True)
@@ -549,3 +578,19 @@ def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     b_cc.add_argument("--reset-url", action="append", default=[], help="Engine URL to POST /reset_prefix_cache before sweep")
     b_cc.add_argument("--out", default="")
     b_cc.set_defaults(func=_cmd_bench_cc_v1)
+
+    b_rp = bp.add_parser(
+        "reprofile",
+        help="Run 4-Regime Re-Profile A/B (full-length warmup, greedy parity, steady-state NPU pipe profiler)",
+    )
+    b_rp.add_argument("--ctrl-url", required=True, help="Control engine base URL")
+    b_rp.add_argument("--cand-url", default="", help="Optional candidate engine base URL for same-node A/B")
+    b_rp.add_argument("--model", default="qwen4-35b-a3b")
+    b_rp.add_argument("--ctrl-prof", default="", help="Control torch_npu profiler output directory")
+    b_rp.add_argument("--cand-prof", default="", help="Candidate torch_npu profiler output directory")
+    b_rp.add_argument("--regimes", default="", help="Comma-separated subset of canonical regime names")
+    b_rp.add_argument("--warmup-max-reqs", type=int, default=4, help="Full-length untimed warmup cap per regime")
+    b_rp.add_argument("--warmup-max-tokens", type=int, default=16)
+    b_rp.add_argument("--prof-settle-s", type=float, default=2.0)
+    b_rp.add_argument("--out", default="")
+    b_rp.set_defaults(func=_cmd_bench_reprofile)

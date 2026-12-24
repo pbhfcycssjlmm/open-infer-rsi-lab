@@ -68,6 +68,14 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
         "target_m_tok_per_mw": 0.58,
         "target_apc_pct": 75.0,
     },
+    "comm_commercial_composite_v1": {
+        "dataset_spec_zh": "CC-Bench v1.1 四分片综合商业基准（座舱 25% + 多模态 PNG 20% + 对话 25% + 9K 代码 30%，支持泊松开环与热切注入）",
+        "expected_effect_zh": "Atlas A5 8卡 5P+3D RouteServer V6 + Priority SJF：热态 c=64 有效达标吞吐 22.32 QPS（+61.0% vs FCFS，92.8% SLA，TTFT95 875ms，983.4K tok/MW），泊松 18 QPS 87.5% SLA，0 错",
+        "target_tok_s_per_die": 350.0,
+        "target_tpot_ms": 15.0,
+        "target_m_tok_per_mw": 1.0,
+        "target_apc_pct": 65.0,
+    },
     "tech_w1_24k_kv_wall": {
         "dataset_spec_zh": "24K 去重纯冷长文（0% APC，专测 HBM KV 容量天花板）",
         "expected_effect_zh": "W8A8 权重瘦身 + 领域词表校准释放 ~2.08 GB/卡权重转 KV（+8% 容量 / 并发 36→39 / +10.9% 吞吐）",

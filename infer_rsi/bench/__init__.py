@@ -62,6 +62,14 @@ from infer_rsi.bench.proofs import (
     seal_bench_proof,
     verify_proof_compatibility,
 )
+from infer_rsi.bench.reprofile_4regime import (
+    CANONICAL_REGIMES,
+    ReprofileRegime,
+    analyze_prof_dir,
+    compute_reprofile_deltas,
+    run_greedy_parity,
+    run_reprofile_4regime,
+)
 from infer_rsi.bench.runner import (
     DEFAULT_SMOKE_PROMPTS,
     BenchRunConfig,
