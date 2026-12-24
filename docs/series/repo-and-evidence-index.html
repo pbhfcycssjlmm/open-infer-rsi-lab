@@ -95,8 +95,8 @@
             </tr>
             <tr>
               <td><strong>阶段一 · A5 持久算子第二轮 Profile-Optimize</strong></td>
-              <td><span class="badge badge-wip">研发进行中</span></td>
-              <td>微基准已验证关键路径最高 2.87× 硬件带宽跃升，正在实机完成端到端一致性与四档并发复测，验收后更新至 <code>vllm-ascend</code> 与上游 PR。</td>
+              <td><span class="badge badge-done">已实机验证</span></td>
+              <td>2D 连续突发持久算子微基准提速 2.87×（2.78 TB/s）；端到端四档实测整模型 NPU 计算耗时直降 15.2%–16.0%、高并发吞吐 +9.7%、TPOT P50 -11.2% 且 L1 一致性 0.0000 零漂移，已同步 <code>vllm-ascend</code> 并推进上游 PR。</td>
             </tr>
             <tr>
               <td><strong>阶段二 · 32卡跨机 SR-BRing &amp; 16卡自主潮汐自愈</strong></td>
