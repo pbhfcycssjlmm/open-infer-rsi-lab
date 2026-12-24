@@ -1,0 +1,421 @@
+From 04c32d6a3630e9937d46b9f477df0cf165d374c8 Mon Sep 17 00:00:00 2001
+From: pbhfcycssjlmm <813145380@qq.com>
+Date: Thu, 24 Dec 2026 15:15:05 +0800
+Subject: [PATCH] feat: add SR-BRing V6 token-bounded slack and soft
+ express-lane HoL isolation
+
+Signed-off-by: pbhfcycssjlmm <813145380@qq.com>
+---
+ pkg/route-server/scheduler/sr_bring.go      | 202 ++++++++++++++++++--
+ pkg/route-server/scheduler/sr_bring_test.go |  65 +++++++
+ 2 files changed, 249 insertions(+), 18 deletions(-)
+
+diff --git a/pkg/route-server/scheduler/sr_bring.go b/pkg/route-server/scheduler/sr_bring.go
+index 7ebd9f3..856c476 100644
+--- a/pkg/route-server/scheduler/sr_bring.go
++++ b/pkg/route-server/scheduler/sr_bring.go
+@@ -44,8 +44,10 @@ const (
+ 	srBringDefaultShadowTTLSecs   = int64(300)
+ 	srBringMaxPrefixEntries       = 8192
+ 	srBringDefaultAutoFanoutWin   = 64
+-	srBringDefaultAutoFanoutMin   = 16
++	srBringDefaultAutoFanoutMin    = 16
+ 	srBringDefaultAutoFanoutDisarm = 0.45
++	srBringDefaultExpressRatio     = 0.34
++	srBringDefaultExpressOverflow  = int64(120000)
+ )
+ 
+ type srBringInstLoad struct {
+@@ -90,6 +92,12 @@ type SRBRing struct {
+ 	warmTokenDiscount   float64
+ 	shadowTTLSecs       int64
+ 
++	// V6 HoL-isolation & token-bounded slack (opt-in; 0 disables for V4/V5 parity).
++	maxTokenSlack       int64
++	shortPromptMaxLoad  int64
++	expressLaneRatio    float64
++	expressOverflowLoad int64
++
+ 	availableLoads   map[string]*srBringInstLoad
+ 	unavailableLoads map[string]*srBringInstLoad
+ 	instBatchSize    map[string]int64
+@@ -118,6 +126,8 @@ func NewSRBRing() (scheduler.ScheduleAlgorithm, error) {
+ 		prefixHashBytes:     srBringDefaultPrefixHashBytes,
+ 		warmTokenDiscount:   srBringDefaultWarmDiscount,
+ 		shadowTTLSecs:       srBringDefaultShadowTTLSecs,
++		expressLaneRatio:    srBringDefaultExpressRatio,
++		expressOverflowLoad: srBringDefaultExpressOverflow,
+ 		availableLoads:      make(map[string]*srBringInstLoad),
+ 		unavailableLoads:    make(map[string]*srBringInstLoad),
+ 		instBatchSize:       make(map[string]int64),
+@@ -194,6 +204,26 @@ func (s *SRBRing) parseConfig(config map[string]string) {
+ 			s.shadowTTLSecs = n
+ 		}
+ 	}
++	if v, ok := config["max-token-slack"]; ok {
++		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
++			s.maxTokenSlack = n
++		}
++	}
++	if v, ok := config["short-prompt-max-load"]; ok {
++		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
++			s.shortPromptMaxLoad = n
++		}
++	}
++	if v, ok := config["express-lane-ratio"]; ok {
++		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 && f < 1.0 {
++			s.expressLaneRatio = f
++		}
++	}
++	if v, ok := config["express-overflow-load"]; ok {
++		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
++			s.expressOverflowLoad = n
++		}
++	}
+ }
+ 
+ func (s *SRBRing) Init(config map[string]string) error {
+@@ -367,8 +397,9 @@ func (s *SRBRing) pickLightest(exclude map[string]struct{}, blackMap map[string]
+ 	return bestID, skipped
+ }
+ 
+-func (s *SRBRing) minEligibleReqs(blackMap map[string]interface{}) (int64, bool) {
++func (s *SRBRing) minEligibleLoad(exclude map[string]struct{}, blackMap map[string]interface{}) (int64, int64, bool) {
+ 	minReqs := int64(math.MaxInt64)
++	minToks := int64(math.MaxInt64)
+ 	skipped := false
+ 	for id, ld := range s.availableLoads {
+ 		if blackMap != nil {
+@@ -377,11 +408,116 @@ func (s *SRBRing) minEligibleReqs(blackMap map[string]interface{}) (int64, bool)
+ 				continue
+ 			}
+ 		}
++		if exclude != nil {
++			if _, ex := exclude[id]; ex {
++				continue
++			}
++		}
+ 		if ld.activeReqs < minReqs {
+ 			minReqs = ld.activeReqs
+ 		}
++		if ld.activeTokens < minToks {
++			minToks = ld.activeTokens
++		}
++	}
++	return minReqs, minToks, skipped
++}
++
++func (s *SRBRing) withinSlack(ld *srBringInstLoad, minReqs, minToks, reqSlack, tokSlack int64) bool {
++	if ld.activeReqs > minReqs+reqSlack {
++		return false
++	}
++	if tokSlack > 0 && ld.activeTokens > minToks+tokSlack {
++		return false
++	}
++	return true
++}
++
++// softExpressLaneExclude returns an optional exclusion set separating short interactive
++// prompts from heavy long prefills when >=3 eligible instances exist, while remaining
++// work-conserving under pure-short or saturated-long surges.
++func (s *SRBRing) softExpressLaneExclude(promptLoad int64, blackMap map[string]interface{}) (map[string]struct{}, bool) {
++	if s.shortPromptMaxLoad <= 0 {
++		return nil, false
++	}
++	eligible := make([]string, 0, len(s.availableLoads))
++	for id := range s.availableLoads {
++		if s.isEligible(id, blackMap) {
++			eligible = append(eligible, id)
++		}
++	}
++	n := len(eligible)
++	if n < 3 {
++		return nil, false
++	}
++	sort.Strings(eligible)
++	expressCnt := int(math.Round(float64(n) * s.expressLaneRatio))
++	if expressCnt < 1 {
++		expressCnt = 1
++	}
++	if expressCnt >= n {
++		expressCnt = n - 1
++	}
++	split := n - expressCnt
++	longIDs := eligible[:split]
++	expressIDs := eligible[split:]
++
++	isShort := promptLoad <= s.shortPromptMaxLoad
++	if isShort {
++		minExpReqs, minExpToks := int64(math.MaxInt64), int64(math.MaxInt64)
++		for _, id := range expressIDs {
++			ld := s.availableLoads[id]
++			if ld.activeReqs < minExpReqs {
++				minExpReqs = ld.activeReqs
++			}
++			if ld.activeTokens < minExpToks {
++				minExpToks = ld.activeTokens
++			}
++		}
++		minLongReqs, minLongToks := int64(math.MaxInt64), int64(math.MaxInt64)
++		for _, id := range longIDs {
++			ld := s.availableLoads[id]
++			if ld.activeReqs < minLongReqs {
++				minLongReqs = ld.activeReqs
++			}
++			if ld.activeTokens < minLongToks {
++				minLongToks = ld.activeTokens
++			}
++		}
++		// Work-conserving overflow: spill short prompts to idle/lightly-loaded long nodes
++		// if every express node exceeds slack over the general pool.
++		if minExpReqs > minLongReqs+s.maxSlack || (s.maxTokenSlack > 0 && minExpToks > minLongToks+s.maxTokenSlack) {
++			return nil, true
++		}
++		ex := make(map[string]struct{}, len(longIDs))
++		for _, id := range longIDs {
++			ex[id] = struct{}{}
++		}
++		return ex, true
++	}
++
++	// Long prompt: stay in long pool unless every long node is saturated and an express node is idle.
++	minLongToks := int64(math.MaxInt64)
++	for _, id := range longIDs {
++		if ld := s.availableLoads[id]; ld.activeTokens < minLongToks {
++			minLongToks = ld.activeTokens
++		}
++	}
++	hasIdleExpress := false
++	for _, id := range expressIDs {
++		if s.availableLoads[id].activeReqs == 0 {
++			hasIdleExpress = true
++			break
++		}
++	}
++	if minLongToks >= s.expressOverflowLoad && hasIdleExpress {
++		return nil, false
+ 	}
+-	return minReqs, skipped
++	ex := make(map[string]struct{}, len(expressIDs))
++	for _, id := range expressIDs {
++		ex[id] = struct{}{}
++	}
++	return ex, false
+ }
+ 
+ func (s *SRBRing) evictOldestPrefixLocked() {
+@@ -470,6 +606,18 @@ func (s *SRBRing) updateConcentrationLocked(key uint64) {
+ 	}
+ }
+ 
++func (s *SRBRing) inLane(id string, exclude map[string]struct{}, blackMap map[string]interface{}) bool {
++	if !s.isEligible(id, blackMap) {
++		return false
++	}
++	if exclude != nil {
++		if _, ex := exclude[id]; ex {
++			return false
++		}
++	}
++	return true
++}
++
+ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[string]string, insBlackMap map[string]interface{}) (string, bool, error) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -477,8 +625,8 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 		return "", false, nil
+ 	}
+ 
+-	minReqs, skipped := s.minEligibleReqs(insBlackMap)
+-	if minReqs == math.MaxInt64 {
++	globalMinReqs, _, skipped := s.minEligibleLoad(nil, insBlackMap)
++	if globalMinReqs == math.MaxInt64 {
+ 		return "", skipped, nil
+ 	}
+ 
+@@ -486,6 +634,13 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 	if promptTokens <= 0 {
+ 		promptTokens = 1
+ 	}
++	laneExclude, isShort := s.softExpressLaneExclude(promptTokens, insBlackMap)
++	minReqs, minToks, _ := s.minEligibleLoad(laneExclude, insBlackMap)
++	if minReqs == math.MaxInt64 {
++		laneExclude = nil
++		minReqs, minToks, _ = s.minEligibleLoad(nil, insBlackMap)
++	}
++	backupTokSlack := s.maxTokenSlack / 2
+ 	nowSec := time.Now().Unix()
+ 	s.clock++
+ 
+@@ -493,13 +648,13 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 	warmHit := false
+ 	key, hasKey := s.prefixKey(request)
+ 	if !hasKey {
+-		selected, _ = s.pickLightest(nil, insBlackMap)
++		selected, _ = s.pickLightest(laneExclude, insBlackMap)
+ 	} else {
+ 		s.updateConcentrationLocked(key)
+ 		entry, exists := s.prefixTable[key]
+ 		if !exists {
+ 			s.evictOldestPrefixLocked()
+-			home, _ := s.pickLightest(nil, insBlackMap)
++			home, _ := s.pickLightest(laneExclude, insBlackMap)
+ 			s.prefixTable[key] = &srBringPrefixEntry{homeID: home, lastAccess: s.clock}
+ 			selected = home
+ 		} else {
+@@ -513,17 +668,20 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 			}
+ 			entry.shadows = kept
+ 
+-			// Optional V2.16/V2.17 symmetric hot-prefix auto-fanout:
+-			// static hotPrefixFanoutReqs OR zero-knob online top-1 concentration gate.
++			// Optional V2.16/V2.17/V6 symmetric hot-prefix auto-fanout:
++			// static hotPrefixFanoutReqs, online concentration gate, OR express-lane short shared prefix.
+ 			effFanout := s.hotPrefixFanoutReqs
+ 			if effFanout == 0 && s.autoFanoutArmed && key == s.autoFanoutKey {
+ 				effFanout = 1
+ 			}
+-			if effFanout > 0 && s.isEligible(entry.homeID, insBlackMap) {
++			if effFanout == 0 && isShort && laneExclude != nil {
++				effFanout = 1
++			}
++			if effFanout > 0 && s.inLane(entry.homeID, laneExclude, insBlackMap) {
+ 				replicas := map[string]struct{}{entry.homeID: {}}
+ 				allHot := s.availableLoads[entry.homeID].activeReqs >= effFanout
+ 				for _, sh := range entry.shadows {
+-					if s.isEligible(sh.instID, insBlackMap) {
++					if s.inLane(sh.instID, laneExclude, insBlackMap) {
+ 						replicas[sh.instID] = struct{}{}
+ 						if s.availableLoads[sh.instID].activeReqs < effFanout {
+ 							allHot = false
+@@ -531,7 +689,14 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 					}
+ 				}
+ 				if allHot {
+-					if cand, _ := s.pickLightest(replicas, insBlackMap); cand != "" {
++					mergedEx := make(map[string]struct{}, len(replicas)+len(laneExclude))
++					for id := range replicas {
++						mergedEx[id] = struct{}{}
++					}
++					for id := range laneExclude {
++						mergedEx[id] = struct{}{}
++					}
++					if cand, _ := s.pickLightest(mergedEx, insBlackMap); cand != "" {
+ 						s.addShadowLocked(entry, cand, nowSec, len(s.availableLoads))
+ 						selected = cand
+ 					}
+@@ -557,8 +722,9 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 				}
+ 			}
+ 
+-			// 1) Try immutable home pin within maxSlack.
+-			if selected == "" && s.isEligible(entry.homeID, insBlackMap) && s.availableLoads[entry.homeID].activeReqs <= minReqs+s.maxSlack {
++			// 1) Try immutable home pin within maxSlack (+ optional maxTokenSlack).
++			if selected == "" && s.inLane(entry.homeID, laneExclude, insBlackMap) &&
++				s.withinSlack(s.availableLoads[entry.homeID], minReqs, minToks, s.maxSlack, s.maxTokenSlack) {
+ 				selected = entry.homeID
+ 				warmHit = true
+ 			}
+@@ -568,11 +734,11 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 				bestSh := ""
+ 				var bestLd *srBringInstLoad
+ 				for _, sh := range entry.shadows {
+-					if !s.isEligible(sh.instID, insBlackMap) {
++					if !s.inLane(sh.instID, laneExclude, insBlackMap) {
+ 						continue
+ 					}
+ 					ld := s.availableLoads[sh.instID]
+-					if ld.activeReqs <= minReqs+s.backupMaxSlack {
++					if s.withinSlack(ld, minReqs, minToks, s.backupMaxSlack, backupTokSlack) {
+ 						if bestSh == "" || ld.activeReqs < bestLd.activeReqs || (ld.activeReqs == bestLd.activeReqs && ld.activeTokens < bestLd.activeTokens) {
+ 							bestSh = sh.instID
+ 							bestLd = ld
+@@ -586,9 +752,9 @@ func (s *SRBRing) DispatchRequest(request utils.GenerateRequest, params map[stri
+ 				}
+ 			}
+ 
+-			// 3) Overflow to lightest eligible worker; keep home immutable if still in cluster.
++			// 3) Overflow to lightest eligible worker in lane; keep home immutable if still in cluster.
+ 			if selected == "" {
+-				selected, _ = s.pickLightest(nil, insBlackMap)
++				selected, _ = s.pickLightest(laneExclude, insBlackMap)
+ 				if _, homeAlive := s.availableLoads[entry.homeID]; !homeAlive {
+ 					entry.homeID = selected
+ 				} else if s.backupDepth > 0 {
+diff --git a/pkg/route-server/scheduler/sr_bring_test.go b/pkg/route-server/scheduler/sr_bring_test.go
+index 2335c5e..7daae3a 100644
+--- a/pkg/route-server/scheduler/sr_bring_test.go
++++ b/pkg/route-server/scheduler/sr_bring_test.go
+@@ -226,3 +226,68 @@ func TestSRBRing_OnlineConcentrationAutoFanoutAndHysteresis(t *testing.T) {
+ 		algo.OnRequestEvent(&utils.RequestEventMsg{EventType: constant.RequestDecodeSuccess, Request: req})
+ 	}
+ }
++
++func TestSRBRingV6TokenBoundedSlackAndSoftExpressLane(t *testing.T) {
++	algo, err := NewSRBRing()
++	require.NoError(t, err)
++	require.NoError(t, algo.Init(map[string]string{
++		"max-slack":             "4",
++		"max-token-slack":       "30000",
++		"short-prompt-max-load": "32000",
++		"express-lane-ratio":    "0.34",
++		"express-overflow-load": "120000",
++	}))
++	avail := map[string]instance_metrics.WorkerStats{
++		"b0": &instance_metrics.ZeroCopyStats{},
++		"b1": &instance_metrics.ZeroCopyStats{},
++		"p0": &instance_metrics.ZeroCopyStats{},
++		"p1": &instance_metrics.ZeroCopyStats{},
++		"p2": &instance_metrics.ZeroCopyStats{},
++		"p3": &instance_metrics.ZeroCopyStats{},
++	}
++	require.NoError(t, algo.UpdateCluster(avail, nil))
++	// Sorted IDs: b0, b1, p0, p1 (long lane) | p2, p3 (express lane, 2 of 6).
++	expressSet := map[string]bool{"p2": true, "p3": true}
++
++	// 1. Long 60K prompts must stay in long lane and never pollute express lane.
++	var inflight []*utils.RemoteRequestWrapper
++	for i := 0; i < 4; i++ {
++		req := makeSRBRingReq(fmt.Sprintf("long-%d", i), fmt.Sprintf("repo-%d", i), 60000)
++		got, _, derr := algo.DispatchRequest(req, nil, nil)
++		require.NoError(t, derr)
++		require.False(t, expressSet[got], "long prompt must not pollute express lane before overflow")
++		inflight = append(inflight, req)
++	}
++
++	// 2. Concurrent short cockpit shared-prefix requests must stay on express lane and fan out across p2 & p3.
++	shortSeen := map[string]int{}
++	for i := 0; i < 4; i++ {
++		req := makeSRBRingReq(fmt.Sprintf("cockpit-%d", i), "cockpit-shared-4k", 24000)
++		got, _, derr := algo.DispatchRequest(req, nil, nil)
++		require.NoError(t, derr)
++		require.True(t, expressSet[got], "short interactive prompt must use HoL-free express lane")
++		shortSeen[got]++
++		inflight = append(inflight, req)
++	}
++	require.Len(t, shortSeen, 2, "short shared prefix must fan out across both express nodes")
++
++	// 3. Release all; under pure short surge (>maxSlack on express), work-conserving overflow MUST use long nodes.
++	for _, r := range inflight {
++		algo.OnRequestEvent(&utils.RequestEventMsg{EventType: constant.RequestDecodeSuccess, Request: r})
++	}
++	var surge []*utils.RemoteRequestWrapper
++	usedLong := false
++	for i := 0; i < 12; i++ {
++		req := makeSRBRingReq(fmt.Sprintf("chat-%d", i), fmt.Sprintf("chat-u-%d", i), 12000)
++		got, _, derr := algo.DispatchRequest(req, nil, nil)
++		require.NoError(t, derr)
++		if !expressSet[got] {
++			usedLong = true
++		}
++		surge = append(surge, req)
++	}
++	require.True(t, usedLong, "pure short surge must overflow work-conservingly into idle long nodes")
++	for _, r := range surge {
++		algo.OnRequestEvent(&utils.RequestEventMsg{EventType: constant.RequestDecodeSuccess, Request: r})
++	}
++}
+-- 
+2.54.0 (Apple Git-157)
+
