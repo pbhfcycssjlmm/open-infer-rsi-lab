@@ -10,6 +10,9 @@ Enforces 5 deterministic invariants wired straight into `python3 -m devtools ant
       R&D Tab 4 isolated behind `tech-only`, and valid JS via `node --check`).
   C4. Sanitization & confidentiality boundary (zero private-KB identifiers, IPs, or local paths).
   C5. Modular anti-bloat cap (each console module stays bounded; checked-in export stays fresh).
+  C6. Static HTML integrity for every checked-in `docs/**/*.html`: balanced `<script>` tags and
+      `node --check` on each inline script block (catches the classic "fragment with its own
+      `<script>` opener injected into an existing block" rot that silently kills all page JS).
 """
 from __future__ import annotations
 
@@ -121,4 +124,56 @@ def audit_console_anti_rot(repo_root: Path) -> list[dict[str, Any]]:
             n_lines = len(p.read_text(encoding="utf-8").splitlines())
             if n_lines > max_lines:
                 issues.append(_err("CONSOLE_MODULE_BLOAT", rel, f"{n_lines} lines exceeds modular cap {max_lines}; split data/view cleanly"))
+
+    # C6: Static HTML integrity for checked-in docs (script balance + inline JS syntax)
+    issues.extend(audit_static_html_integrity(repo_root))
+    return issues
+
+
+_INLINE_SCRIPT_RE = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", re.S)
+_SCRIPT_OPEN_RE = re.compile(r"<script\b", re.I)
+_SCRIPT_CLOSE_RE = re.compile(r"</script\s*>", re.I)
+_HTML_SKIP_DIRS = frozenset({"node_modules", ".git", "__pycache__", ".local_private"})
+
+
+def audit_static_html_integrity(repo_root: Path) -> list[dict[str, Any]]:
+    """C6: every checked-in HTML must have balanced <script> tags and syntactically valid inline JS."""
+    docs_dir = repo_root / "docs"
+    if not docs_dir.is_dir():
+        return []
+    issues: list[dict[str, Any]] = []
+    have_node = bool(shutil.which("node"))
+    for html_p in sorted(docs_dir.rglob("*.html")):
+        if any(part in _HTML_SKIP_DIRS for part in html_p.parts):
+            continue
+        rel = str(html_p.relative_to(repo_root))
+        text = html_p.read_text(encoding="utf-8", errors="ignore")
+        n_open = len(_SCRIPT_OPEN_RE.findall(text))
+        n_close = len(_SCRIPT_CLOSE_RE.findall(text))
+        if n_open != n_close:
+            issues.append(
+                _err(
+                    "HTML_SCRIPT_TAG_UNBALANCED",
+                    rel,
+                    f"{n_open} <script> opener(s) vs {n_close} </script> closer(s); "
+                    "an unclosed block swallows following markup and breaks all page JS",
+                )
+            )
+            continue
+        blocks = _INLINE_SCRIPT_RE.findall(text)
+        if not blocks or not have_node:
+            continue
+        with tempfile.TemporaryDirectory() as td:
+            for idx, body in enumerate(blocks):
+                js_p = Path(td) / f"block_{idx}.js"
+                js_p.write_text(body, encoding="utf-8")
+                cp = subprocess.run(["node", "--check", str(js_p)], capture_output=True, text=True)
+                if cp.returncode != 0:
+                    issues.append(
+                        _err(
+                            "HTML_INLINE_JS_SYNTAX_ERROR",
+                            rel,
+                            f"inline script block #{idx}: {cp.stderr.strip()[:240]}",
+                        )
+                    )
     return issues
