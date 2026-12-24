@@ -32,11 +32,16 @@ from infer_rsi.ops.nextgen_probe import (
 )
 from infer_rsi.ops.run_archive import (
     archive_run_manifest,
+    audit_and_clean_scratch,
+    audit_ladder_manifests,
+    audit_run_id_provenance,
     audit_unregistered_scripts,
+    build_run_manifests_index,
     check_retired_flags,
     diff_run_manifests,
     load_script_registry,
     verify_registered_script,
+    verify_run_spec,
 )
 from infer_rsi.ops.static_kernel_artifact import (
     pack_static_kernel_artifact,
@@ -67,8 +72,12 @@ __all__ = [
     "audit_launcher_script",
     "audit_reasoning_parser_config",
     "archive_run_manifest",
+    "audit_and_clean_scratch",
+    "audit_ladder_manifests",
+    "audit_run_id_provenance",
     "audit_unregistered_scripts",
     "build_bundle_manifest",
+    "build_run_manifests_index",
     "build_warmup_config_template",
     "capture_env_fingerprint",
     "check_image_immutability",
@@ -86,6 +95,7 @@ __all__ = [
     "unpack_static_kernel_artifact",
     "verify_registered_script",
     "verify_release_bundle",
+    "verify_run_spec",
     "verify_static_kernel_artifact",
     "wait_for_health",
 ]

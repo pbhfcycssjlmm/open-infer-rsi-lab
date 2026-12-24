@@ -8,6 +8,7 @@ KIT="${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}"
 LAB_ROOT="${LAB_ROOT:-$KIT/open-infer-rsi-lab}"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
+python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_cc_ladder --repo-root "$LAB_ROOT"
 
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys

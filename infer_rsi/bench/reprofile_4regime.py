@@ -416,3 +416,71 @@ def run_reprofile_4regime(
     if out["candidate"]:
         out["deltas"] = compute_reprofile_deltas(out["control"], out["candidate"])
     return out
+
+
+_SHORTHAND_REGIMES: dict[str, ReprofileRegime] = {
+    "1k_c16": ReprofileRegime("1k_c16", 1024, 64, 16, 48),
+    "4k_c64": ReprofileRegime("4k_c64", 4096, 64, 64, 128),
+    "1k_c128": ReprofileRegime("1k_c128", 1024, 64, 128, 256),
+    "16k_c4": ReprofileRegime("16k_c4", 16384, 16, 4, 8),
+}
+
+
+def parse_regimes_csv(raw: str) -> tuple[ReprofileRegime, ...]:
+    if not raw or raw.strip().lower() == "all":
+        return CANONICAL_REGIMES
+    by_name = {r.name: r for r in CANONICAL_REGIMES}
+    by_name.update(_SHORTHAND_REGIMES)
+    out: list[ReprofileRegime] = []
+    for tok in (x.strip() for x in raw.split(",") if x.strip()):
+        if tok in by_name:
+            out.append(by_name[tok])
+        else:
+            raise ValueError(f"Unknown regime {tok!r}; choices={sorted(by_name)}")
+    return tuple(out) or CANONICAL_REGIMES
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="4-Regime Full-Length Warmup Re-Profile Benchmark")
+    ap.add_argument("--url", required=True, help="Control (or single-target) OpenAI base URL")
+    ap.add_argument("--cand-url", default="", help="Optional Candidate OpenAI base URL for A/B")
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--regimes", default="all", help="Comma-separated regime names or 'all'")
+    ap.add_argument("--warmup-max-reqs", type=int, default=4)
+    ap.add_argument("--warmup-max-tokens", type=int, default=16)
+    ap.add_argument("--output-json", "--out", dest="output_json", required=True)
+    args = ap.parse_args(argv)
+
+    regs = parse_regimes_csv(args.regimes)
+    res = run_reprofile_4regime(
+        args.url,
+        cand_url=args.cand_url,
+        model=args.model,
+        regimes=regs,
+        warmup_max_reqs=args.warmup_max_reqs,
+        warmup_max_tokens=args.warmup_max_tokens,
+    )
+    out_p = Path(args.output_json)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    for r in res["control"]:
+        print(
+            f"[REPROFILE][CTRL] {r['regime']}: qps={r['qps']} tok/s={r['out_tok_s']} "
+            f"ttft50={r['ttft_p50_ms']}ms tpot50={r['tpot_p50_ms']}ms itl50={r['itl_p50_ms']}ms errs={r['errs']}",
+            flush=True,
+        )
+    for r in res["candidate"]:
+        print(
+            f"[REPROFILE][CAND] {r['regime']}: qps={r['qps']} tok/s={r['out_tok_s']} "
+            f"ttft50={r['ttft_p50_ms']}ms tpot50={r['tpot_p50_ms']}ms itl50={r['itl_p50_ms']}ms errs={r['errs']}",
+            flush=True,
+        )
+    for d in res["deltas"]:
+        print(f"[REPROFILE][DELTA] {d['regime']}: qps={d['qps_delta_pct']:+.2f}% tpot50={d['tpot_p50_delta_pct']:+.2f}% itl50={d['itl_p50_delta_pct']:+.2f}%", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

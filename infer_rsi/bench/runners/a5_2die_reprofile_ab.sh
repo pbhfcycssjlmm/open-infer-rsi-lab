@@ -8,6 +8,7 @@ KIT="${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}"
 LAB_ROOT="${LAB_ROOT:-$KIT/open-infer-rsi-lab}"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
+python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_2die_reprofile_ab --repo-root "$LAB_ROOT"
 
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
@@ -106,6 +107,5 @@ res = {"run_id": run_id, "long_gen_exact": f"{exact_n}/{len(matches)}", "matches
 (out_dir / f"{run_id}_parity.json").write_text(json.dumps(res, indent=2) + "\n")
 archive_run_manifest(run_id=run_id, script_id="a5_2die_reprofile_ab", code_provenance={"repo": "vllm-ascend", "branch": "perf/qsa-draft-decode-metadata-update"}, hardware_fingerprint={"hardware_profile": "atlas_a5_950dt_2die", "image_tag": json.loads(spec_path.read_text())["img"], "model_id": "qwen4-35b-a3b"}, params_snapshot=json.loads(spec_path.read_text()), result_summary=res, archive_dir=arch)
 PY
-python3 -m infer_rsi.bench.reprofile_4regime --url "http://127.0.0.1:${CTRL_PORT}" --model qwen4-35b-a3b --regimes "$REGIMES" --output-json "$OUT_DIR/${RUN_ID}_ctrl_reprof.json"
-python3 -m infer_rsi.bench.reprofile_4regime --url "http://127.0.0.1:${CAND_PORT}" --model qwen4-35b-a3b --regimes "$REGIMES" --output-json "$OUT_DIR/${RUN_ID}_cand_reprof.json"
+python3 -m infer_rsi.bench.reprofile_4regime --url "http://127.0.0.1:${CTRL_PORT}" --cand-url "http://127.0.0.1:${CAND_PORT}" --model qwen4-35b-a3b --regimes "$REGIMES" --output-json "$OUT_DIR/${RUN_ID}_reprofile_ab.json"
 echo "DONE_2DIE_${RUN_ID}_OK $(date -Is)"

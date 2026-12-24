@@ -24,8 +24,11 @@ from infer_rsi.hardware.npu_telemetry import (
     probe_npus,
 )
 from infer_rsi.ops import (
+    audit_and_clean_scratch,
+    audit_ladder_manifests,
     audit_unregistered_scripts,
     build_bundle_manifest,
+    build_run_manifests_index,
     build_warmup_config_template,
     capture_env_fingerprint,
     diff_fingerprints,
@@ -39,6 +42,7 @@ from infer_rsi.ops import (
     scan_sanitization,
     unpack_static_kernel_artifact,
     verify_release_bundle,
+    verify_run_spec,
     verify_static_kernel_artifact,
 )
 
@@ -254,11 +258,47 @@ def _cmd_scripts(args: argparse.Namespace) -> int:
 
 
 def _cmd_audit_runs(args: argparse.Namespace) -> int:
+    if args.dir:
+        rep = audit_ladder_manifests(
+            Path(args.dir),
+            baseline_run_id=args.baseline or "",
+            allowed_diff_keys=tuple(args.allow_diff or ()),
+        )
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+        return 0 if rep["ok"] else 2
+    if not args.manifest_a or not args.manifest_b:
+        raise SystemExit("Provide either `manifest_a manifest_b` or `--dir <archive_dir>`")
     ma = json.loads(Path(args.manifest_a).read_text(encoding="utf-8"))
     mb = json.loads(Path(args.manifest_b).read_text(encoding="utf-8"))
     diff = diff_run_manifests(ma, mb, allowed_diff_keys=tuple(args.allow_diff or ()))
     print(json.dumps(diff, indent=2, ensure_ascii=False))
     return 0 if diff["apples_to_apples_ok"] else 2
+
+
+def _cmd_verify_spec(args: argparse.Namespace) -> int:
+    rep = verify_run_spec(
+        Path(args.spec_json),
+        script_id=args.script_id,
+        repo_root=Path(args.repo_root).resolve() if args.repo_root else None,
+    )
+    print(json.dumps(rep, indent=2, ensure_ascii=False))
+    return 0 if rep["ok"] else 2
+
+
+def _cmd_index_manifests(args: argparse.Namespace) -> int:
+    idx = build_run_manifests_index([Path(d) for d in args.archive_dirs], out_path=Path(args.out))
+    print(json.dumps({"ok": True, "run_count": idx["run_count"], "out": args.out}, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _cmd_scratch_hygiene(args: argparse.Namespace) -> int:
+    rep = audit_and_clean_scratch(
+        Path(args.scratch_dir),
+        max_age_days=args.max_age_days,
+        apply=bool(args.apply),
+    )
+    print(json.dumps(rep, indent=2, ensure_ascii=False))
+    return 0
 
 
 def register_ops_subparser(top: argparse._SubParsersAction) -> None:
@@ -420,9 +460,28 @@ def register_ops_subparser(top: argparse._SubParsersAction) -> None:
     o_scr.add_argument("--json", action="store_true")
     o_scr.set_defaults(func=_cmd_scripts)
 
-    o_ar = op.add_parser("audit-runs", help="Post-hoc single-variable fairness diff between two archived Run-Manifests")
-    o_ar.add_argument("manifest_a")
-    o_ar.add_argument("manifest_b")
+    o_ar = op.add_parser("audit-runs", help="Post-hoc single-variable fairness diff (pairwise or ladder directory)")
+    o_ar.add_argument("manifest_a", nargs="?", default="")
+    o_ar.add_argument("manifest_b", nargs="?", default="")
+    o_ar.add_argument("--dir", default="", help="Audit all manifests in a directory against --baseline")
+    o_ar.add_argument("--baseline", default="", help="Baseline run_id for --dir ladder audit")
     o_ar.add_argument("--allow-diff", action="append", default=[], help="Allowed single-variable diff key (repeatable)")
     o_ar.add_argument("--json", action="store_true")
     o_ar.set_defaults(func=_cmd_audit_runs)
+
+    o_vs = op.add_parser("verify-spec", help="Pre-flight circuit-breaker checking script registration and zero retired flags")
+    o_vs.add_argument("spec_json")
+    o_vs.add_argument("--script-id", required=True)
+    o_vs.add_argument("--repo-root", default="")
+    o_vs.set_defaults(func=_cmd_verify_spec)
+
+    o_im = op.add_parser("index-manifests", help="Build sanitized docs/run_manifests_index.json for Gate 10 run_id provenance")
+    o_im.add_argument("archive_dirs", nargs="+")
+    o_im.add_argument("--out", default="docs/run_manifests_index.json")
+    o_im.set_defaults(func=_cmd_index_manifests)
+
+    o_sh = op.add_parser("scratch-hygiene", help="Audit or archive stale scratch/*.sh (>N days) and mark retained logs read-only")
+    o_sh.add_argument("--scratch-dir", required=True)
+    o_sh.add_argument("--max-age-days", type=int, default=7)
+    o_sh.add_argument("--apply", action="store_true")
+    o_sh.set_defaults(func=_cmd_scratch_hygiene)

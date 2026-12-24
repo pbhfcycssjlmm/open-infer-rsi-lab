@@ -5,7 +5,9 @@
 set -euo pipefail
 SPEC_JSON="${1:?Usage: a3_cc_ladder.sh <run_spec.json>}"
 LAB_ROOT="${LAB_ROOT:-/root/lzp_r11/open-infer-rsi-lab}"
+RS_KIT="${RS_KIT:-/root/lzp_r11/rs_kit}"
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
+python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder --repo-root "$LAB_ROOT"
 
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
@@ -17,7 +19,9 @@ PY
 )"
 
 CNAME="lzp-w2-a3-${RUN_ID}"
+RS_PID=""
 cleanup() {
+  [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }
   docker stop -t 15 "$CNAME" >/dev/null 2>&1 || true
   docker rm -f "$CNAME" >/dev/null 2>&1 || true
   echo "CLEANED_${CNAME}_OK $(date -Is)"
@@ -51,7 +55,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged --shm-size=64g 
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="/va_stage/$(basename "$VA_TAR")" \
-  -e DEVS="$DEVS" -e PORT="$PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" "$CNAME" bash -lc '
+  -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
 export OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024 HCCL_IF_IP=127.0.0.1
@@ -60,26 +64,75 @@ export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TRITON_CACHE_DIR=/local_cache/tri
 if [ "$USE_OPT" = "1" ]; then
   tar -xzf "$VA_TAR" -C /vllm-workspace/vllm-ascend vllm_ascend
   export VLLM_ASCEND_MTP_BUF_OUTSIDE_COMPILE=1 VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1
-  export VLLM_ASCEND_QSA_META_TRITON=1 VLLM_ASCEND_MTP_W8A8_LM_HEAD=1 VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH=1
+  export VLLM_ASCEND_QSA_META_TRITON=1 VLLM_ASCEND_MTP_W8A8_LM_HEAD=1 VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH=1 VLLM_ASCEND_MOONCAKE_KV_BOTH=1
 fi
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
-COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
 ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
-ASCEND_RT_VISIBLE_DEVICES="$DEVS" \
-vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$PORT" \
-  -dp 8 --enable-expert-parallel $COMMON --max-num-seqs 64 --max-num-batched-tokens 4096 --gpu-memory-utilization 0.88 \
-  --additional-config "$ADD" --compilation-config "{\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}" \
-  > "/run_out/${RUN_ID}_server.log" 2>&1 &
-ok=0; for t in $(seq 1 480); do curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
-[ "$ok" -eq 1 ] || { echo "FAIL_A3_ENGINE_${PORT}"; tail -n 40 "/run_out/${RUN_ID}_server.log"; exit 1; }
+if [ "$MODE" = "dp8" ]; then
+  COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
+  ASCEND_RT_VISIBLE_DEVICES="$DEVS" \
+  vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$PORT" \
+    -dp 8 --enable-expert-parallel $COMMON --max-num-seqs 64 --max-num-batched-tokens 4096 --gpu-memory-utilization 0.88 \
+    --additional-config "$ADD" --compilation-config "{\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}" \
+    > "/run_out/${RUN_ID}_server.log" 2>&1 &
+  PORTS=("$PORT")
+else
+  IFS="," read -r -a DEV_ARR <<< "$DEVS"
+  COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":true,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
+  PORTS=()
+  for i in 0 1 2 3 4 5 6 7; do
+    p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((37500+i*10)); dev="${DEV_ARR[$i]}"
+    if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
+    elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; mbt=8192; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"
+    else role=kv_consumer; eid="d$((i-6))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+    KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
+    ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+    vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON \
+      --max-num-seqs 64 --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.90 $extra --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
+  done
+fi
+for p in "${PORTS[@]}"; do
+  ok=0; for t in $(seq 1 480); do curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
+  [ "$ok" -eq 1 ] || { echo "FAIL_A3_ENGINE_${p}"; tail -n 30 "/run_out/"*.log | tail -n 60; exit 1; }
+done
 echo "READY_A3_${RUN_ID}"
 '
+
+RESET_URLS="http://127.0.0.1:${PORT}"
+if [ "$MODE" = "pd_5p3d" ]; then
+  RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(8)))")"
+  RS_ROOT="/tmp/rs_a3_${RUN_ID}"; rm -rf "$RS_ROOT"; mkdir -p "$RS_ROOT/config/pipelines" "$RS_ROOT/logs"
+  cp -a "$RS_KIT/etc/rs_deploy/pipelines/." "$RS_ROOT/config/pipelines/"
+  cp "$RS_KIT/etc/rs_deploy/anthropic_error_type_config.yaml" "$RS_KIT/etc/rs_deploy/metrics_config_vllm_0.11.0.yaml" "$RS_ROOT/config/"
+  P5="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4))"
+  D3="b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+  "$RS_KIT/bin/rs-config-tool" -name "rs_${RUN_ID}" -template "$RS_KIT/etc/rs_deploy/route-server-template.yaml" -target "$RS_ROOT" \
+    -host 127.0.0.1 -port "$PORT" -infer-mode PD -infer-module-version pipeline -static-infos "max_num_seqs#64,api_server_count#1" \
+    -prefills "$P5" -decodes "$D3" -log-file-path "$RS_ROOT/logs/route-server.log" >/dev/null
+  python3 - "$RS_ROOT" "$RS_MODE" <<'PY'
+import pathlib, re, sys
+root, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
+p = root / "config/pipelines/pd_separate.yaml"
+p.write_text(p.read_text().replace("- prefill_prepare_request\n", "- prefill_prepare_request\n          - vllm_ascend_prepare_request\n", 1).replace("type: default_fail", "type: vllm_ascend_fail"))
+m = root / "config/metrics_config_vllm_0.11.0.yaml"; m.write_text(m.read_text().replace("collect_from_uniq_ip: true", "collect_from_uniq_ip: false"))
+c = root / "config/route-server.yaml"; t = c.read_text()
+for pat in (r'(remote-schedule:\n\s+enabled:\s*)true', r'(fake-request:\n\s+enable:\s*)true', r'(enable-trace-token-log:\s*)true'):
+    t = re.sub(pat, r'\1false', t)
+t = re.sub(r'(level:\s*)info', r'\1warn', t)
+sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: apc\n    - instance-role: decode\n      scheduler-name: abc6\n  remote-schedule:" if mode == "apc_abc6" else "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n        max-token-slack: 30000\n        short-prompt-max-load: 32000\n        express-lane-ratio: 0.40\n        express-overflow-load: 120000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n  remote-schedule:"
+t, n = re.subn(r'  schedulers:\n.*?\n  remote-schedule:', sched, t, flags=re.S); assert n == 1; c.write_text(t)
+PY
+  ENV_ROUTE_SERVER_CONFIG_PATH="$RS_ROOT/config" ENV_ROUTE_SERVER_LOG_PATH="$RS_ROOT/logs" "$RS_BIN" > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
+  RS_PID=$!
+  for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/cluster/tidal-rebind/status" >/dev/null 2>&1 && break; sleep 0.5; done
+  sleep 4
+fi
 
 EXTRA_SWEEP=()
 [ "$ENABLE_SLICE_PRIORITY" = "True" ] || [ "$ENABLE_SLICE_PRIORITY" = "true" ] || [ "$ENABLE_SLICE_PRIORITY" = "1" ] && EXTRA_SWEEP+=(--enable-slice-priority)
 python3 -m infer_rsi.bench.cc_fair_sweep --url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b \
   --tag "$RUN_ID" --hw-profile "atlas_a3_910c_8die" --image-tag "$IMG" --git-sha "$GIT_SHA" \
   --topology "$TOPOLOGY" --chip-tag "Ascend910" --npu-ids "$NPU_IDS" --sweeps "$SWEEPS" \
-  --reset-urls "http://127.0.0.1:${PORT}" --params-json "$(cat "$SPEC_JSON")" \
+  --reset-urls "$RESET_URLS" --params-json "$(cat "$SPEC_JSON")" \
   --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json" "${EXTRA_SWEEP[@]}"
 echo "DONE_A3_${RUN_ID}_OK $(date -Is)"

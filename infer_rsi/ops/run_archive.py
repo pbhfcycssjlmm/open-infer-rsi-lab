@@ -161,13 +161,193 @@ def diff_run_manifests(
 
     allowed = set(allowed_diff_keys)
     unexpected = sorted(k for k in diffs if k not in allowed)
+    ok = len(unexpected) == 0 if allowed else len(diffs) <= 1
+    violations = [f"FAIRNESS_VIOLATION: unexpected diff on `{k}` (a={diffs[k]['a']!r}, b={diffs[k]['b']!r})" for k in unexpected]
     return {
         "run_a": manifest_a.get("run_id", ""),
         "run_b": manifest_b.get("run_id", ""),
+        "verdict": "FAIRNESS_OK" if ok else "FAIRNESS_VIOLATION",
         "diff_count": len(diffs),
         "diffs": diffs,
         "unexpected_diffs": unexpected,
-        "apples_to_apples_ok": len(unexpected) == 0 if allowed else len(diffs) <= 1,
+        "violations": violations,
+        "apples_to_apples_ok": ok,
+    }
+
+
+def verify_run_spec(
+    spec_path: Path | str,
+    *,
+    script_id: str,
+    repo_root: Path | None = None,
+    registry_path: Path = REGISTRY_PATH,
+) -> dict[str, Any]:
+    """Pre-flight circuit-breaker: verify script registration and zero retired flags before booting NPU."""
+    meta = verify_registered_script(script_id, repo_root=repo_root, registry_path=registry_path)
+    spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    retired_hits = check_retired_flags(spec, registry_path=registry_path)
+    ok = len(retired_hits) == 0
+    return {
+        "ok": ok,
+        "verdict": "SPEC_PREFLIGHT_OK" if ok else "RETIRED_FLAG_BLOCKED",
+        "script_id": script_id,
+        "script_path": meta["path"],
+        "retired_flag_hits": retired_hits,
+    }
+
+
+def audit_ladder_manifests(
+    manifest_dir: Path | str,
+    *,
+    baseline_run_id: str = "",
+    allowed_diff_keys: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Audit every archived Run-Manifest in a directory against a baseline run for single-variable fairness."""
+    mdir = Path(manifest_dir)
+    files = sorted(p for p in mdir.rglob("*.json") if p.name != "run_manifests_index.json")
+    loaded = [json.loads(p.read_text(encoding="utf-8")) for p in files]
+    if not loaded:
+        return {"ok": False, "verdict": "FAIRNESS_VIOLATION", "reason": "No manifests found", "comparisons": []}
+    base = next((m for m in loaded if m.get("run_id") == baseline_run_id), loaded[0])
+    comps = []
+    for m in loaded:
+        if m.get("run_id") == base.get("run_id"):
+            continue
+        comps.append(diff_run_manifests(base, m, allowed_diff_keys=allowed_diff_keys))
+    ok = all(c["apples_to_apples_ok"] for c in comps)
+    return {
+        "ok": ok,
+        "verdict": "FAIRNESS_OK" if ok else "FAIRNESS_VIOLATION",
+        "baseline_run_id": base.get("run_id", ""),
+        "checked_runs": len(loaded),
+        "comparisons": comps,
+    }
+
+
+def build_run_manifests_index(
+    archive_dirs: list[Path | str],
+    *,
+    out_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Build a sanitized public `run_manifests_index.json` mapping `run_id` -> provenance summary."""
+    runs: dict[str, dict[str, Any]] = {}
+    for adir in archive_dirs:
+        pdir = Path(adir)
+        if not pdir.is_dir():
+            continue
+        for fp in sorted(pdir.rglob("*.json")):
+            if fp.name == "run_manifests_index.json":
+                continue
+            try:
+                m = json.loads(fp.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            rid = str(m.get("run_id", "")).strip()
+            if not rid:
+                continue
+            retired = check_retired_flags(m.get("params_snapshot", {}))
+            res = m.get("result_summary", {})
+            runs[rid] = _sanitize_value(
+                {
+                    "run_id": rid,
+                    "archived_at_utc": m.get("archived_at_utc", ""),
+                    "script_id": m.get("script_id", ""),
+                    "git_sha": m.get("code_provenance", {}).get("git_sha", ""),
+                    "hardware_profile": m.get("hardware_fingerprint", {}).get("hardware_profile", ""),
+                    "image_tag": m.get("hardware_fingerprint", {}).get("image_tag", ""),
+                    "topology": m.get("params_snapshot", {}).get("topology", ""),
+                    "retired_flags_clean": len(retired) == 0,
+                    "result_summary": res,
+                }
+            )
+    idx = {"schema_version": "1.0", "run_count": len(runs), "runs": runs}
+    if out_path is not None:
+        op = Path(out_path)
+        op.parent.mkdir(parents=True, exist_ok=True)
+        op.write_text(json.dumps(idx, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return idx
+
+
+_RUN_ID_CITE_RE = re.compile(r'(?:data-run-id="([A-Za-z0-9_.-]+)"|`run_id:([A-Za-z0-9_.-]+)`)')
+
+
+def audit_run_id_provenance(repo_root: Path) -> list[dict[str, Any]]:
+    """Anti-rot Gate 10: every `data-run-id` or `` `run_id:<id>` `` in docs/ MUST resolve cleanly."""
+    idx_path = repo_root / "docs" / "run_manifests_index.json"
+    known: dict[str, Any] = {}
+    if idx_path.is_file():
+        try:
+            known = json.loads(idx_path.read_text(encoding="utf-8")).get("runs", {})
+        except Exception as exc:
+            return [{"severity": "error", "check": "RUN_MANIFESTS_INDEX_INVALID", "path": "docs/run_manifests_index.json", "message": str(exc)}]
+    issues: list[dict[str, Any]] = []
+    docs_dir = repo_root / "docs"
+    if not docs_dir.is_dir():
+        return issues
+    for fp in sorted(docs_dir.rglob("*")):
+        if not fp.is_file() or fp.suffix not in (".html", ".md", ".js"):
+            continue
+        rel = str(fp.relative_to(repo_root))
+        txt = fp.read_text(encoding="utf-8", errors="ignore")
+        for m in _RUN_ID_CITE_RE.finditer(txt):
+            rid = m.group(1) or m.group(2)
+            if rid not in known:
+                issues.append({"severity": "error", "check": "UNVERIFIED_RUN_ID_CITATION", "path": rel, "message": f"Cited run_id={rid!r} missing from docs/run_manifests_index.json."})
+            elif not known[rid].get("retired_flags_clean", True):
+                issues.append({"severity": "error", "check": "RETIRED_FLAG_TAINTED_RUN_ID", "path": rel, "message": f"Cited run_id={rid!r} was tainted by a retired flag."})
+    return issues
+
+
+_KEEP_SCRATCH_NAMES = {"a5_ssh.sh", "_ap_all.sh", "_ap_a3.sh"}
+
+
+def audit_and_clean_scratch(
+    scratch_dir: Path | str,
+    *,
+    max_age_days: int = 7,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Audit or archive+clean stale ad-hoc scripts in local scratch/ and mark retained data read-only."""
+    import tarfile, time
+
+    sdir = Path(scratch_dir)
+    if not sdir.is_dir():
+        return {"ok": True, "scratch_dir": str(sdir), "stale_scripts": [], "archived_tar": "", "readonly_marked": 0}
+    cutoff = time.time() - max(0, max_age_days) * 86400
+    stale: list[Path] = []
+    retained_ro: list[Path] = []
+    for p in sorted(sdir.iterdir()):
+        if not p.is_file() or p.name in _KEEP_SCRATCH_NAMES or p.name.startswith("_archived_"):
+            continue
+        if p.suffix in (".sh", ".py") and p.stat().st_mtime <= cutoff:
+            stale.append(p)
+        elif p.suffix in (".json", ".txt", ".log", ".md"):
+            retained_ro.append(p)
+    tar_out = ""
+    if apply and stale:
+        tar_path = sdir / f"_archived_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M')}.tar.gz"
+        with tarfile.open(tar_path, "w:gz") as tf:
+            for p in stale:
+                tf.add(p, arcname=p.name)
+        for p in stale:
+            p.unlink(missing_ok=True)
+        tar_out = str(tar_path)
+    ro_count = 0
+    if apply:
+        for p in retained_ro:
+            try:
+                p.chmod(0o444)
+                ro_count += 1
+            except OSError:
+                pass
+    return {
+        "ok": True,
+        "apply": apply,
+        "max_age_days": max_age_days,
+        "stale_scripts": [p.name for p in stale],
+        "archived_tar": tar_out,
+        "readonly_candidates": len(retained_ro),
+        "readonly_marked": ro_count,
     }
 
 

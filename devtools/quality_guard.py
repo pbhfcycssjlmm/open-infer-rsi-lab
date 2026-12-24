@@ -244,8 +244,9 @@ def audit_repo_anti_rot(repo_root: Path) -> dict[str, Any]:
     issues.extend(audit_unit_tests_anti_tautology(ut_files))
     from devtools.console_audit import audit_console_anti_rot
     issues.extend(audit_console_anti_rot(repo_root))
-    from infer_rsi.ops.run_archive import audit_unregistered_scripts
+    from infer_rsi.ops.run_archive import audit_run_id_provenance, audit_unregistered_scripts
     issues.extend(audit_unregistered_scripts(repo_root))
+    issues.extend(audit_run_id_provenance(repo_root))
 
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] != "error"]

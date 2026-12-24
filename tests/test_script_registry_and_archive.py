@@ -7,12 +7,18 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from infer_rsi.bench.reprofile_4regime import parse_regimes_csv
 from infer_rsi.ops.run_archive import (
     archive_run_manifest,
+    audit_and_clean_scratch,
+    audit_ladder_manifests,
+    audit_run_id_provenance,
     audit_unregistered_scripts,
+    build_run_manifests_index,
     check_retired_flags,
     diff_run_manifests,
     verify_registered_script,
+    verify_run_spec,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -70,7 +76,61 @@ class TestScriptRegistryAndArchive(unittest.TestCase):
             self.assertNotIn("/Users/alice/", p_a.read_text(encoding="utf-8"))
             diff = diff_run_manifests(ma, mb, allowed_diff_keys=("params.use_opt",))
             self.assertTrue(diff["apples_to_apples_ok"])
+            self.assertEqual(diff["verdict"], "FAIRNESS_OK")
             self.assertEqual(diff["unexpected_diffs"], [])
+            # Without allowlist for a 2-key drift, verdict MUST be FAIRNESS_VIOLATION
+            mb["hardware_fingerprint"]["image_tag"] = "drifted_img"
+            bad = diff_run_manifests(ma, mb, allowed_diff_keys=("params.use_opt",))
+            self.assertFalse(bad["apples_to_apples_ok"])
+            self.assertEqual(bad["verdict"], "FAIRNESS_VIOLATION")
+            self.assertTrue(bad["violations"])
+
+    def test_verify_run_spec_ladder_audit_provenance_and_scratch_hygiene(self) -> None:
+        self.assertEqual([r.name for r in parse_regimes_csv("1k_c16,4k_c64")], ["1k_c16", "4k_c64"])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Item 2: verify_run_spec blocks retired flag BEFORE NPU boot
+            good_spec = root / "good.json"
+            bad_spec = root / "bad.json"
+            good_spec.write_text(json.dumps({"run_id": "r1", "use_opt": 1}), encoding="utf-8")
+            bad_spec.write_text(json.dumps({"run_id": "r2", "env_vars": {"VLLM_ASCEND_FUSED_SHARED_GATE": "1"}}), encoding="utf-8")
+            self.assertTrue(verify_run_spec(good_spec, script_id="a5_cc_ladder", repo_root=REPO_ROOT)["ok"])
+            self.assertEqual(verify_run_spec(bad_spec, script_id="a5_cc_ladder", repo_root=REPO_ROOT)["verdict"], "RETIRED_FLAG_BLOCKED")
+
+            # Item 1 & 3: ladder audit + run_manifests_index + Gate 10 provenance
+            arch = root / "manifests"
+            for rid, topo in (("r_base", "DP8"), ("r_cand", "5P3D")):
+                archive_run_manifest(
+                    run_id=rid,
+                    script_id="cc_fair_sweep",
+                    code_provenance={"repo": "vllm-ascend", "git_sha": "92b59f88ac"},
+                    hardware_fingerprint={"hardware_profile": "atlas_a5_950dt_8die", "image_tag": "648228eb5ba7", "model_id": "qwen4-35b-a3b"},
+                    params_snapshot={"topology": topo},
+                    result_summary={"c64_goodput": 14.0},
+                    archive_dir=arch,
+                    repo_root=REPO_ROOT,
+                )
+            lad = audit_ladder_manifests(arch, baseline_run_id="r_base", allowed_diff_keys=("params.topology",))
+            self.assertEqual(lad["verdict"], "FAIRNESS_OK")
+            (root / "docs" / "series").mkdir(parents=True)
+            build_run_manifests_index([arch], out_path=root / "docs" / "run_manifests_index.json")
+            (root / "docs" / "series" / "index.html").write_text('<div data-run-id="r_base">ok</div>', encoding="utf-8")
+            self.assertEqual(audit_run_id_provenance(root), [])
+            (root / "docs" / "series" / "bad.html").write_text('<div data-run-id="r_missing">bad</div>', encoding="utf-8")
+            self.assertEqual(audit_run_id_provenance(root)[0]["check"], "UNVERIFIED_RUN_ID_CITATION")
+
+            # Item 4: scratch hygiene archives stale *.sh and marks logs read-only while keeping SSH shims
+            sdir = root / "scratch"
+            sdir.mkdir()
+            (sdir / "old_tmp.sh").write_text("#!/bin/sh\necho old\n", encoding="utf-8")
+            (sdir / "a5_ssh.sh").write_text("#!/bin/sh\necho keep\n", encoding="utf-8")
+            (sdir / "note.log").write_text("log", encoding="utf-8")
+            rep = audit_and_clean_scratch(sdir, max_age_days=0, apply=True)
+            self.assertEqual(rep["stale_scripts"], ["old_tmp.sh"])
+            self.assertTrue(Path(rep["archived_tar"]).is_file())
+            self.assertFalse((sdir / "old_tmp.sh").exists())
+            self.assertTrue((sdir / "a5_ssh.sh").exists())
+            self.assertEqual(rep["readonly_marked"], 1)
 
 
 if __name__ == "__main__":
