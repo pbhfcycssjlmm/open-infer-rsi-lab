@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-and-hygiene:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Bytecode compile check
+        run: python -m compileall -q infer_rsi tests
+      - name: Run zero-dependency unittest suite
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Privacy and hygiene guard
+        run: |
+          python - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(".")
+          bad = []
+          ip_re = re.compile(r"\b(?:192\.168\.|10\.\d+\.\d+\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+\b")
+          path_re = re.compile(r"/Users/[A-Za-z0-9_.-]+/")
+          for p in root.rglob("*"):
+              if any(part.startswith(".") for part in p.parts) or not p.is_file():
+                  continue
+              if p.name == ".DS_Store":
+                  bad.append(f"DS_Store tracked: {p}")
+                  continue
+              if p.suffix in {".py", ".md", ".json", ".js", ".yml", ".yaml", ".patch"}:
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  if path_re.search(txt):
+                      bad.append(f"local path leak: {p}")
+                  if p.suffix != ".patch" and "op-wiki" in txt and "open-op-wiki" not in txt:
+                      bad.append(f"private kb ref: {p}")
+          if bad:
+              print("\n".join(bad))
+              sys.exit(1)
+          print("CI_HYGIENE_OK")
+          PY

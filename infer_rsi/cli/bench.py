@@ -372,6 +372,28 @@ def _cmd_cockpit_eval_fc(args: argparse.Namespace) -> int:
     return 0 if ok else 2
 
 
+def _cmd_bench_cc_v1(args: argparse.Namespace) -> int:
+    from infer_rsi.bench.commercial_composite import run_cc_bench_v1
+
+    res = run_cc_bench_v1(
+        args.base_url,
+        args.model,
+        concurrency=args.concurrency,
+        total_requests=args.total_requests,
+        seed=args.seed,
+        include_vision_payload=not args.text_only,
+        arrival_rate_qps=args.arrival_rate_qps,
+        enable_slice_priority=args.enable_slice_priority,
+        reset_urls=args.reset_url or None,
+    )
+    txt = json.dumps(res, indent=2, ensure_ascii=False)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(txt + "\n", encoding="utf-8")
+    print(txt)
+    return 0 if int(res.get("errors", 0)) == 0 else 2
+
+
 def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     p_bench = top.add_parser("bench", help="Online serving benchmarks, Smart Cockpit Auto-Bench & ledgers")
     bp = p_bench.add_subparsers(dest="action", required=True)
@@ -514,3 +536,16 @@ def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     b_tb.add_argument("--out", default="")
     b_tb.add_argument("--export-html", default="")
     b_tb.set_defaults(func=_cmd_bench_tidal)
+
+    b_cc = bp.add_parser("cc-v1", help="Run Unified Commercial Composite Benchmark (CC-Bench v1.1: 4 slices + PNG vision + Poisson)")
+    b_cc.add_argument("--base-url", required=True, help="Target server or RouteServer base URL")
+    b_cc.add_argument("--model", default="qwen4-35b-a3b")
+    b_cc.add_argument("--concurrency", type=int, default=64)
+    b_cc.add_argument("--total-requests", type=int, default=200)
+    b_cc.add_argument("--seed", type=int, default=20261224)
+    b_cc.add_argument("--arrival-rate-qps", type=float, default=None, help="Open-loop Poisson arrival rate (QPS)")
+    b_cc.add_argument("--text-only", action="store_true", help="Legacy text-only mode (disable deterministic PNG vision frames)")
+    b_cc.add_argument("--enable-slice-priority", action="store_true", help="Attach vLLM priority field for short chat/cockpit slices")
+    b_cc.add_argument("--reset-url", action="append", default=[], help="Engine URL to POST /reset_prefix_cache before sweep")
+    b_cc.add_argument("--out", default="")
+    b_cc.set_defaults(func=_cmd_bench_cc_v1)

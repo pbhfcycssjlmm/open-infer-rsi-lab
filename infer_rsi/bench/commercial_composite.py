@@ -25,16 +25,80 @@ composite dataset.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import base64
 import concurrent.futures
 import json
 import math
 import random
+import struct
+import threading
 import time
-from typing import Any
+from typing import Any, Callable
 import urllib.request
+import zlib
 
-DATASET_ID = "cc_bench_v1"
+DATASET_ID = "cc_bench_v1.1"
+LEGACY_DATASET_IDS = frozenset({"cc_bench_v1", "cc_bench_v1.1"})
 DEFAULT_SEED = 20261224
+_PNG_CACHE: dict[tuple[int, int, int], str] = {}
+
+
+def make_deterministic_png_data_uri(
+    *,
+    width: int = 320,
+    height: int = 180,
+    frame_idx: int = 0,
+) -> str:
+    """Generate a deterministic RGB PNG data URI using pure stdlib (no Pillow).
+
+    Renders high-contrast lane/horizon stripes and deterministic target boxes so
+    multimodal Vision Encoders + M-RoPE execute on real pixel tensors without
+    external image files or non-deterministic downloads.
+    """
+    key = (width, height, frame_idx % 8)
+    cached = _PNG_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    raw_rows = bytearray()
+    shift = (frame_idx % 8) * 11
+    horizon = height // 3
+    for y in range(height):
+        raw_rows.append(0)  # PNG filter type 0 (None)
+        if y < horizon:
+            r, g, b = (28 + (y * 2) % 60, 48 + shift, 96 + (y % 40))
+            raw_rows.extend(bytes((r, g, b)) * width)
+        else:
+            row = bytearray(width * 3)
+            road_v = 40 + ((y - horizon) * 35) // max(1, height - horizon)
+            lane_l = max(8, width // 2 - (y - horizon))
+            lane_r = min(width - 8, width // 2 + (y - horizon))
+            box_x = (width // 4 + shift * 4) % max(16, width - 32)
+            in_box_y = horizon + 12 <= y <= horizon + 44
+            for x in range(width):
+                off = x * 3
+                if abs(x - lane_l) <= 2 or abs(x - lane_r) <= 2:
+                    row[off : off + 3] = b"\xf0\xd0\x20"
+                elif in_box_y and box_x <= x <= box_x + 28:
+                    row[off : off + 3] = b"\xdc\x30\x30"
+                else:
+                    row[off : off + 3] = bytes((road_v, road_v, min(255, road_v + 8)))
+            raw_rows.extend(row)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", zlib.compress(bytes(raw_rows), level=6))
+        + _chunk(b"IEND", b"")
+    )
+    uri = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    _PNG_CACHE[key] = uri
+    return uri
 
 
 @dataclass(frozen=True)
@@ -99,6 +163,8 @@ class CompositeRequest:
     max_tokens: int
     shared_prefix_key: str
     has_vision_frame: bool = False
+    vision_frame_idx: int = 0
+    priority: int | None = None
 
 
 @dataclass(frozen=True)
@@ -157,8 +223,9 @@ def build_composite_dataset(
     *,
     seed: int = DEFAULT_SEED,
     scale_tokens: float = 1.0,
+    enable_slice_priority: bool = False,
 ) -> list[CompositeRequest]:
-    """Generate a deterministic 4-slice CC-Bench v1 workload stream."""
+    """Generate a deterministic 4-slice CC-Bench v1.1 workload stream."""
     if total_requests <= 0:
         raise ValueError("total_requests must be positive")
     rng = random.Random(seed)
@@ -182,6 +249,7 @@ def build_composite_dataset(
                 prompt=zipf_prefixes[rank] + f"\n[Task-{idx}] Audit the scheduling diff and emit a concise patch.",
                 max_tokens=256,
                 shared_prefix_key=f"zipf32:{rank:02d}",
+                priority=0 if enable_slice_priority else None,
             )
         )
         rid += 1
@@ -194,13 +262,14 @@ def build_composite_dataset(
                 prompt=_make_filler_block(f"CHAT-{idx:04d}", toks) + "\nSummarize the core trade-offs in 4 bullets.",
                 max_tokens=256,
                 shared_prefix_key=f"chat:{idx:04d}",
+                priority=-10 if enable_slice_priority else None,
             )
         )
         rid += 1
     for idx in range(counts[2]):
         turn = (idx % 4) + 1
         has_img = (idx % 3) == 0
-        vision_note = "[FRAME:front_cam_720p_lossless] " if has_img else ""
+        vision_note = "[FRAME:front_cam_lossless] " if has_img else ""
         reqs.append(
             CompositeRequest(
                 req_id=rid,
@@ -209,6 +278,8 @@ def build_composite_dataset(
                 max_tokens=160,
                 shared_prefix_key="cockpit:sys4k",
                 has_vision_frame=has_img,
+                vision_frame_idx=idx,
+                priority=-20 if enable_slice_priority else None,
             )
         )
         rid += 1
@@ -222,6 +293,7 @@ def build_composite_dataset(
                 prompt=body + f"\n[Tidal-{'P' if is_surge else 'D'}-{idx}] Provide deterministic status response.",
                 max_tokens=192,
                 shared_prefix_key="tidal:surge" if is_surge else f"tidal:d:{idx:03d}",
+                priority=0 if enable_slice_priority else None,
             )
         )
         rid += 1
@@ -298,8 +370,10 @@ def validate_apples_to_apples(points: list[EvolutionPoint]) -> dict[str, Any]:
     ref = points[0]
     errs: list[str] = []
     for p in points:
-        if p.dataset_id != DATASET_ID:
-            errs.append(f"{p.stage_id}: dataset_id={p.dataset_id!r} != {DATASET_ID!r}")
+        if p.dataset_id not in LEGACY_DATASET_IDS:
+            errs.append(f"{p.stage_id}: dataset_id={p.dataset_id!r} not in {sorted(LEGACY_DATASET_IDS)!r}")
+        elif p.dataset_id != ref.dataset_id:
+            errs.append(f"{p.stage_id}: dataset_id={p.dataset_id!r} != {ref.dataset_id!r}")
         for attr in ("hardware_profile", "image_tag", "model_id", "topology"):
             if getattr(p, attr) != getattr(ref, attr):
                 errs.append(f"{p.stage_id}: {attr}={getattr(p, attr)!r} != {getattr(ref, attr)!r}")
@@ -314,19 +388,70 @@ def validate_apples_to_apples(points: list[EvolutionPoint]) -> dict[str, Any]:
     }
 
 
-def _send_stream(base_url: str, model: str, req: CompositeRequest, timeout_s: float = 180.0) -> RequestObservation:
-    t0 = time.perf_counter()
-    first_t = None
-    out_toks = 0
-    payload = {
+def reset_prefix_cache(base_urls: list[str], timeout_s: float = 15.0) -> dict[str, bool]:
+    """Reset vLLM prefix cache on every engine endpoint between multi-arm A/B runs."""
+    results: dict[str, bool] = {}
+    for url in base_urls:
+        ep = f"{url.rstrip('/')}/reset_prefix_cache"
+        try:
+            req = urllib.request.Request(ep, data=b"{}", method="POST", headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                results[url] = 200 <= getattr(resp, "status", 200) < 300
+        except Exception:
+            results[url] = False
+    return results
+
+
+def _build_chat_payload(
+    model: str,
+    req: CompositeRequest,
+    *,
+    include_vision_payload: bool = True,
+    vision_width: int = 320,
+    vision_height: int = 180,
+) -> dict[str, Any]:
+    if req.has_vision_frame and include_vision_payload:
+        uri = make_deterministic_png_data_uri(width=vision_width, height=vision_height, frame_idx=req.vision_frame_idx)
+        content: Any = [
+            {"type": "image_url", "image_url": {"url": uri}},
+            {"type": "text", "text": req.prompt},
+        ]
+    else:
+        content = req.prompt
+    payload: dict[str, Any] = {
         "model": model,
-        "messages": [{"role": "user", "content": req.prompt}],
+        "messages": [{"role": "user", "content": content}],
         "max_tokens": req.max_tokens,
         "temperature": 0.0,
         "stream": True,
         "stream_options": {"include_usage": True},
         "chat_template_kwargs": {"enable_thinking": False},
     }
+    if req.priority is not None:
+        payload["priority"] = req.priority
+    return payload
+
+
+def _send_stream(
+    base_url: str,
+    model: str,
+    req: CompositeRequest,
+    timeout_s: float = 180.0,
+    *,
+    include_vision_payload: bool = True,
+    vision_width: int = 320,
+    vision_height: int = 180,
+) -> RequestObservation:
+    t0 = time.perf_counter()
+    first_t = None
+    out_toks = 0
+    payload = _build_chat_payload(
+        model,
+        req,
+        include_vision_payload=include_vision_payload,
+        vision_width=vision_width,
+        vision_height=vision_height,
+    )
     try:
         http_req = urllib.request.Request(
             f"{base_url.rstrip('/')}/v1/chat/completions",
@@ -365,17 +490,120 @@ def run_cc_bench_v1(
     total_requests: int = 200,
     avg_power_w: float = 0.0,
     seed: int = DEFAULT_SEED,
+    include_vision_payload: bool = True,
+    vision_width: int = 320,
+    vision_height: int = 180,
+    arrival_rate_qps: float | None = None,
+    fault_hook: Callable[[], dict[str, Any]] | None = None,
+    fault_trigger_fraction: float = 0.5,
+    enable_slice_priority: bool = False,
+    reset_urls: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Execute live CC-Bench v1 traffic at a target concurrency against an OpenAI-compatible endpoint."""
-    reqs = build_composite_dataset(total_requests=total_requests, seed=seed)
+    """Execute live CC-Bench v1.1 traffic (open-loop Poisson or closed-loop) with real vision & optional fault hook."""
+    cache_reset = reset_prefix_cache(reset_urls) if reset_urls else {}
+    reqs = build_composite_dataset(
+        total_requests=total_requests,
+        seed=seed,
+        enable_slice_priority=enable_slice_priority,
+    )
+    rng = random.Random(seed + 1337)
+    fault_event: dict[str, Any] = {"triggered": False}
+    trigger_idx = max(1, int(len(reqs) * fault_trigger_fraction))
+    fault_lock = threading.Lock()
+    sem = threading.Semaphore(max(1, concurrency))
+    completed = 0
+
+    def _run_one(r: CompositeRequest) -> RequestObservation:
+        nonlocal completed
+        try:
+            obs_item = _send_stream(
+                base_url,
+                model,
+                r,
+                include_vision_payload=include_vision_payload,
+                vision_width=vision_width,
+                vision_height=vision_height,
+            )
+        finally:
+            sem.release()
+        if fault_hook is not None:
+            fire = False
+            with fault_lock:
+                completed += 1
+                if completed == trigger_idx and not fault_event["triggered"]:
+                    fault_event["triggered"] = True
+                    fire = True
+            if fire:
+                ft0 = time.perf_counter()
+                try:
+                    res = fault_hook()
+                    fault_event.update({"ok": True, "elapsed_ms": round((time.perf_counter() - ft0) * 1000.0, 2), "result": res})
+                except Exception as exc:
+                    fault_event.update({"ok": False, "elapsed_ms": round((time.perf_counter() - ft0) * 1000.0, 2), "error": str(exc)[:160]})
+        return obs_item
+
     t0 = time.perf_counter()
     obs: list[RequestObservation] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
-        futs = [pool.submit(_send_stream, base_url, model, r) for r in reqs]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+        futs: list[concurrent.futures.Future[RequestObservation]] = []
+        next_t = t0
+        for r in reqs:
+            if arrival_rate_qps is not None and arrival_rate_qps > 0:
+                next_t += rng.expovariate(arrival_rate_qps)
+                wait_s = next_t - time.perf_counter()
+                if wait_s > 0:
+                    time.sleep(wait_s)
+            sem.acquire()
+            futs.append(pool.submit(_run_one, r))
         for fut in concurrent.futures.as_completed(futs):
             obs.append(fut.result())
     dur = time.perf_counter() - t0
     summary = evaluate_goodput(obs, duration_s=dur, avg_power_w=avg_power_w)
     summary["concurrency"] = concurrency
     summary["seed"] = seed
+    summary["arrival_mode"] = "poisson_open_loop" if (arrival_rate_qps and arrival_rate_qps > 0) else "closed_loop"
+    summary["arrival_rate_qps"] = arrival_rate_qps
+    summary["include_vision_payload"] = include_vision_payload
+    summary["vision_requests"] = sum(1 for r in reqs if r.has_vision_frame)
+    summary["enable_slice_priority"] = enable_slice_priority
+    summary["cache_reset"] = cache_reset
+    summary["fault_event"] = fault_event
     return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    p = argparse.ArgumentParser(description="Run Unified Commercial Composite Benchmark (CC-Bench v1.1)")
+    p.add_argument("--base-url", required=True)
+    p.add_argument("--model", default="qwen4-35b-a3b")
+    p.add_argument("--concurrency", type=int, default=64)
+    p.add_argument("--total-requests", type=int, default=200)
+    p.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    p.add_argument("--arrival-rate-qps", type=float, default=None)
+    p.add_argument("--text-only", action="store_true", help="Disable PNG image_url payloads (legacy v1 text-only)")
+    p.add_argument("--enable-slice-priority", action="store_true")
+    p.add_argument("--reset-url", action="append", default=[])
+    p.add_argument("--output-json", default="")
+    args = p.parse_args(argv)
+    res = run_cc_bench_v1(
+        args.base_url,
+        args.model,
+        concurrency=args.concurrency,
+        total_requests=args.total_requests,
+        seed=args.seed,
+        include_vision_payload=not args.text_only,
+        arrival_rate_qps=args.arrival_rate_qps,
+        enable_slice_priority=args.enable_slice_priority,
+        reset_urls=args.reset_url or None,
+    )
+    txt = json.dumps(res, indent=2, ensure_ascii=False)
+    if args.output_json:
+        with open(args.output_json, "w", encoding="utf-8") as fh:
+            fh.write(txt + "\n")
+    print(txt)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

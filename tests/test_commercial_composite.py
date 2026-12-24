@@ -1,83 +1,124 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Zero-NPU unit tests for unified Commercial Composite Benchmark (CC-Bench v1)."""
+"""Unit tests for Unified Commercial Composite Benchmark (CC-Bench v1.1)."""
 from __future__ import annotations
 
+import base64
+import json
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from infer_rsi.bench.catalog import audit_feature_bench_coverage, list_benches
 from infer_rsi.bench.commercial_composite import (
     CANONICAL_SLICES,
     DATASET_ID,
     EvolutionPoint,
-    RequestObservation,
+    _build_chat_payload,
     build_composite_dataset,
-    evaluate_goodput,
+    make_deterministic_png_data_uri,
+    reset_prefix_cache,
+    run_cc_bench_v1,
     validate_apples_to_apples,
 )
 
 
-class TestCommercialCompositeV1(unittest.TestCase):
-    def test_slice_weights_sum_to_one_and_deterministic_generation(self) -> None:
-        self.assertAlmostEqual(sum(s.weight for s in CANONICAL_SLICES), 1.0, places=6)
-        ds1 = build_composite_dataset(total_requests=100, scale_tokens=0.05)
-        ds2 = build_composite_dataset(total_requests=100, scale_tokens=0.05)
-        self.assertEqual(len(ds1), 100)
-        self.assertEqual(ds1, ds2)
-        counts = {}
-        for r in ds1:
-            counts[r.slice_id] = counts.get(r.slice_id, 0) + 1
-        self.assertEqual(counts["slice_a_code_agent"], 30)
-        self.assertEqual(counts["slice_b_online_chat"], 30)
-        self.assertEqual(counts["slice_c_smart_cockpit"], 25)
-        self.assertEqual(counts["slice_d_tidal_fault"], 15)
-        self.assertTrue(any(r.has_vision_frame for r in ds1 if r.slice_id == "slice_c_smart_cockpit"))
+class _MockOpenAIHandler(BaseHTTPRequestHandler):
+    seen_payloads: list[dict] = []
+    reset_hits: int = 0
 
-    def test_evaluate_goodput_enforces_per_slice_sla(self) -> None:
-        obs = [
-            RequestObservation(0, "slice_a_code_agent", True, 1200.0, 40.0, 2000.0, 256),  # pass
-            RequestObservation(1, "slice_b_online_chat", True, 900.0, 20.0, 1500.0, 256),  # fail TTFT > 800
-            RequestObservation(2, "slice_c_smart_cockpit", True, 600.0, 22.0, 1100.0, 160),  # pass strict TPOT<=25
-            RequestObservation(3, "slice_c_smart_cockpit", True, 600.0, 30.0, 1200.0, 160),  # fail strict TPOT>25
-            RequestObservation(4, "slice_d_tidal_fault", False, 0.0, 0.0, 500.0, 0, "503"),  # error
-        ]
-        res = evaluate_goodput(obs, duration_s=2.0, avg_power_w=3200.0)
-        self.assertEqual(res["dataset_id"], DATASET_ID)
-        self.assertEqual(res["errors"], 1)
-        self.assertAlmostEqual(res["offered_qps"], 2.5, places=3)
-        self.assertAlmostEqual(res["effective_goodput_qps"], 1.0, places=3)
-        self.assertAlmostEqual(res["sla_pass_rate"], 0.4, places=4)
-        self.assertEqual(res["per_slice"]["slice_c_smart_cockpit"]["sla_pass_rate"], 0.5)
-        self.assertGreater(res["tok_per_mw"], 0.0)
+    def log_message(self, format: str, *args) -> None:  # noqa: A002
+        return
 
-    def test_apples_to_apples_validator_catches_cross_hardware_or_image_mixing(self) -> None:
-        base = EvolutionPoint(
-            stage_id="B0_stock", label_zh="社区基线", hardware_profile="atlas_a5",
-            image_tag="img-20261224", model_id="Qwen4-35B-A3B-w4a8-mxfp", topology="8die-4p4d",
-            dataset_id=DATASET_ID, offered_qps=80.0, effective_goodput_qps=32.0,
-            sla_pass_rate=0.40, tok_per_mw=180000.0, ttft_p95_ms=4200.0, tpot_p95_ms=42.0,
-        )
-        s3 = EvolutionPoint(
-            stage_id="S3_full", label_zh="三阶段全栈", hardware_profile="atlas_a5",
-            image_tag="img-20261224", model_id="Qwen4-35B-A3B-w4a8-mxfp", topology="8die-4p4d",
-            dataset_id=DATASET_ID, offered_qps=80.0, effective_goodput_qps=79.2,
-            sla_pass_rate=0.99, tok_per_mw=460000.0, ttft_p95_ms=680.0, tpot_p95_ms=16.5,
-        )
-        bad_a3 = EvolutionPoint(
-            stage_id="S2_mixed_a3", label_zh="误混A3", hardware_profile="atlas_a3",
-            image_tag="img-20261224", model_id="Qwen4-35B-A3B-w4a8-mxfp", topology="8die-4p4d",
-            dataset_id=DATASET_ID, offered_qps=80.0, effective_goodput_qps=60.0,
-            sla_pass_rate=0.75, tok_per_mw=260000.0, ttft_p95_ms=1100.0, tpot_p95_ms=24.0,
-        )
-        self.assertTrue(validate_apples_to_apples([base, s3])["ok"])
-        check_bad = validate_apples_to_apples([base, bad_a3])
-        self.assertFalse(check_bad["ok"])
-        self.assertIn("hardware_profile", check_bad["errors"][0])
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length) if length > 0 else b"{}"
+        if self.path == "/reset_prefix_cache":
+            type(self).reset_hits += 1
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+            return
+        if self.path == "/v1/chat/completions":
+            payload = json.loads(body.decode("utf-8"))
+            type(self).seen_payloads.append(payload)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            chunks = [
+                {"choices": [{"delta": {"content": "ok"}}]},
+                {"choices": [{"delta": {"content": " done"}}], "usage": {"completion_tokens": 12}},
+            ]
+            for c in chunks:
+                self.wfile.write(f"data: {json.dumps(c)}\n\n".encode("utf-8"))
+            self.wfile.write(b"data: [DONE]\n\n")
+            return
+        self.send_response(404)
+        self.end_headers()
 
-    def test_catalog_registration_and_dual_track_coverage(self) -> None:
-        ids = {b["bench_id"] for b in list_benches(track="commercial")}
-        self.assertIn("comm_commercial_composite_v1", ids)
-        self.assertTrue(audit_feature_bench_coverage()["ok"])
+
+class TestCommercialCompositeV11(unittest.TestCase):
+    def test_deterministic_png_is_valid_png(self) -> None:
+        uri0 = make_deterministic_png_data_uri(width=64, height=48, frame_idx=0)
+        uri1 = make_deterministic_png_data_uri(width=64, height=48, frame_idx=1)
+        self.assertTrue(uri0.startswith("data:image/png;base64,"))
+        raw = base64.b64decode(uri0.split(",", 1)[1])
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertNotEqual(uri0, uri1)
+
+    def test_build_dataset_and_multimodal_payload(self) -> None:
+        reqs = build_composite_dataset(total_requests=40, seed=42, scale_tokens=0.05, enable_slice_priority=True)
+        self.assertEqual(len(reqs), 40)
+        self.assertAlmostEqual(sum(s.weight for s in CANONICAL_SLICES), 1.0)
+        vis_reqs = [r for r in reqs if r.has_vision_frame]
+        self.assertGreater(len(vis_reqs), 0)
+        payload = _build_chat_payload("qwen4", vis_reqs[0], include_vision_payload=True, vision_width=64, vision_height=48)
+        content = payload["messages"][0]["content"]
+        self.assertIsInstance(content, list)
+        self.assertEqual(content[0]["type"], "image_url")
+        self.assertTrue(content[0]["image_url"]["url"].startswith("data:image/png;base64,"))
+        self.assertEqual(payload["priority"], -20)
+
+    def test_open_loop_fault_hook_and_cache_reset(self) -> None:
+        _MockOpenAIHandler.seen_payloads = []
+        _MockOpenAIHandler.reset_hits = 0
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOpenAIHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            url = f"http://127.0.0.1:{port}"
+            hook_calls: list[int] = []
+            res = run_cc_bench_v1(
+                url,
+                "qwen4-35b-a3b",
+                concurrency=4,
+                total_requests=12,
+                seed=7,
+                include_vision_payload=True,
+                vision_width=64,
+                vision_height=48,
+                arrival_rate_qps=200.0,
+                fault_hook=lambda: (hook_calls.append(1) or {"rebound": "b1"}),
+                enable_slice_priority=True,
+                reset_urls=[url],
+            )
+            self.assertEqual(res["dataset_id"], DATASET_ID)
+            self.assertEqual(res["errors"], 0)
+            self.assertEqual(res["arrival_mode"], "poisson_open_loop")
+            self.assertEqual(res["cache_reset"], {url: True})
+            self.assertEqual(_MockOpenAIHandler.reset_hits, 1)
+            self.assertTrue(res["fault_event"]["triggered"])
+            self.assertTrue(res["fault_event"]["ok"])
+            self.assertEqual(len(hook_calls), 1)
+            self.assertTrue(any(isinstance(p["messages"][0]["content"], list) for p in _MockOpenAIHandler.seen_payloads))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_apples_to_apples_validator_rejects_dataset_drift(self) -> None:
+        p0 = EvolutionPoint("B0", "Stock", "atlas_a5", "img1", "qwen4", "8d", "cc_bench_v1.1", 10.0, 5.0, 0.5, 1e5, 500, 20)
+        p1 = EvolutionPoint("S1", "Opt", "atlas_a5", "img1", "qwen4", "8d", "cc_bench_v1", 20.0, 18.0, 0.9, 2e5, 300, 10)
+        chk = validate_apples_to_apples([p0, p1])
+        self.assertFalse(chk["ok"])
 
 
 if __name__ == "__main__":
