@@ -88,6 +88,17 @@
         "spec_json"
       ],
       "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v1.1 runner driven strictly by archived JSON Run-Specs."
+    },
+    "a5_2die_reprofile_ab": {
+      "path": "infer_rsi/bench/runners/a5_2die_reprofile_ab.sh",
+      "cli_entrypoint": "bash infer_rsi/bench/runners/a5_2die_reprofile_ab.sh <spec.json>",
+      "category": "experiment_runner",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "spec_json"
+      ],
+      "sunset_condition": "Active parameterized Atlas A5 2-die kernel A/B + long-gen parity + Re-Profile runner."
     }
   }
 }

@@ -29,9 +29,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-SMI_OUT="$(npu-smi info)"
-for d in 0 1 2 3 4 5 6 7; do
-  grep -Eq "No running processes found in NPU ${d}( |$)" <<< "$SMI_OUT" || { echo "ABORT: #${NODE_ID} Die ${d} busy"; exit 1; }
+for try in 1 2 3 4 5; do
+  SMI_OUT="$(npu-smi info)"; busy=0
+  for d in 0 1 2 3 4 5 6 7; do
+    grep -Eq "No running processes found in NPU ${d}( |$)" <<< "$SMI_OUT" || busy=1
+  done
+  [ "$busy" -eq 0 ] && break
+  [ "$try" -eq 5 ] && { echo "ABORT: #${NODE_ID} dies busy after 5 retries"; exit 1; }
+  sleep 3
 done
 mkdir -p "$OUT_DIR" "$CACHE_DIR" "$ARCHIVE_DIR"
 find "$CACHE_DIR" -name '*lock*' -delete 2>/dev/null || true

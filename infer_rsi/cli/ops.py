@@ -24,12 +24,15 @@ from infer_rsi.hardware.npu_telemetry import (
     probe_npus,
 )
 from infer_rsi.ops import (
+    audit_unregistered_scripts,
     build_bundle_manifest,
     build_warmup_config_template,
     capture_env_fingerprint,
     diff_fingerprints,
+    diff_run_manifests,
     format_agent_alert_card,
     list_warmup_profiles,
+    load_script_registry,
     pack_static_kernel_artifact,
     probe_nextgen_substrate,
     run_warmup_gate,
@@ -235,6 +238,29 @@ def _cmd_campaign_export_md(args: argparse.Namespace) -> int:
     return int(ExitCode.OK)
 
 
+def _cmd_scripts(args: argparse.Namespace) -> int:
+    if args.subaction == "audit":
+        issues = audit_unregistered_scripts(Path(args.repo_root).resolve())
+        res = {"ok": len(issues) == 0, "issues": issues}
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res["ok"] else 1
+    reg = load_script_registry()
+    if args.json:
+        print(json.dumps(reg, indent=2, ensure_ascii=False))
+    else:
+        for sid, info in sorted(reg.get("scripts", {}).items()):
+            print(f"{sid:24s} [{info.get('status')}] {info.get('path')} -> {info.get('cli_entrypoint')}")
+    return 0
+
+
+def _cmd_audit_runs(args: argparse.Namespace) -> int:
+    ma = json.loads(Path(args.manifest_a).read_text(encoding="utf-8"))
+    mb = json.loads(Path(args.manifest_b).read_text(encoding="utf-8"))
+    diff = diff_run_manifests(ma, mb, allowed_diff_keys=tuple(args.allow_diff or ()))
+    print(json.dumps(diff, indent=2, ensure_ascii=False))
+    return 0 if diff["apples_to_apples_ok"] else 2
+
+
 def register_ops_subparser(top: argparse._SubParsersAction) -> None:
     p_ops = top.add_parser("ops", help="NPU telemetry probe, warmup gate, release hygiene, profiles & campaign")
     op = p_ops.add_subparsers(dest="action", required=True)
@@ -387,3 +413,16 @@ def register_ops_subparser(top: argparse._SubParsersAction) -> None:
     c_md.add_argument("--title", default="Campaign Ledger")
     c_md.add_argument("--json", action="store_true")
     c_md.set_defaults(func=_cmd_campaign_export_md)
+
+    o_scr = op.add_parser("scripts", help="Inspect or audit official SCRIPT_REGISTRY.json (zero ad-hoc scripts)")
+    o_scr.add_argument("subaction", nargs="?", choices=("list", "audit"), default="list")
+    o_scr.add_argument("--repo-root", default=".")
+    o_scr.add_argument("--json", action="store_true")
+    o_scr.set_defaults(func=_cmd_scripts)
+
+    o_ar = op.add_parser("audit-runs", help="Post-hoc single-variable fairness diff between two archived Run-Manifests")
+    o_ar.add_argument("manifest_a")
+    o_ar.add_argument("manifest_b")
+    o_ar.add_argument("--allow-diff", action="append", default=[], help="Allowed single-variable diff key (repeatable)")
+    o_ar.add_argument("--json", action="store_true")
+    o_ar.set_defaults(func=_cmd_audit_runs)
