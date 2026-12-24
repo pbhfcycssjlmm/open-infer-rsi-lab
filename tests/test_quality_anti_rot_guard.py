@@ -160,7 +160,7 @@ class TestQualityAndAntiRotGuard(unittest.TestCase):
         expanding = [
             ("vllm_ascend/attention/flash_attention_v3.py", "meta = get_scheduler_metadata(batch_size=1)\n"),
             ("vllm_ascend/compilation/passes/my_fusion_pass.py", "class MyFusionPass(VllmInductorPass): pass\n"),
-            ("vllm_ascend/ops/triton/fused_shared_expert_gate.py", "@triton.jit(do_not_specialize=['rows'])\n"),
+            ("vllm_ascend/models/qwen4_exp/hc_persistent.py", "@triton.jit(do_not_specialize=['rows'])\n"),
             ("vllm_ascend/worker/v2/spec_decode/aclgraph.py", "class SpecAclGraph: pass\n"),
         ]
         self.assertEqual(audit_upstream_architecture_half_life(expanding), [])

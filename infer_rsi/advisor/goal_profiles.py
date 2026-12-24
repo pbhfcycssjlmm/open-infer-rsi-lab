@@ -50,7 +50,6 @@ GOAL_PROFILES: dict[str, UnifiedGoalProfile] = {
             "O27E_MTP_BUF_OUTSIDE_COMPILE": "1",
             "O27F_GDN_PREFILL_VFIRST_FALSE": "1",
             "O28_QSA_META_TRITON": "1",
-            "O29A_FUSED_SHARED_GATE": "1",
             "O30A_MTP_LMHEAD_W8A8_NZ": "1",
             "O31_PREFILL_MTP_ATTN_ONLY": "1",
         },
@@ -63,7 +62,7 @@ GOAL_PROFILES: dict[str, UnifiedGoalProfile] = {
         auto_calibrate_enabled=True,
         live_dashboard_enabled=True,
         technical_benches=("tech_proxy_dual_ledger_aimd", "tech_media_url_prefix_weight"),
-        commercial_benches=("comm_multitenant_24k_zipf", "comm_suite2_mixed_prod_soak"),
+        commercial_benches=("comm_commercial_composite_v1", "comm_multitenant_24k_zipf"),
     ),
     "long_context_kv": UnifiedGoalProfile(
         goal_id="long_context_kv",
@@ -116,7 +115,6 @@ GOAL_PROFILES: dict[str, UnifiedGoalProfile] = {
             "O35_MOONCAKE_KV_BOTH": "1",
             "O27E_MTP_BUF_OUTSIDE_COMPILE": "1",
             "O28_QSA_META_TRITON": "1",
-            "O29A_FUSED_SHARED_GATE": "1",
             "O30A_MTP_LMHEAD_W8A8_NZ": "1",
         },
         router_flags=(
@@ -145,15 +143,14 @@ GOAL_PROFILES: dict[str, UnifiedGoalProfile] = {
             "ACLNN_CACHE_LIMIT": "2048",
             "O27E_MTP_BUF_OUTSIDE_COMPILE": "1",
             "O28_QSA_META_TRITON": "1",
-            "O29A_FUSED_SHARED_GATE": "1",
             "O30A_MTP_LMHEAD_W8A8_NZ": "1",
         },
         router_flags=("--scheduler dual_balanced", "--enable-dual-ledger-prefix"),
         telemetry_tiers=("npu-exporter", "libdcmi.so", "npu-smi"),
         auto_calibrate_enabled=True,
         live_dashboard_enabled=True,
-        technical_benches=("tech_fa3_vs_fia_micro", "tech_glc_sleep_wake_audit"),
-        commercial_benches=("comm_suite2_mixed_prod_soak", "comm_multitenant_24k_zipf"),
+        technical_benches=("tech_reprofile_4regime", "tech_mme_full_2374"),
+        commercial_benches=("comm_commercial_composite_v1", "comm_multitenant_24k_zipf"),
     ),
 }
 

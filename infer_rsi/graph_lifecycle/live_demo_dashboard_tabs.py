@@ -287,7 +287,7 @@ function renderActiveWorkload(wl){
   if(!bar) return;
   const w = wl || {is_registered:false, track:'live_general', badge_zh:'实时在线流量', title_zh:'通用在线业务流量（实时自感知）', dataset_spec_zh:'自由形态线上请求 · 自动感知并发规模与前缀复用', expected_effect_zh:'当前未绑定预设基准评测集；系统按 30ms SLA 与 0 错门禁持续守护在线服务质量'};
   bar.className = 'wl-bar' + (w.track==='commercial' ? ' reg-comm' : (w.track==='technical' ? ' reg-tech' : ''));
-  const b2ds = {comm_multitenant_24k_zipf:'D1', comm_suite2_mixed_prod_soak:'D4', comm_mm_40k_agent_fc:'D7', comm_tidal_elastic_4phase:'D1', tech_w1_24k_kv_wall:'D1'};
+  const b2ds = {comm_commercial_composite_v1:'D1', comm_multitenant_24k_zipf:'D1', comm_mm_40k_agent_fc:'D7', comm_tidal_elastic_4phase:'D1', tech_w1_24k_kv_wall:'D1'};
   const dsPill = (w.bench_id && b2ds[w.bench_id]) ? dsPillHtml(b2ds[w.bench_id], '查看数据集') : '';
   bar.innerHTML = '<div class="wl-left"><span class="wl-badge">'+esc(w.badge_zh||'实时在线流量')+'</span>'
     +'<b style="font-size:13px">'+esc(w.title_zh||'')+'</b>'+dsPill

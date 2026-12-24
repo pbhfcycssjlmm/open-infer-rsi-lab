@@ -36,14 +36,6 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
         "target_m_tok_per_mw": 3.5,
         "target_apc_pct": 95.0,
     },
-    "comm_suite2_mixed_prod_soak": {
-        "dataset_spec_zh": "Suite 2 混合生产（对话+Coding+RAG）· 入 512–12K / 出 256–320",
-        "expected_effect_zh": "35 QPS 稳态 ≥305 tok/s/die、TPOT ≤30ms；30,000 请求 100% 零错零泄漏",
-        "target_tok_s_per_die": 305.0,
-        "target_tpot_ms": 30.0,
-        "target_m_tok_per_mw": 2.2,
-        "target_apc_pct": 70.0,
-    },
     "comm_mm_40k_agent_fc": {
         "dataset_spec_zh": "38.3K 视觉多图 Agent + 流式 FC · 6 张 768×768 共享高清图 + 4 轮变化提问",
         "expected_effect_zh": "8卡三臂实测(0错)：媒体URL路由将多轮TTFT P50砍降 -89.3%(5.05s→538ms)、QPS +97.8%；叠加纯P剪枝单卡增容+1.53 GiB(+6.1%)且全量TTFT P50/P95双优(-77.1%/-20.8%)",
@@ -108,12 +100,20 @@ BENCH_EXPECTED_EFFECTS: dict[str, dict[str, Any]] = {
         "target_m_tok_per_mw": 2.5,
         "target_apc_pct": 80.0,
     },
-    "tech_fa3_vs_fia_micro": {
-        "dataset_spec_zh": "1K–32K 序列长度注意力微基准（FA3 vs FIA 拐点与余弦相似度）",
-        "expected_effect_zh": "16K+ 长窗 FA3 反超 FIA 1.04–1.12×，余弦相似度 ≥0.9999",
-        "target_tok_s_per_die": 200.0,
+    "tech_reprofile_4regime": {
+        "dataset_spec_zh": "四工况全长预热（16K c=1 / 1K c=16 / 4K c=64 / 1K c=128）连续 Profile-Optimize 诊断循环",
+        "expected_effect_zh": "Atlas A5 Loop #2–#8 累计 E2E 设备时间稳步下降，全工况 0 错零漂移",
+        "target_tok_s_per_die": 320.0,
+        "target_tpot_ms": 15.0,
+        "target_m_tok_per_mw": 1.2,
+        "target_apc_pct": 0.0,
+    },
+    "tech_mme_full_2374": {
+        "dataset_spec_zh": "全量 2,374 题 MME（enable_thinking=false，无人工 max_tokens 截断）",
+        "expected_effect_zh": "相对 Pure Stock 零系统偏移（6 臂实测 1,861/2,374 vs 1,863/2,374，感知 1,549.01 > Stock，0 错）",
+        "target_tok_s_per_die": 100.0,
         "target_tpot_ms": 20.0,
-        "target_m_tok_per_mw": 1.8,
+        "target_m_tok_per_mw": 0.5,
         "target_apc_pct": 0.0,
     },
     "tech_proxy_dual_ledger_aimd": {

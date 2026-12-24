@@ -33,16 +33,27 @@ class BenchSpec:
 
 
 BENCH_CATALOG: tuple[BenchSpec, ...] = (
-    # ---------------- Technical Benches (R&D Diagnostic) ----------------
+    # ---------------- Technical Benches (Active R&D Diagnostics) ----------------
     BenchSpec(
-        bench_id="tech_fa3_vs_fia_micro",
+        bench_id="tech_reprofile_4regime",
         track="technical",
-        name_zh="FA3 vs FIA 算子长度拐点微基准",
-        purpose="隔离不同序列长度(1K..32K)下的注意力内核时延拐点与余弦相似度",
-        dataset_anchor="synthetic_seq_sweep_1k_32k",
-        entrypoint="python3 tools/mm_bench/bench_fa3_vs_fia_micro.py",
-        key_metrics=("kernel_us", "speedup_ratio", "cos_sim"),
-        features_covered=("FA3_native_substrate",),
+        name_zh="四工况全长预热 Re-Profile 算子诊断循环",
+        purpose="统一 16K c=1 / 1K c=16 / 4K c=64 / 1K c=128 四工况全长预热采集，量化 Triton/Graph 算子端到端设备收益",
+        dataset_anchor="reprofile_4regime",
+        entrypoint="infer-rsi bench reprofile --url http://127.0.0.1:8000 --model qwen4-35b-a3b",
+        key_metrics=("ttft_p50_ms", "tpot_p50_ms", "tok_s", "device_time_ms"),
+        features_covered=("Loop_2_8_triton_kernels", "O27E_to_O30A_pack"),
+        status="live_verified",
+    ),
+    BenchSpec(
+        bench_id="tech_mme_full_2374",
+        track="technical",
+        name_zh="全量 2,374 题 MME 无损精度门禁（含 6 臂单变量隔离）",
+        purpose="全量 MME（enable_thinking=false, errors=0）校验 ±2σ 无损带、14 类分项分布与逐题一致率，零盲区拦截精度漂移",
+        dataset_anchor="mme_full_2374",
+        entrypoint="infer-rsi verify mme --url http://127.0.0.1:8000 --model qwen4-35b-a3b",
+        key_metrics=("mme_total", "perception_score", "correct_count", "errors"),
+        features_covered=("Loop_2_8_triton_kernels", "O27E_to_O30A_pack"),
         status="live_verified",
     ),
     BenchSpec(
@@ -62,7 +73,7 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         name_zh="纯 Prefill 剪枝与辅流 KV 探针",
         purpose="隔离 40K 冷输入下纯 P 卡跳过冗余计算与辅流写 KV 的 TTFT 收益与 KV 零偏差校验",
         dataset_anchor="ds-long-context-1m",
-        entrypoint="python3 tools/mm_bench/qwen4_lossless_pack/apply_o31.py --verify",
+        entrypoint="VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY=1 infer-rsi bench reprofile --regimes 16k_c1",
         key_metrics=("cold_ttft_ms", "hbm_saved_gb", "kv_bit_exact"),
         features_covered=("O31_O31_V2_prefill",),
         status="live_verified",
@@ -124,17 +135,6 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
         status="live_verified",
     ),
     BenchSpec(
-        bench_id="comm_suite2_mixed_prod_soak",
-        track="commercial",
-        name_zh="Suite 2 综合生产混合流量 + 30,000 请求 99.99% 长稳金印",
-        purpose="模拟线上对话+Coding+RAG 混合流量与 7x24 长稳零错 SLA 准入",
-        dataset_anchor="ds-suite2-mixed-prod",
-        entrypoint="python3 tools/mm_bench/qwen4_prod_bench.py --profile mixed_prod && infer-rsi verify soak",
-        key_metrics=("qps_sla_pass", "max_users", "tok_s_per_user", "tte_hours", "error_rate"),
-        features_covered=("FA3_native_substrate", "O27E_to_O30A_pack"),
-        status="live_verified",
-    ),
-    BenchSpec(
         bench_id="comm_mm_40k_agent_fc",
         track="commercial",
         name_zh="40K 重多模态多图 + 工具调用多轮生产基准",
@@ -159,13 +159,13 @@ BENCH_CATALOG: tuple[BenchSpec, ...] = (
     BenchSpec(
         bench_id="comm_commercial_composite_v1",
         track="commercial",
-        name_zh="统一综合性商业基准 CC-Bench v1（通用云+代码Agent+座舱多模态+潮汐故障）",
-        purpose="同一冻结镜像、同一机型（A5默认/A3切换）、同一模型下驱动图1演进阶梯与图2有效达标吞吐曲线的唯一同源综合基准",
-        dataset_anchor="cc_bench_v1",
-        entrypoint="python3 -m infer_rsi.bench.commercial_composite --url http://127.0.0.1:8000 --model qwen4-35b-a3b",
+        name_zh="统一综合性商业基准 CC-Bench v1.1（座舱+多模态PNG+对话+9K代码+泊松热切）",
+        purpose="同一冻结镜像、同一机型（A5默认/A3切换）、同一模型下驱动演进阶梯与有效达标吞吐曲线的唯一同源商业总基准",
+        dataset_anchor="cc_bench_v1_1",
+        entrypoint="infer-rsi bench cc --url http://127.0.0.1:8000 --model qwen4-35b-a3b",
         key_metrics=("effective_goodput_qps", "sla_pass_rate", "tok_per_mw", "slice_c_cockpit_pass_rate", "errors"),
-        features_covered=("O27E_to_O30A_pack", "O35_kv_both", "proxy_rs_v213_dual_ledger", "Stage_E5_D2P_kv"),
-        status="ready",
+        features_covered=("Loop_2_8_triton_kernels", "O27E_to_O30A_pack", "O35_kv_both", "proxy_rs_v213_dual_ledger", "Stage_E5_D2P_kv"),
+        status="live_verified",
     ),
     BenchSpec(
         bench_id="comm_mooncake_open_agent",
@@ -187,7 +187,7 @@ REGISTERED_FEATURES: tuple[str, ...] = (
     "O35_kv_both",
     "proxy_rs_v213_dual_ledger",
     "aibrix_3914_media_url_weight",
-    "FA3_native_substrate",
+    "Loop_2_8_triton_kernels",
     "Track_GLC_sleep_wake",
     "Stage_E5_D2P_kv",
 )
