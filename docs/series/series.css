@@ -298,3 +298,12 @@ td.ref { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
   .sc-bar { height: 28px; }
   .sc-seg span { font-size: 9.5px; }
 }
+
+/* ---- cross-hardware efficiency scope caveat ---- */
+.scope-note {
+  margin: 0 0 14px; padding: 9px 13px; border-radius: 7px;
+  background: var(--surface-tint); border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--navy);
+  font-size: 12.5px; line-height: 1.65; color: var(--ink-soft);
+}
+.scope-note strong { color: var(--ink); }

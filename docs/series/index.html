@@ -205,6 +205,7 @@
       </div>
     </div>
 
+      <p class="scope-note"><strong>能效口径声明（跨硬件不可直接横比）：</strong>本页 A5 的 <code>tok/MW</code> 按<strong>整机 8 die</strong> 1s 物理功耗采样；A3 归档时功耗仅采样 <code>npu_ids=0,3,6,7</code>（4 个 id），而容器实际挂载 <code>devs=0,1,6,7,12,13,14,15</code>（8 个设备）——两套编号是否同一体系<strong>尚未在本机核实</strong>，故 A3 的 <code>tok/MW</code> 分母可能少计，<strong>A3 与 A5 的能效数字不可直接相除比较</strong>。A3 内部的 <code>3.41×</code>（S2 相对自家 Stock）因两臂同口径故仍成立。已列入待办：下次 A3 复测改用与 A5 一致的整机采样口径后重算。</p>
     <div class="wide">
       <figure class="figure-box" id="fig2-box">
         <div class="figure-head">

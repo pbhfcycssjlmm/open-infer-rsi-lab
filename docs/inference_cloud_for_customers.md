@@ -163,4 +163,5 @@ flowchart TB
 - **全栈核心架构专题**：[State-Asymmetric Serving：面向混合循环-注意力大模型的全栈推理突破](references/state_asymmetric_serving_overview.md)
 - **投机模型增训 ROI 边界思辨（避坑指南）**：[云推理时代的外挂投机模型增训：80% 场景为何是伪需求，以及 20% 窄域真需求的量化边界](references/speculative_draft_retraining_roi_and_boundary.md)
 - **前沿投机解码技术储备（按需启用）**：[并行块投机（`dmtp-cf`）与 Draft-Only INT8 KV（`C8_HeadFold`）昇腾实证分析](references/dmtp_cf_and_c8_headfold_speculative_serving.md)
+- **下一代综合评分体系（设计稿）**：[CC-Bench v2：仿 Artificial Analysis 的综合服务能力指数与多维报告](references/cc_bench_v2_composite_scorecard.md)
 - **运维排障手册**：[Qwen4 昇腾运维排障手册](qwen4/qwen4_ops_troubleshoot_manual.md)
