@@ -43,13 +43,16 @@
         <div class="figure-head">
           <div class="figure-title">图 1 · 全景总览：CC-Bench v2 综合服务能力动态榜（4 步黄金消融同尺子实测）</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换并发水位">
-              <button type="button" class="sc-load-btn active" data-sc-load="c96">c=96 云高峰饱和（默认）</button>
-              <button type="button" class="sc-load-btn" data-sc-load="c32">c=32 稳态轻载对照</button>
+            <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
+              <button type="button" class="sc-load-btn active" data-sc-load="c96">A5 · c=96 拐点（默认）</button>
+              <button type="button" class="sc-load-btn" data-sc-load="c32">A5 · c=32 轻载</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 拐点</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 满载</button>
             </div>
             <div class="hw-toggle" id="sc-hw-toggle" role="group" aria-label="按硬件平台筛选榜单">
               <button type="button" class="sc-btn active" data-sc-hw="all">全部实测</button>
               <button type="button" class="sc-btn" data-sc-hw="atlas_a5_950dt_8die">Atlas A5 (950DT)</button>
+              <button type="button" class="sc-btn" data-sc-hw="atlas_a3_910c_8die">Atlas A3 (910C)</button>
             </div>
           </div>
         </div>
@@ -81,6 +84,14 @@
           <span class="run-pill" data-run-id="a5_v25_s1_stock_dp8_c32">a5_v25_s1_stock_dp8_c32</span>
           <span class="run-pill" data-run-id="a5_v25_s2_stock_5p3d_apc_c32">a5_v25_s2_stock_5p3d_apc_c32</span>
           <span class="run-pill" data-run-id="a5_v25_s3_5p3d_srbring_c32">a5_v25_s3_5p3d_srbring_c32</span>
+          <span class="run-pill" data-run-id="a3_v25_s1_stock_dp8_c48">a3_v25_s1_stock_dp8_c48</span>
+          <span class="run-pill" data-run-id="a3_v25_s2_stock_5p3d_apc_c48">a3_v25_s2_stock_5p3d_apc_c48</span>
+          <span class="run-pill" data-run-id="a3_v25_s2_opt_5p3d_apc_c48">a3_v25_s2_opt_5p3d_apc_c48</span>
+          <span class="run-pill" data-run-id="a3_v25_s3d_5p3d_srbring_pfix_c48">a3_v25_s3d_5p3d_srbring_pfix_c48</span>
+          <span class="run-pill" data-run-id="a3_v25_s1_stock_dp8_c64">a3_v25_s1_stock_dp8_c64</span>
+          <span class="run-pill" data-run-id="a3_v25_s2_stock_5p3d_apc_c64">a3_v25_s2_stock_5p3d_apc_c64</span>
+          <span class="run-pill" data-run-id="a3_v25_s2_opt_5p3d_apc_c64">a3_v25_s2_opt_5p3d_apc_c64</span>
+          <span class="run-pill" data-run-id="a3_v25_s3d_5p3d_srbring_pfix_c64">a3_v25_s3d_5p3d_srbring_pfix_c64</span>
         </div>
 
         <figcaption class="figure-cap">
@@ -96,7 +107,7 @@
           <li><strong>为什么默认采用 <code>c=96</code>（12 req/die）而非 <code>c=32</code>？</strong>我们内置了三阶段算力上限闭环探测工具 <code>infer-rsi bench saturation-probe</code>（理论 Roofline 预计算 + 实机功耗/SLA 遥测 + AIMD/二分反馈），先从硬件与模型物理参数直接算出 8 卡 A5 <code>5P+3D</code> 的理论瓶颈在 Prefill 算力、拐点落在 <code>c=96</code>，再由真机遥测确认。在轻载 <code>c=32</code>（仅占 ~40% 算力）下，纯原生 <code>5P+3D</code> 就能轻松过 94 分，把算子和路由收益压扁；一旦站到真实云高峰拐点 <code>c=96</code>，零改动 SLA 与权重，四层递进自然拉开：</li>
           <li><strong>步 1 → 步 2（<code>38.2 D → 83.6 A</code>，净增 +45.4 分）：纯 PD 分离架构破墙。</strong>8 卡共址态下长预填充阻塞短解码造成排队头阻（占总延迟 80% 以上），切到纯原生 <code>5P+3D</code>（<code>use_opt=0</code>）即可打破共址墙；同时单卡共址叠加第一阶段优化在 <code>c=32/c=96</code> 均被共址墙锁死在 42–43 分，实测反证必须先破墙再放量。</li>
           <li><strong>步 2 → 步 3（<code>83.6 A → 90.0 A</code>，净增 +6.4 分 · 单卡承载 +11.9 · 能效 +9.8）：纯算子与框架层优化释放真实商业红利。</strong>PD 拆墙后瓶颈切回算子与显存带宽，第一阶段的 2D 持久算子（<code>#28171</code>）、QSA 片上刷新（<code>#28296</code>）、混合 Mamba 状态与 KV 容错修复（<code>#27242/#27243/#28024</code>）、纯 P 跳过冗余 MTP（<code>#26666</code>）与 NZ2 优化全面兑现：较纯原生 <code>5P+3D</code>，单卡达标吞吐在 6 个主力子集全面领先 <strong>+10.1% ~ +49.7%</strong>（纯解码 +17.3%、多模态 +17.7%、长文 RAG +14.5% / <strong>能效 +27.4%</strong>、潮汐相变 <strong>+49.7%</strong>）。</li>
-          <li><strong>步 3 → 步 4（<code>90.0 A → 91.2 S</code>，跨入 S 级 · 较纯原生 PD 净增 +7.6 分 · 物理能效 99.8/100）：路由层与视觉缓存攻克极端场景。</strong>叠加开源跨仓 <code>SR-BRing</code> 有界负载前缀路由（RouteServer#31）与 2 GiB <code>ECCPU</code> 视觉缓存后，高阶抗扰场景再迎跃升——Zipf 热点偏斜单卡承载 <strong>+23.7%</strong>（76.3 → 83.0 分）、短长混跑防头阻 <strong>+12.0%</strong>（91.2 → 98.4 分）。在进一步拉至极限饱和 <code>c=128</code>（16 req/die，整池功耗 5.9 kW）的实测中，全栈推荐档（70.25 B，0 错）相对纯原生 <code>5P+3D</code>（67.13 C，0 错）在多模态视觉子集更是拉开 <strong>+36.3pp SLA 达标率与 +95.3% 达标吞吐</strong> 的代差。</li>
+          <li><strong>步 3 → 步 4（A5 <code>90.0 A → 91.2 S</code> · 较纯原生 PD +7.6 分；A3 <code>c=48</code> <code>86.5 A → 88.5 A</code> · 较纯原生 PD +5.1 分）：路由层与视觉缓存攻克极端场景。</strong>叠加 <code>SR-BRing</code> 有界负载前缀路由（Rust 原生实现位于 <code>open-infer-rsi-lab/router/</code>）与视觉缓存后，高阶抗扰场景在两代硬件上同步跃升——A5 <code>c=96</code> 上 Zipf 热点偏斜单卡承载 <strong>+23.7%</strong>、短长混跑防头阻 <strong>+12.0%</strong>；进一步拉至 A5 <code>c=128</code> 极限饱和（5.9 kW）时，多模态子集相对纯原生 <code>5P+3D</code> 拉开 <strong>+36.3pp SLA 与 +95.3% 达标吞吐</strong>。在 <strong>320 核 Atlas A3（910C）</strong> 上，由 <code>saturation-probe</code> 自动锁定的拐点 <code>c=48</code> 与高压 <code>c=64</code> 双档同样走出完全一致的四步单调递增（<code>c=48</code>：<code>43.8 D → 83.4 A → 86.5 A → 88.5 A</code>，三维度全部第一，热点偏斜 <strong>+12.4 分 / +26.3% QPS</strong>；<code>c=64</code>：<code>40.2 D → 75.4 B → 81.1 A → 82.3 A</code>，热点偏斜 <strong>+19.7 分 / +42.0% QPS</strong>、短长混跑 <strong>+10.0 分 / +19.5% QPS</strong>）。</li>
         </ul>
       </div>
     </div>
@@ -194,13 +205,13 @@
       <p>对外提供商业云推理服务，核心问题不再是“单卡峰值多高”，而是<strong>在严格 TTFT / TPOT SLA 红线下，每张卡、每兆瓦电费能稳扛多少真实并发用户</strong>。围绕多租户前缀坍塌、潮汐配比失衡、显存墙重算与低谷空烧四个商业痛点，我们在第一阶段底座之上构建了四项互锁的集群能力：</p>
       <ul>
         <li><strong>混合架构 PD 零错打通与配比帕累托标定</strong>：修通混合 Mamba/GDN 状态复制偏移与跨机 KV 拉取容错（<code>#27242/#27243/#28024</code>），并在 Atlas A5 8 卡上跨 <code>c=32/64/96</code> 完成 <code>4P+4D / 5P+3D / 6P+2D</code> 横向帕累托消融，证实 <code>4P+4D</code> 在高压潮汐遇 4P 瓶颈、<code>6P+2D</code> 在 <code>c=64</code> 遇 2D 解码饱和，从而确立 <strong><code>5P+3D</code> 为未知流量下的全并发黄金默认配比</strong>。</li>
-        <li><strong>状态非对称协同路由（<code>SR-BRing</code>，RouteServer MR #31）</strong>：Prefill 侧死守前缀亲和与界定负载扇出，Decode 侧追求低抖动借道与暖影回归；同时通过 <code>c=64/96</code> 因果实验锚定了 5P 小池边界——在同时混压短长流时启用软快车道，在单类高压波次采用低阈溢流（<code>0.20/32K</code>）或纯界定负载亲和（<code>0.0</code>），避免小池静态切分带宽。</li>
+        <li><strong>状态非对称协同路由（<code>SR-BRing</code>，Rust 原生实现见 <code>router/src/sr_bring.rs</code>）</strong>：Prefill 侧死守前缀亲和与有界负载扇出（含 512B 共享前缀门限与在线热点自动扇出），Decode 侧直用均衡调度 <code>abc6</code> 消除无谓队列倾斜；同时在双代昇腾实机锚定了饱和拐点与纯有界负载亲和边界。</li>
         <li><strong>原地 <code>kv_both</code> 双角色热切与两阶段优雅排空（MR #32）</strong>：打通双向 KV 传输后，无需冷重建即可先围栏禁新流、无锁等在途完毕、再亚毫秒切角色，支撑盘中自主潮汐补位与故障零丢包离场。</li>
         <li><strong>二级主机内存 KV 池与秒级热休眠（<code>#27820/#27575</code>）</strong>：锁页整页拼接二级池突破单卡 HBM 墙实现最高 9× 多轮回载提速，闲时 1–3 秒热休眠释放数十 GiB 显存跑离线任务，高峰 2–5 秒满血唤醒。</li>
       </ul>
 
       <h3>高峰饱和压测与跨厂商实证</h3>
-      <p>除图 1 的 <code>c=32</code> 全商业子集总榜（93.5 → 96.3 分）外，我们在<strong>更高并发的高峰饱和场景（<code>CC-Bench v1.1</code>，A5 <code>c=32/64/128</code> 与 A3 <code>c=32/64</code>，严守冷隔离种子与 1s 物理功耗采样）</strong>进一步拉开了架构与调度代差：A5 <code>c=128</code> 下社区共址直接崩溃、单机优化仅 0.22 QPS，而 <code>5P+3D</code> + <strong>RouteServer V6（MR #31）</strong> 达 <strong>15.61 QPS（较 <code>apc+abc6</code> 再增 +44.3%、TTFT95 降 -73.1% 至 1.96s、能效 1.24M tok/MW 增 +22.7%）</strong>，并反证其优于引擎静态 SJF（后者令长文分片饿死至 0%）；叠加 2 GiB 视觉缓存后座舱 SLA 再涨 <strong>+14pp</strong>，泊松 18 QPS 下盘中实时 <code>P→D</code> 热切仅 <strong>53 ms 且 0 丢包</strong>；在 <code>CC-Bench v2 c=96</code> 峰值波中，纯界定负载亲和 <code>sr-bring</code> 在 Zipf 热点场景再跑出 <strong>40.0 QPS（领先 <code>apc</code> +89.4%）</strong>。在 <strong>Atlas A3（8 卡）</strong> 上，<code>5P+3D</code> 达 <strong>5.46 QPS（91× Stock、1.81M tok/MW 达 3.41×）</strong>，并诚实锚定未饱和小池冷流 P 侧直用 <code>apc</code> 更优的跨代拐点。</p>
+      <p>除图 1 的 <code>A5 c=96/c=32</code> 与 <code>A3 c=48/c=64</code> 双代全商业子集总榜外，我们在<strong>更高并发的高峰饱和场景（<code>CC-Bench v1.1</code>，A5 <code>c=32/64/128</code> 与 A3 <code>c=32/64</code>，严守冷隔离种子与 1s 物理功耗采样）</strong>进一步拉开了架构与调度代差：A5 <code>c=128</code> 下社区共址直接崩溃、单机优化仅 0.22 QPS，而 <code>5P+3D</code> + <strong><code>SR-BRing</code> 调度</strong>达 <strong>15.61 QPS（较 <code>apc+abc6</code> 再增 +44.3%、TTFT95 降 -73.1% 至 1.96s、能效 1.24M tok/MW 增 +22.7%）</strong>，并反证其优于引擎静态 SJF（后者令长文分片饿死至 0%）；叠加 2 GiB 视觉缓存后座舱 SLA 再涨 <strong>+14pp</strong>，泊松 18 QPS 下盘中实时 <code>P→D</code> 热切仅 <strong>53 ms 且 0 丢包</strong>；在 <strong>Atlas A3（8 卡）</strong> 上，<code>CC-Bench v2</code> <code>c=48</code> 拐点与 <code>c=64</code> 满载均跑出完整四步单调递增（<code>43.8 → 83.4 → 86.5 → 88.5 A</code> 与 <code>40.2 → 75.4 → 81.1 → 82.3 A</code>，全量 0 错）。</p>
       <p>在 <strong>NVIDIA H800 141GB（2P+2D NixlConnector，27 轮完整原始 JSON 复测、全轮 0 错）</strong> 上，同一套调度设计在满血 CUDA Graph 下同样生效：汇总 6 轮满血对照（Zipf-32 10K <code>c=64</code>），<code>sr-bring</code> 较 <code>apc+abc6</code> 有效吞吐 <strong>+32.9%（31.34 → 41.65 QPS）</strong>、TTFT95 <strong>-41.8%</strong>、TPOT95 <strong>-21.9%</strong>、能效 <strong>+26.9%</strong>；3 轮在线故障离场均在 <strong>1.4–3.0 ms</strong> 零丢包完成；并实测证伪了 H800 上 <code>MTP=2</code> 乘数假设（TPOT95 恶化 +65.7%），锁定 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 为 H800 最优组合。</p>
       <p class="scope-note"><strong>能效采样口径：</strong>Atlas A3 为单 NPU ID 双 Die 封装（<code>npu_id = dev // 2</code>，8 Die 对应 4 颗双芯模块，整池实测 965–1,093 W）；Atlas A5 为单 NPU ID 单 Die（8 Die 整机采样）；H800 按 4 张活跃 GPU 1s 物理功耗采样。</p>
     </div>
@@ -259,9 +270,9 @@
           </thead>
           <tbody>
             <tr>
-              <td class="ref"><a href="https://gitcode.com/InferTurbo/RouteServer/pull/31" target="_blank" rel="noopener">RouteServer#31</a> / <a href="https://gitcode.com/InferTurbo/RouteServer/pull/32" target="_blank" rel="noopener">#32</a></td>
-              <td><span class="badge badge-open">Open · 跨仓 MR</span></td>
-              <td>生产 Go 网关 <code>sr-bring</code> V6 调度（A5 <code>c=128</code> +44.3%、<code>c=96</code> 热点 +89.4%、H800 +32.9%）与两阶段 53ms 零丢包热切。</td>
+              <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab/tree/main/router" target="_blank" rel="noopener">open-infer-rsi-lab/router (Rust)</a></td>
+              <td><span class="badge badge-done">Rust 主线 · RFC 筹备</span></td>
+              <td>纯 Rust 原生 <code>sr-bring</code> 调度与两阶段 53ms 零丢包热切（A5 <code>c=96</code> 91.2 S、A3 <code>c=48</code> 88.5 A 热点 +12.4 分、A3 <code>c=64</code> 热点 +19.7 分）；不再维护 Go 过渡代码，面向 <code>RouteServer</code> 上游 Rust 演进以语言无关设计 RFC 对接。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28075" target="_blank" rel="noopener">vllm-ascend#28075</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27719" target="_blank" rel="noopener">#27719</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27287" target="_blank" rel="noopener">#27287</a></td>
@@ -429,7 +440,7 @@
         {k:'c=128 饱和达标吞吐', v:'15.61 QPS (+44.3%)', d:'TTFT95 7,272 → 1,957 ms (-73.1%) · 全程 0 错', c:'#0f766e'},
         {k:'物理能效 (npu-smi 1s)', v:'1.237M tok/MW (+22.7%)', d:'基础 PD 1.008M → V6 1.237M（6.06× 于单机）', c:'#163a5f'},
         {k:'ECCPU 视觉缓存 (c=64)', v:'座舱 SLA 54% → 68%', d:'真实 PNG 座舱分片 +14pp · 综合 14.58 QPS', c:'#1d4ed8'},
-        {k:'泊松 18 QPS 实时热切', v:'53 ms 零丢包 (80.5% SLA)', d:'b1 prefill→decode 在途 0 丢包（RouteServer#32）', c:'#0f766e'}
+        {k:'泊松 18 QPS 实时热切', v:'53 ms 零丢包 (80.5% SLA)', d:'b1 prefill→decode 在途 0 丢包（两阶段优雅排空）', c:'#0f766e'}
       ],
       rows: [
         ['原生基线 (DP8 Stock)', '0.08 (3.8%)', '0.49 (14.0%)', '崩溃 (240/240)', '139.7 ms', '101.7K', '共址互扰锁死 SLA，c=128 崩溃'],
@@ -603,8 +614,13 @@
     });
     renderDetail(list.find(x => x.entry_id === curId) || list[0]);
   }
-  document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; renderList(); }));
-  document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.addEventListener('click', () => { curHw = b.dataset.scHw; renderList(); }));
+  document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; curHw = 'all'; renderList(); }));
+  document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.addEventListener('click', () => {
+    curHw = b.dataset.scHw;
+    if (curHw === 'atlas_a3_910c_8die' && !curLoad.startsWith('a3_')) curLoad = 'a3_c48';
+    else if (curHw === 'atlas_a5_950dt_8die' && curLoad.startsWith('a3_')) curLoad = 'c96';
+    renderList();
+  }));
   renderList();
 })();
 </script>

@@ -64,8 +64,8 @@
             </tr>
             <tr>
               <td class="ref"><a href="https://gitcode.com/InferTurbo/mallm" target="_blank" rel="noopener">InferTurbo/mallm</a> &amp; <a href="https://gitcode.com/InferTurbo/RouteServer" target="_blank" rel="noopener">RouteServer</a></td>
-              <td>企业级引擎生态与 Go 路由底座（已提上游 MR <a href="https://gitcode.com/InferTurbo/RouteServer/pull/31" target="_blank" rel="noopener">#31</a> / <a href="https://gitcode.com/InferTurbo/RouteServer/pull/32" target="_blank" rel="noopener">#32</a>）</td>
-              <td>面向生产级大规模部署的框架能力集成与 <code>sr-bring</code> V6 / 两阶段优雅排空热切 / 闭环潮汐控制器底座。</td>
+              <td>企业级引擎生态与路由底座（语言无关设计 RFC 筹备中，直连 Rust 演进主线）</td>
+              <td>面向生产级大规模部署的框架能力集成；路由层核心算法全部沉淀在纯 Rust 实现 <code>open-infer-rsi-lab/router/</code>（已淘汰 Go 过渡分支，避免重复维护）。</td>
             </tr>
           </tbody>
         </table>
@@ -101,7 +101,7 @@
             <tr>
               <td><strong>阶段二 · 双代 A5 / A3 同源 <code>CC-Bench v1.1</code> &amp; RouteServer V6</strong></td>
               <td><span class="badge badge-done">已实机验证</span></td>
-              <td>同镜像同提交冷隔离种子 13 份 Run-Manifest 归档：A5 <code>5P+3D</code> + <code>RouteServer V6</code> <code>c=128</code> 达 15.61 QPS（+44.3% vs apc, TTFT95 -73.1%）、叠加 <code>ECCPUConnector</code> 座舱 +14pp、53ms 零丢包热切；A3 <code>5P+3D</code> <code>c=64</code> 达 5.46 QPS（91× vs Stock）并锚定未饱和小池拐点；上游跨仓 MR <a href="https://gitcode.com/InferTurbo/RouteServer/pull/31" target="_blank" rel="noopener">#31</a> / <a href="https://gitcode.com/InferTurbo/RouteServer/pull/32" target="_blank" rel="noopener">#32</a> 已开。</td>
+              <td>同镜像同提交冷隔离种子 Run-Manifest 归档：A5 <code>5P+3D</code> + <code>SR-BRing</code> <code>c=128</code> 达 15.61 QPS（+44.3% vs apc, TTFT95 -73.1%）、叠加 <code>ECCPUConnector</code> 座舱 +14pp、53ms 零丢包热切；A3 <code>5P+3D</code> <code>c=64</code> 达 5.46 QPS（91× vs Stock）；路由实现已全面收口至纯 Rust 主线（<code>open-infer-rsi-lab/router/</code>），不再维护 Go 分支。</td>
             </tr>
             <tr>
               <td><strong>阶段二 · NVIDIA H800 跨厂商 PD 与能效对照</strong></td>
@@ -109,9 +109,9 @@
               <td>已完成 NVIDIA H800 141GB（HBM3e 实测 4.242 TB/s · NV18 478 GB/s，2P+2D NIXL）<strong>27 轮完整原始 JSON 复测</strong>（5 配置 × 3 轮，全轮次 0 错，4 张活跃 GPU 功耗采样）：汇总 6 轮满血 CUDA Graph（<code>P1 CG</code> + <code>P3-control</code>，Zipf-32 10K <code>c=64</code>），<code>sr-bring</code> 相比 <code>apc+abc6</code> 有效吞吐 +32.9%（31.34 → 41.65 QPS，区间 36.20–47.41）、TTFT95 -41.8%、TPOT95 -21.9%、能效 +26.9%；3 轮 <code>P3-leave</code> 在线离场 1.4–3.0 ms 且 0 丢包；3 轮 <code>P2A MTP=2</code> 证伪乘数假设（TPOT95 +65.7%、能效 -46.3%）。9 份 3 轮验证 Run-Manifest（<code>h800_3r_*</code>）已归档并纳入 Gate 10 溯源。</td>
             </tr>
             <tr>
-              <td><strong>阶段二 · <code>CC-Bench v2</code> 8 商业子集综合评分体系（A5 / A3 / H800）</strong></td>
-              <td><span class="badge badge-done">A5 实机首榜出炉</span> <span class="badge badge-wip">A3 / H800 补齐中</span></td>
-              <td>已完成纯黑盒 8 商业子集（含 P↔D 潮汐相变）+ 三支柱业务打分（SLA 60% / 单卡并发承载 25% / 物理能效 15%，同榜最优 = 100）+ 子集间清 APC 隔离执行器。Atlas A5 8 卡三阶段主线等载对比（<code>c=32 / 4 req/die</code> × 3 轮，原生基线 <code>42.9</code> → 阶段一 <code>43.6</code> → 阶段二 <code>93.5</code> → 阶段三全栈推荐 <code>96.3 S</code>，全量 6,144 请求 0 错）已前置为 <a href="index.html#fig4-box">《初心》图 1</a> 动态总览与 Gate 10 溯源；<code>6P+2D</code> / <code>4P+4D</code> 配比消融与 <code>c=64/96</code> 高压因果矩阵已沉淀至 <code>open-op-wiki</code>，320 核 Atlas A3 与 NVIDIA H800 正并行补齐。</td>
+              <td><strong>阶段二 · <code>CC-Bench v2</code> 8 商业子集综合评分体系（A5 / A3 / NVIDIA）</strong></td>
+              <td><span class="badge badge-done">A5 &amp; A3 双代实机完赛</span> <span class="badge badge-wip">NVIDIA 补齐中</span></td>
+              <td>已完成纯黑盒 8 商业子集（含 P↔D 潮汐相变）+ 三支柱业务打分（SLA 60% / 单卡并发承载 25% / 物理能效 15%，同榜最优 = 100）+ 子集间清 APC 隔离执行器 + 三阶段算力上限闭环探测（<code>saturation-probe</code>）。<strong>Atlas A5</strong>（<code>c=96</code> 拐点 <code>38.2 D → 83.6 A → 90.0 A → 91.2 S</code> + <code>c=32</code> 轻载）与 <strong>320 核 Atlas A3</strong>（<code>c=48</code> 拐点 <code>43.8 D → 83.4 A → 86.5 A → 88.5 A</code> + <code>c=64</code> 满载 <code>40.2 D → 75.4 B → 81.1 A → 82.3 A</code>，全量 0 错）双代四步黄金消融均已上线 <a href="index.html#fig4-box">《初心》图 1</a> 动态总览与 Gate 10 溯源；NVIDIA 侧正按新版口径补齐。</td>
             </tr>
             <tr>
               <td><strong>阶段三 · 智能座舱公开基准（Auto-Bench 1.0）</strong></td>
