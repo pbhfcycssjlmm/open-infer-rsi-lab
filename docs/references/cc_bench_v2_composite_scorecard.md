@@ -1,7 +1,7 @@
 # CC-Bench v2：仿 Artificial Analysis 的综合服务能力指数与多维报告
 
-> 状态：**单卡归一化无上限平滑评分核心 + 纯黑盒 8 商业子集隔离执行器已实现并单测覆盖**（`infer_rsi/bench/cc_scorecard.py` + `infer_rsi/bench/cc_stage_score.py`）；
-> 页面图 4 在三平台实测数据回填前暂以样例展示，实测完成后直接切换为 Atlas A5 / Atlas A3 / NVIDIA H800 各优化阶段真实堆叠柱状图。
+> 状态：**单卡归一化平滑评分核心 + 纯黑盒 8 商业子集隔离并发预热执行器已实机验证**（`infer_rsi/bench/cc_scorecard.py` + `infer_rsi/bench/cc_stage_score.py`，支持每卡等载 `--concurrency-per-die 4` 与 3 轮高置信度复测）；
+> [《初心》图 4](../series/index.html#fig4-box) 已上线 Atlas A5 实机动态榜（全量 0 错，接入 Gate 10 `Run-Manifest` 溯源），Atlas A5 3 轮每卡等载 6P+2D 上限验证、320 核 Atlas A3 与 NVIDIA H800 实测数据持续并入同榜。
 
 ## 1. 评分规则与设计理念
 

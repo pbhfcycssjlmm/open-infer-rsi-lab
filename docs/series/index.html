@@ -258,8 +258,8 @@
               <td>在昇腾 A5（MemFabric）与 A3（Mooncake）上原生打通双向角色（kv_both），解锁原地 P↔D 活迁移。</td>
             </tr>
             <tr>
-              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27287" target="_blank" rel="noopener">vllm-ascend#27287</a> / <a href="https://github.com/vllm-project/router/issues/741" target="_blank" rel="noopener">router#741</a></td>
-              <td><span class="badge badge-rfc">PR + RFC</span></td>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27287" target="_blank" rel="noopener">vllm-ascend#27287</a></td>
+              <td><span class="badge badge-open">Open · PR</span></td>
               <td>提出状态非对称有界负载前缀亲和路由与暖影回归策略，根治多租户热点坍塌。</td>
             </tr>
             <tr>
@@ -503,7 +503,7 @@
 </main>
 
 <footer class="site-footer">
-  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-24）</span>
+  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-25）</span>
   <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
 </footer>
 <script src="scorecard_data.js"></script>
@@ -540,7 +540,7 @@
         ['S2 5P+3D apc+abc6', '7.52 (63.1%)', '14.64 (64.0%)', '10.82 (42.9%)', '11.2 ms', '1.008M', 'PD 分离瞬间破墙，吐字尾延降 12×'],
         ['S3 5P+3D RS V6', '9.08 (+20.7%)', '14.12 (62.0%)', '15.61 (+44.3%)', '12.6 ms', '1.237M', 'c=128 TTFT95 -73.1%，峰值最优'],
         ['S3+ECCPU (2GiB)', '8.08 (64.4%)', '14.58 (65.0%)', '14.71 (45.0%)', '12.3 ms', '1.201M', '座舱 +14pp；泊松 80.5% SLA + 53ms 热切'],
-        ['S4 引擎静态 SJF', '8.58 (65.6%)', '13.58 (63.0%)', '7.90 (31.7%)', '13.2 ms', '0.946M', '反例：冷饱和饿死 Slice B 至 0%']
+        ['S4 引擎静态 SJF', '8.58 (65.6%)', '13.58 (63.0%)', '7.90 (31.7%)', '11.1 ms', '1.003M', '反例：冷饱和饿死 Slice B 至 0%']
       ]
     },
     a3: {
@@ -678,7 +678,7 @@
       '已选中：' + d.composite_score.toFixed(1) + ' / 100 · ' + d.composite_grade + ' 级';
     document.getElementById('sc-verdict').innerHTML =
       '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span>' +
-      esc(d.verdict_zh) + ' <span style="color:var(--muted)">（置信度 ' + esc(d.confidence) + '）</span>';
+      esc(d.verdict_zh);
 
     const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
     document.getElementById('sc-legend').innerHTML = segs.map(g =>
