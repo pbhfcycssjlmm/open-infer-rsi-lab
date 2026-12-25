@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 30,
+  "run_count": 33,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -1222,6 +1222,102 @@
           2.4,
           3.0
         ]
+      }
+    },
+    "a5_v23_s3_pd_srbring_v6": {
+      "run_id": "a5_v23_s3_pd_srbring_v6",
+      "archived_at_utc": "2026-12-25T03:37:29Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_v6_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "c72a85b",
+        "composite_score_leaderboard": 95.05,
+        "composite_grade": "S",
+        "total_requests": 768,
+        "total_errors": 0,
+        "dimensions": {
+          "sla": 91.75,
+          "throughput": 100.0,
+          "efficiency": 100.0
+        },
+        "sub_scores": {
+          "basic_short_chat": 81.25,
+          "basic_batch_decode": 98.75,
+          "adv_longctx_rag": 98.13,
+          "adv_code_agent": 98.13,
+          "adv_multimodal": 85.0,
+          "high_hotspot_skew": 95.63,
+          "high_mixed_interference": 98.75,
+          "high_tidal_phase_shift": 98.75
+        }
+      }
+    },
+    "a5_v23_s2_pd_apc": {
+      "run_id": "a5_v23_s2_pd_apc",
+      "archived_at_utc": "2026-12-25T03:37:29Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "c72a85b",
+        "composite_score_leaderboard": 85.66,
+        "composite_grade": "A",
+        "total_requests": 768,
+        "total_errors": 0,
+        "dimensions": {
+          "sla": 87.54,
+          "throughput": 80.76,
+          "efficiency": 86.27
+        },
+        "sub_scores": {
+          "basic_short_chat": 76.38,
+          "basic_batch_decode": 92.86,
+          "adv_longctx_rag": 96.12,
+          "adv_code_agent": 93.08,
+          "adv_multimodal": 81.5,
+          "high_hotspot_skew": 81.19,
+          "high_mixed_interference": 75.53,
+          "high_tidal_phase_shift": 90.98
+        }
+      }
+    },
+    "a5_v23_s1_stock_dp8": {
+      "run_id": "a5_v23_s1_stock_dp8",
+      "archived_at_utc": "2026-12-25T03:37:29Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "DP8_EP8_stock_a5",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "c72a85b",
+        "composite_score_leaderboard": 47.64,
+        "composite_grade": "D",
+        "total_requests": 768,
+        "total_errors": 0,
+        "dimensions": {
+          "sla": 55.84,
+          "throughput": 30.91,
+          "efficiency": 42.76
+        },
+        "sub_scores": {
+          "basic_short_chat": 57.93,
+          "basic_batch_decode": 81.22,
+          "adv_longctx_rag": 85.74,
+          "adv_code_agent": 30.27,
+          "adv_multimodal": 10.44,
+          "high_hotspot_skew": 28.32,
+          "high_mixed_interference": 76.87,
+          "high_tidal_phase_shift": 28.16
+        }
       }
     }
   }

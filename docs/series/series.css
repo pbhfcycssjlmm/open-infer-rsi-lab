@@ -252,6 +252,25 @@ td.ref { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
   font-weight: 700; font-size: 13px; background: var(--navy); color: #fff;
 }
 .sc-bar-wrap { margin: 6px 0 12px; }
+.sc-lb-list { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
+.sc-lb-row {
+  padding: 9px 12px; border-radius: 8px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line);
+  transition: border-color 0.15s, background 0.15s;
+}
+.sc-lb-row:hover { border-color: var(--navy); background: #fbfaf7; }
+.sc-lb-row.active {
+  border-color: var(--navy); border-width: 1.5px;
+  background: var(--surface-tint);
+}
+.sc-lb-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--ink);
+}
+.sc-lb-name { font-weight: 700; }
+.sc-lb-meta { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+.sc-sub-tbl th, .sc-sub-tbl td { padding: 7px 9px; font-size: 12px; }
+.sc-sub-tbl td.num { font-size: 11.5px; }
 .sc-bar-label {
   display: flex; justify-content: space-between; align-items: baseline;
   font-size: 12.5px; color: var(--muted); margin-bottom: 6px;

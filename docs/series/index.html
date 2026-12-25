@@ -295,37 +295,40 @@
     <div class="wide">
       <figure class="figure-box" id="fig4-box">
         <div class="figure-head">
-          <div class="figure-title">图 4 · CC-Bench v2 综合服务能力指数：子数据集堆叠总条与多维分解（设计演示）</div>
-          <div class="hw-toggle" role="group" aria-label="切换评分卡硬件档位">
-            <button type="button" class="sc-btn active" data-sc="a5">Atlas A5 (950DT)</button>
-            <button type="button" class="sc-btn" data-sc="a3">Atlas A3 (910C)</button>
-            <button type="button" class="sc-btn" data-sc="h800">NVIDIA H800 (141GB)</button>
+          <div class="figure-title">图 4 · CC-Bench v2 综合服务能力指数：子数据集堆叠总条与多维分解（实机动态榜）</div>
+          <div class="hw-toggle" id="sc-hw-toggle" role="group" aria-label="按硬件平台筛选榜单">
+            <button type="button" class="sc-btn active" data-sc-hw="all">全部实测</button>
+            <button type="button" class="sc-btn" data-sc-hw="atlas_a5_950dt_8die">Atlas A5 (950DT)</button>
           </div>
         </div>
-        <div class="demo-warn">
-          <strong>设计演示 · 非实测数据。</strong>本图用于展示 CC-Bench v2 的评分与呈现形态：
-          下方条形由 <code>infer_rsi/bench/cc_scorecard.py</code> 真实评分代码对<strong>合成样例输入</strong>计算得出
-          （三档数值均为示意，<code>data_source=SYNTHETIC_DEMO_NOT_MEASURED</code>）。
-          真实分数需按 8 个子数据集逐一实机压测后回填，届时本条将替换为 Run-Manifest 溯源结果。
+        <div class="scope-note" id="fig4-scope">
+          <strong>实机同尺子实测（<code>c72a85b</code> · 8 商业子集 × 2 轮 · 子集间清 APC + 隔离预热 · 全程 0 错）：</strong>
+          下方各条均由 <code>infer_rsi/bench/cc_scorecard.py</code> 对真机落盘 JSON 直接计算得出，以全榜最优实测为 100 分动态归一化；点击任意阶段横条可切换下方多维评价与子集数值表。Atlas A5 其余消融阶段、320 核 Atlas A3 与 NVIDIA H800 正在同套基准上并行补齐，完成后自动并入同榜。
         </div>
         <div class="figure-sub" id="fig4-sub"></div>
 
-        <div class="sc-verdict" id="sc-verdict"></div>
-
         <div class="sc-bar-wrap">
           <div class="sc-bar-label">
-            <span>综合服务能力指数（各子集按难度加权贡献拼成总条）</span>
+            <span>综合服务能力动态榜（每段色块宽 = 子集难度加权得分贡献，点击横条查看多维细项）</span>
             <span class="sc-total" id="sc-total"></span>
           </div>
-          <div class="sc-bar" id="sc-bar" role="img" aria-label="子数据集堆叠总条"></div>
+          <div class="sc-lb-list" id="sc-lb-list"></div>
           <div class="sc-axis"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
         </div>
 
+        <div class="sc-verdict" id="sc-verdict"></div>
         <div class="sc-legend" id="sc-legend"></div>
-
         <div class="sc-tiers" id="sc-tiers"></div>
 
         <div class="tbl-wrap" style="margin:14px 0 8px"><table id="sc-dim-tbl"></table></div>
+        <div class="tbl-wrap" style="margin:10px 0 8px"><table id="sc-sub-tbl" class="sc-sub-tbl"></table></div>
+
+        <div class="run-id-strip" id="fig4-runs">
+          <span>CC-Bench v2 实机溯源 Run-Manifest（Gate 10 机械校验）：</span>
+          <span class="run-pill" data-run-id="a5_v23_s1_stock_dp8">a5_v23_s1_stock_dp8</span>
+          <span class="run-pill" data-run-id="a5_v23_s2_pd_apc">a5_v23_s2_pd_apc</span>
+          <span class="run-pill" data-run-id="a5_v23_s3_pd_srbring_v6">a5_v23_s3_pd_srbring_v6</span>
+        </div>
 
         <figcaption class="figure-cap">
           本基准从三个业务维度综合评估大模型推理服务能力：<strong>SLA 达标率（60%）</strong>衡量请求满足该场景首字与吐字时延标准的达标比例；
@@ -503,7 +506,7 @@
   <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-24）</span>
   <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
 </footer>
-<script src="scorecard_demo_data.js"></script>
+<script src="scorecard_data.js"></script>
 <script>
 (function(){
   const DATA = {
@@ -655,33 +658,30 @@
 </script>
 <script>
 (function(){
-  const SC = window.SCORECARD_DEMO;
-  if (!SC) return;
+  const LB = window.SCORECARD_DATA;
+  if (!LB || !Array.isArray(LB.entries) || !LB.entries.length) return;
   const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  function renderScorecard(key){
-    const d = SC[key];
-    if (!d) return;
-    document.querySelectorAll('.sc-btn').forEach(b=>b.classList.toggle('active', b.dataset.sc===key));
+  let curHw = 'all';
+  let curId = LB.entries[0].entry_id;
+
+  function visibleEntries(){
+    return curHw === 'all' ? LB.entries : LB.entries.filter(e => e.hardware_profile === curHw);
+  }
+
+  function renderDetail(d){
+    curId = d.entry_id;
+    document.querySelectorAll('.sc-lb-row').forEach(r => r.classList.toggle('active', r.dataset.entryId === curId));
     document.getElementById('fig4-sub').innerHTML =
-      '当前档位：<strong>' + esc(d.service_label) + '</strong> · 硬件档位 <code>' + esc(d.hardware_profile) +
-      '</code> · 8 个商业子数据集由易到难（基础 → 进阶 → 高阶），统一透明业务标尺。';
+      '当前查看：<strong>' + esc(d.service_label) + '</strong> · 硬件档位 <code>' + esc(d.hardware_profile) +
+      '</code> · 总计 ' + d.total_requests + ' 条实测请求、报错 ' + d.total_errors + ' 次。';
+    document.getElementById('sc-total').textContent =
+      '已选中：' + d.composite_score.toFixed(1) + ' / 100 · ' + d.composite_grade + ' 级';
     document.getElementById('sc-verdict').innerHTML =
       '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span>' +
       esc(d.verdict_zh) + ' <span style="color:var(--muted)">（置信度 ' + esc(d.confidence) + '）</span>';
-    document.getElementById('sc-total').textContent =
-      d.composite_score.toFixed(1) + ' / 100 · ' + d.composite_grade + ' 级';
 
-    // Stacked total bar: each segment width = its difficulty-weighted contribution.
-    const bar = document.getElementById('sc-bar');
-    bar.innerHTML = d.segments.map(g => {
-      const tip = g.name_zh + '（' + g.tier_zh + '）：得分 ' + g.sub_score.toFixed(1) + ' / ' + g.grade +
-        '，权重占比 ' + g.weight_share_pct.toFixed(1) + '%，贡献 ' + g.contribution.toFixed(2) + ' 分';
-      return '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color +
-        '" title="' + esc(tip) + '" data-sub-id="' + esc(g.sub_id) + '">' +
-        (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>';
-    }).join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
-
-    document.getElementById('sc-legend').innerHTML = d.segments.map(g =>
+    const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
+    document.getElementById('sc-legend').innerHTML = segs.map(g =>
       '<div class="sc-leg"><span class="sc-swatch" style="background:' + g.color + '"></span>' +
       '<span>' + esc(g.name_zh) + ' <span style="color:var(--muted)">· ' + esc(g.tier_zh) + '</span></span>' +
       '<span class="sc-leg-num">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>'
@@ -695,17 +695,64 @@
     ).join('');
 
     const dimsArr = Array.isArray(d.dimensions) ? d.dimensions : Object.values(d.dimensions || {});
-    const tbl = document.getElementById('sc-dim-tbl');
-    tbl.innerHTML = '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th>' +
+    document.getElementById('sc-dim-tbl').innerHTML =
+      '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th>' +
       '<th style="text-align:right">得分</th><th style="text-align:right">等级</th><th>文字评价（基于实测数值）</th></tr></thead><tbody>' +
       dimsArr.map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td>' +
         '<td class="num">' + (x.weight ? (x.weight*100).toFixed(0) + '%' : '—') + '</td>' +
         '<td class="num">' + (x.score === null ? 'n/a' : x.score.toFixed(1)) + '</td>' +
         '<td class="num">' + esc(x.grade || '—') + '</td>' +
         '<td class="sc-dim-verdict">' + esc(x.verdict_zh) + '</td></tr>').join('') + '</tbody>';
+
+    document.getElementById('sc-sub-tbl').innerHTML =
+      '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA 达标率</th>' +
+      '<th style="text-align:right">单卡 QPS</th><th style="text-align:right">TTFT95</th>' +
+      '<th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th>' +
+      '<th style="text-align:right">子集得分</th></tr></thead><tbody>' +
+      (d.subdatasets || []).map(s => {
+        const m = s.measured || {};
+        return '<tr><td><strong>' + esc(s.name_zh) + '</strong></td><td>' + esc(s.tier_zh) + '</td>' +
+          '<td class="num">' + ((m.sla_pass_rate || 0)*100).toFixed(1) + '%</td>' +
+          '<td class="num">' + (s.goodput_per_die || 0).toFixed(2) + '</td>' +
+          '<td class="num">' + (m.ttft_p95_ms || 0).toFixed(0) + ' ms</td>' +
+          '<td class="num">' + (m.tpot_p95_ms || 0).toFixed(1) + ' ms</td>' +
+          '<td class="num">' + ((m.tok_per_mw || 0)/1000).toFixed(1) + 'K</td>' +
+          '<td class="num"><strong>' + s.sub_score.toFixed(1) + '</strong> (' + esc(s.grade) + ')</td></tr>';
+      }).join('') + '</tbody>';
   }
-  document.querySelectorAll('.sc-btn').forEach(b=>b.addEventListener('click', ()=>renderScorecard(b.dataset.sc)));
-  renderScorecard('a5');
+
+  function renderList(){
+    const list = visibleEntries();
+    if (!list.length) return;
+    if (!list.some(e => e.entry_id === curId)) curId = list[0].entry_id;
+    document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.classList.toggle('active', b.dataset.scHw === curHw));
+    const wrap = document.getElementById('sc-lb-list');
+    wrap.innerHTML = list.map(d => {
+      const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
+      const barHtml = segs.map(g => {
+        const tip = g.name_zh + '（' + g.tier_zh + '）：' + g.sub_score.toFixed(1) + ' 分，贡献 ' + g.contribution.toFixed(2);
+        return '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color +
+          '" title="' + esc(tip) + '">' + (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>';
+      }).join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
+      return '<div class="sc-lb-row' + (d.entry_id === curId ? ' active' : '') + '" data-entry-id="' + esc(d.entry_id) + '">' +
+        '<div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + '</span>' +
+        '<span class="sc-lb-meta">' + d.composite_score.toFixed(1) + ' / 100 (' + esc(d.composite_grade) + ') · 0 错</span></div>' +
+        '<div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
+    }).join('');
+    wrap.querySelectorAll('.sc-lb-row').forEach(el => {
+      el.addEventListener('click', () => {
+        const found = list.find(x => x.entry_id === el.dataset.entryId);
+        if (found) renderDetail(found);
+      });
+    });
+    const active = list.find(x => x.entry_id === curId) || list[0];
+    renderDetail(active);
+  }
+
+  document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => {
+    b.addEventListener('click', () => { curHw = b.dataset.scHw; renderList(); });
+  });
+  renderList();
 })();
 </script>
 </body>
