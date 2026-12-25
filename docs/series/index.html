@@ -302,8 +302,8 @@
           </div>
         </div>
         <div class="scope-note" id="fig4-scope">
-          <strong>实机同尺子实测（<code>26bc488</code> · <code>c=32</code> 等载 <code>4 req/die</code> · 8 商业子集 × 64 题 × 3 轮 · 子集间清 APC + 并发隔离预热 · 9,216 请求全程 0 错）：</strong>
-          下方 6 个阶段横条均由 <code>infer_rsi/bench/cc_scorecard.py</code> 对真机落盘 JSON 直接计算，完整覆盖共址基线（S1）、共址算子优化（S1b）、5P+3D PD 分离（S2）、默认推荐 5P+3D SR-BRing V6（S3，总榜第一 95.8 分）及 6P+2D（SLA 96.2% 第一）/ 4P+4D（长文与多模态单卡吞吐第一）静态 P:D 比例 Pareto 消融；点击任意横条可切换下方多维评价与子集数值表。320 核 Atlas A3 与 NVIDIA H800 正在同套等载基准上并行补齐。
+          <strong>实机同尺子实测（<code>26bc488</code> · <code>c=32</code> 等载 <code>4 req/die</code> · 8 商业子集 × 64 题 × 3 轮 · 子集间清 APC + 并发隔离预热 · 6,144 请求全程 0 错）：</strong>
+          下方 4 条主线阶段横条均由 <code>infer_rsi/bench/cc_scorecard.py</code> 对真机落盘 JSON 直接计算，清晰呈现从原生共址基线（42.9 分）→ 单机算子优化（43.6 分）→ PD 分离破墙（93.5 分）→ 智能路由与视觉缓存推荐方案（96.3 分）的递进路径；点击任意横条可切换下方多维评价与子集数值表（6P+2D / 4P+4D 配比消融与 <code>c=64/96</code> 高压对照已归档至 <code>run_manifests_index.json</code> 与 <code>open-op-wiki</code>）。320 核 Atlas A3 与 NVIDIA H800 正在同套等载基准上并行补齐。
         </div>
         <div class="figure-sub" id="fig4-sub"></div>
 
@@ -329,8 +329,6 @@
           <span class="run-pill" data-run-id="a5_v25_s1b_opt_dp8_c32">a5_v25_s1b_opt_dp8_c32</span>
           <span class="run-pill" data-run-id="a5_v25_s2_5p3d_apc_c32">a5_v25_s2_5p3d_apc_c32</span>
           <span class="run-pill" data-run-id="a5_v25_s3_5p3d_srbring_c32">a5_v25_s3_5p3d_srbring_c32</span>
-          <span class="run-pill" data-run-id="a5_v25_s4a_6p2d_srbring_std_c32">a5_v25_s4a_6p2d_srbring_std_c32</span>
-          <span class="run-pill" data-run-id="a5_v25_s4d_4p4d_srbring_c32">a5_v25_s4d_4p4d_srbring_c32</span>
         </div>
 
         <figcaption class="figure-cap">

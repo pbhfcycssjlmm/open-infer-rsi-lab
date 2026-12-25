@@ -124,6 +124,21 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
         })
 
     manifests = json.loads(man_json.read_text(encoding="utf-8")).get("runs", {}) if man_json.is_file() else {}
+    for rid, scene_lbl in (
+        ("a5_s3_pd_rs_v6", "Atlas A5 · 5P+3D RouteServer V6 高峰饱和（CC-Bench v1.1 c=128）"),
+        ("a3_s2_pd_apc", "Atlas A3 · 5P+3D Mooncake 8 卡同源（CC-Bench v1.1 c=64）"),
+    ):
+        if rid in manifests:
+            sw = manifests[rid]["result_summary"]["sweeps"][-1]
+            sla_capacity.append({
+                "hw": f"{manifests[rid]['hardware_profile']} · {manifests[rid]['topology']}",
+                "scene": scene_lbl,
+                "ctx": "32K (CC-Bench v1.1)",
+                "sla": f"SLA 达标 {sw['sla_pass_rate']*100:.1f}% · {sw['errors']} 错",
+                "users": f"c={sw['concurrency']} 高峰并发",
+                "utps": f"TPOT95 {sw['tpot_p95_ms']:.1f} ms",
+                "goodput": f"{sw['effective_goodput_qps']:.2f} QPS · {sw['tok_per_mw']/1e6:.2f}M tok/MW",
+            })
     slo_rows: list[dict[str, str]] = []
     if "a5_s2_pd_apc" in manifests and "a5_s3_pd_rs_v6" in manifests:
         s2_128 = manifests["a5_s2_pd_apc"]["result_summary"]["sweeps"][-1]

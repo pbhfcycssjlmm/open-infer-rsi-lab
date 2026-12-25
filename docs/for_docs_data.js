@@ -9,64 +9,55 @@ window.FOR_DOCS_DATA = {
   ],
   "cc_v2_leaderboard": {
     "workload_sha": "26bc488",
-    "entry_count": 6,
+    "entry_count": 4,
     "protocol_summary": "c=32 (4 req/die) · 64 req × 3 rounds · concurrent warmup=24 · per-subset APC reset · 0 errors"
   },
   "general": {
     "sla_capacity": [
       {
         "hw": "atlas_a5_950dt_8die · ",
-        "scene": "A5 S3（默认推荐）：5P+3D URMA + SR-BRing V6 + ECCPU",
+        "scene": "Atlas A5 · 阶段二（下）：5P+3D PD 分离 + 智能路由与视觉缓存（默认推荐）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 95.0% · 0 错",
         "users": "c=32 (4 req/die) · 1536 reqs",
         "utps": "均值 TPOT95 7.8 ms",
-        "goodput": "综合 95.8 (S) · 均 1.69 QPS/die"
+        "goodput": "综合 96.2 (S) · 均 1.69 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
-        "scene": "A5 S4a（P 突发/潮汐）：6P+2D URMA + SR-BRing V6 + ECCPU",
-        "ctx": "32K (CC-Bench v2)",
-        "sla": "SLA 达标 96.2% · 0 错",
-        "users": "c=32 (4 req/die) · 1536 reqs",
-        "utps": "均值 TPOT95 8.5 ms",
-        "goodput": "综合 94.6 (S) · 均 1.54 QPS/die"
-      },
-      {
-        "hw": "atlas_a5_950dt_8die · ",
-        "scene": "A5 S2：5P+3D URMA + Stock RouteServer (apc+abc6)",
+        "scene": "Atlas A5 · 阶段二（上）：5P+3D PD 分离 + 社区默认路由",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 93.0% · 0 错",
         "users": "c=32 (4 req/die) · 1536 reqs",
         "utps": "均值 TPOT95 7.8 ms",
-        "goodput": "综合 93.0 (S) · 均 1.54 QPS/die"
+        "goodput": "综合 93.5 (S) · 均 1.54 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
-        "scene": "A5 比例对照（D 吞吐）：4P+4D URMA + SR-BRing V6 + ECCPU",
-        "ctx": "32K (CC-Bench v2)",
-        "sla": "SLA 达标 90.9% · 0 错",
-        "users": "c=32 (4 req/die) · 1536 reqs",
-        "utps": "均值 TPOT95 7.8 ms",
-        "goodput": "综合 91.2 (S) · 均 1.57 QPS/die"
-      },
-      {
-        "hw": "atlas_a5_950dt_8die · ",
-        "scene": "A5 S1b：DP=8 共址 + 算子与编译优化",
+        "scene": "Atlas A5 · 阶段一：8 卡共址 + 单机算子与编译优化",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 52.9% · 0 错",
         "users": "c=32 (4 req/die) · 1536 reqs",
         "utps": "均值 TPOT95 66.5 ms",
-        "goodput": "综合 43.4 (D) · 均 0.42 QPS/die"
+        "goodput": "综合 43.6 (D) · 均 0.42 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
-        "scene": "A5 S1：DP=8 共址 Pure Stock 基线",
+        "scene": "Atlas A5 · 原生基线：8 卡共址社区默认版本",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 51.3% · 0 错",
         "users": "c=32 (4 req/die) · 1536 reqs",
         "utps": "均值 TPOT95 61.6 ms",
-        "goodput": "综合 42.7 (D) · 均 0.42 QPS/die"
+        "goodput": "综合 42.9 (D) · 均 0.42 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · 5P3D_a3_rs_apc_abc6",
+        "scene": "Atlas A3 · 5P+3D Mooncake 8 卡同源（CC-Bench v1.1 c=64）",
+        "ctx": "32K (CC-Bench v1.1)",
+        "sla": "SLA 达标 52.5% · 0 错",
+        "users": "c=64 高峰并发",
+        "utps": "TPOT95 25.1 ms",
+        "goodput": "5.46 QPS · 1.81M tok/MW"
       }
     ],
     "slo_zero_timeout": [
