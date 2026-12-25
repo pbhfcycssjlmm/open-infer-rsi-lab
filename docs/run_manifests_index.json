@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 21,
+  "run_count": 30,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -975,6 +975,253 @@
           "transcription": "peer_markdown_table",
           "run_id": "h800_p2a_mtp_srb"
         }
+      }
+    },
+    "h800_3r_p0_eager_arm1": {
+      "run_id": "h800_3r_p0_eager_arm1",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 17.95,
+        "p1_zipf32_qps_range": [
+          13.22,
+          20.81
+        ],
+        "p1_ttft95_ms_mean": 3117.3,
+        "p1_tpot95_ms_mean": 126.44,
+        "p1_tok_per_mw_mean": 334066.5,
+        "p1_avg_power_w_mean": 1185.2,
+        "p2_4k_qps_mean": 21.36,
+        "p3_snap_qps_mean": 15.71,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p0_eager_arm2": {
+      "run_id": "h800_3r_p0_eager_arm2",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 20.77,
+        "p1_zipf32_qps_range": [
+          19.24,
+          21.86
+        ],
+        "p1_ttft95_ms_mean": 1693.7,
+        "p1_tpot95_ms_mean": 110.74,
+        "p1_tok_per_mw_mean": 384433.5,
+        "p1_avg_power_w_mean": 1204.1,
+        "p2_4k_qps_mean": 20.52,
+        "p3_snap_qps_mean": 15.78,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p1_cg_arm1": {
+      "run_id": "h800_3r_p1_cg_arm1",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 33.09,
+        "p1_zipf32_qps_range": [
+          25.21,
+          37.48
+        ],
+        "p1_ttft95_ms_mean": 2686.2,
+        "p1_tpot95_ms_mean": 69.73,
+        "p1_tok_per_mw_mean": 430271.1,
+        "p1_avg_power_w_mean": 1689.7,
+        "p2_4k_qps_mean": 47.25,
+        "p3_snap_qps_mean": 36.62,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p1_cg_arm2": {
+      "run_id": "h800_3r_p1_cg_arm2",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 40.21,
+        "p1_zipf32_qps_range": [
+          36.2,
+          47.41
+        ],
+        "p1_ttft95_ms_mean": 1629.3,
+        "p1_tpot95_ms_mean": 61.37,
+        "p1_tok_per_mw_mean": 517101.9,
+        "p1_avg_power_w_mean": 1723.3,
+        "p2_4k_qps_mean": 48.62,
+        "p3_snap_qps_mean": 40.62,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p2a_mtp_arm1": {
+      "run_id": "h800_3r_p2a_mtp_arm1",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 34.38,
+        "p1_zipf32_qps_range": [
+          23.07,
+          40.11
+        ],
+        "p1_ttft95_ms_mean": 3294.3,
+        "p1_tpot95_ms_mean": 104.0,
+        "p1_tok_per_mw_mean": 222283.1,
+        "p1_avg_power_w_mean": 1749.4,
+        "p2_4k_qps_mean": 49.71,
+        "p3_snap_qps_mean": 32.38,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p2a_mtp_arm2": {
+      "run_id": "h800_3r_p2a_mtp_arm2",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 43.28,
+        "p1_zipf32_qps_range": [
+          40.39,
+          46.66
+        ],
+        "p1_ttft95_ms_mean": 1647.8,
+        "p1_tpot95_ms_mean": 101.7,
+        "p1_tok_per_mw_mean": 277544.5,
+        "p1_avg_power_w_mean": 1792.8,
+        "p2_4k_qps_mean": 46.78,
+        "p3_snap_qps_mean": 34.56,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p3_control_arm1": {
+      "run_id": "h800_3r_p3_control_arm1",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 29.58,
+        "p1_zipf32_qps_range": [
+          26.33,
+          31.54
+        ],
+        "p1_ttft95_ms_mean": 2684.0,
+        "p1_tpot95_ms_mean": 75.56,
+        "p1_tok_per_mw_mean": 406412.8,
+        "p1_avg_power_w_mean": 1626.1,
+        "p2_4k_qps_mean": 48.6,
+        "p3_snap_qps_mean": 36.25,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p3_control_arm2": {
+      "run_id": "h800_3r_p3_control_arm2",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 43.09,
+        "p1_zipf32_qps_range": [
+          39.06,
+          46.77
+        ],
+        "p1_ttft95_ms_mean": 1496.4,
+        "p1_tpot95_ms_mean": 52.02,
+        "p1_tok_per_mw_mean": 544811.7,
+        "p1_avg_power_w_mean": 1748.0,
+        "p2_4k_qps_mean": 45.53,
+        "p3_snap_qps_mean": 39.83,
+        "total_errors": 0,
+        "fault_leave_ms": []
+      }
+    },
+    "h800_3r_p3_leave_arm2": {
+      "run_id": "h800_3r_p3_leave_arm2",
+      "archived_at_utc": "2026-12-25T01:51:34Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "724dda3",
+      "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+      "image_tag": "vllm_v0.19_cu132_nixl",
+      "topology": "2P2D_nixl_h800",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "rounds": 3,
+        "raw_artifact_verified": true,
+        "p1_zipf32_qps_mean": 41.54,
+        "p1_zipf32_qps_range": [
+          38.92,
+          46.04
+        ],
+        "p1_ttft95_ms_mean": 1761.4,
+        "p1_tpot95_ms_mean": 48.17,
+        "p1_tok_per_mw_mean": 533882.8,
+        "p1_avg_power_w_mean": 1748.9,
+        "p2_4k_qps_mean": 47.69,
+        "p3_snap_qps_mean": 27.95,
+        "total_errors": 0,
+        "fault_leave_ms": [
+          1.4,
+          2.4,
+          3.0
+        ]
       }
     }
   }

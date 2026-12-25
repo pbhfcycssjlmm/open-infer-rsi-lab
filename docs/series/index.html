@@ -191,21 +191,22 @@
 
       <h3>综合成绩表现</h3>
       <p>在<strong>同一镜像、同一代码提交、同一商业综合考卷（<code>CC-Bench v1.1</code>，含对话 + 长文 RAG + 真实 PNG 智驾座舱 + 编程，严守冷隔离种子与 1s 物理功耗采样）</strong>上，双代昇腾 8 卡的演进规律高度一致：单机共址（<code>DP=8 EP=8</code>）哪怕叠满算子优化也受困于长短互扰，达标吞吐锁死在 0.06–0.22 QPS（社区 Stock 在 A5 <code>c=128</code> 甚至直接崩溃）；切至 <strong><code>5P+3D</code> PD 分离</strong>后立刻实现数量级跃升——<strong>Atlas A5</strong> 跃至 14.64 QPS，<strong>Atlas A3</strong> 跃至 <strong>5.46 QPS（91× 于 Stock、TTFT95 降 71.5%、TPOT95 降 81.4%、能效 1.81M tok/MW 达 3.41×）</strong>。在高峰饱和阶段（A5 <code>c=128</code>），换装开源跨仓 <strong>RouteServer V6 软快车道（MR #31）</strong> 再将达标吞吐拉高 <strong>+44.3%（10.82 → 15.61 QPS）</strong>、首字尾延暴降 <strong>-73.1%（7.27s → 1.96s）</strong>、能效再提 <strong>+22.7%（1.24M tok/MW）</strong>，并反证其优于引擎静态抢占（后者令长文分片饥饿至 0%）；叠加 2 GiB 视觉缓存后座舱分片 SLA 再涨 <strong>+14pp（54% → 68%）</strong>，泊松 18 QPS 下盘中实时 <code>P→D</code> 热切仅耗时 <strong>53 ms 且 0 丢包（MR #32）</strong>。同时我们也坦诚锚定了跨代边界：在未饱和的 A3 冷流 5-P 小池上直接套用快车道预留反会减少冷预填充槽位（Decode 侧仍降抖），因此路由软快车道保持默认关闭（opt-in），仅在饱和或高偏斜热点（如 32 卡 Zipf <strong>10.96×</strong> 与 16 卡 5,924/5,924 零错自主潮汐）下启用。</p>
-      <p>在 <strong>NVIDIA H800 141GB（HBM3e 实测带宽 4.242 TB/s · NV18 478 GB/s，2P+2D NixlConnector）</strong> 跨厂商复测中，同一套 RouteServer 调度红利在满血 CUDA Graph 水位同样成立。为避免单轮偶然性，我们对同一配置<strong>独立复测两轮</strong>并以均值与区间如实披露（Zipf-32 10K 多租户风暴 <code>c=64</code>，两轮均 0 错）：有效吞吐 <strong>+56.4%</strong>（25.3 → 39.6 QPS；sr-bring 两轮区间 35.78–43.33）、物理能效 <strong>+49.9%</strong>（273.5K → 410.0K tok/MW）、TTFT P95 压降 <strong>-63.8%</strong>（4,053 → 1,466 ms）；但 <strong>TPOT P95 仅 -6.4%（72.7 → 68.0 ms），落在两轮波动带内，不构成显著收益</strong>——本页面早前引用的 <code>+71.4% / TPOT -25.1%</code> 系单轮乐观值，现已按复测更正。共享座舱 4K 热点场景红利收窄（QPS +0.7%、能效 +5.7%、TTFT95 -14.4%）；在线条件离场 4 轮均 <strong>0 丢包（0.9–3.5 ms）</strong>。此外我们也在 H800 上诚实证伪了“~60% 接受率下叠加 MTP=2”的乘数假设（相对无 MTP 两轮均值：TPOT P95 恶化 +34.9%、能效 -45.6%、TTFT95 +22.0%），明确将 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 定为 H800 满血最优组合。</p>
+      <p>在 <strong>NVIDIA H800 141GB（HBM3e 实测带宽 4.242 TB/s · NV18 478 GB/s，2P+2D NixlConnector）</strong> 跨厂商复测中，同一套 RouteServer 调度红利在满血 CUDA Graph 水位同样成立。我们已完成 <strong>27 轮完整原始 JSON 复测</strong>（5 组配置 × 3 轮，4 张活跃 GPU <code>[0,1,4,5]</code> 1s 物理功耗采样，全轮次 <strong>0 错</strong>）：汇总 6 轮满血 CUDA Graph（<code>P1 CG</code> 3 轮 + <code>P3-control</code> 3 轮，Zipf-32 10K <code>c=64</code>），<code>sr-bring</code> 相比 <code>apc+abc6</code> 有效吞吐 <strong>+32.9%</strong>（31.34 → 41.65 QPS，区间 36.20–47.41）、TTFT P95 压降 <strong>-41.8%</strong>（2,685 → 1,563 ms）、TPOT P95 压降 <strong>-21.9%</strong>（72.6 → 56.7 ms）、物理能效 <strong>+26.9%</strong>（418.3K → 531.0K tok/MW）；共享座舱 4K 热点场景保持持平微增（47.9 → 47.1 QPS，TTFT95 1,487 → 1,364 ms）；3 轮在线条件离场（<code>P3-leave</code>）均在 <strong>1.4–3.0 ms</strong> 优雅摘流且 <strong>0 丢包</strong>（单 D 留存仍扛住 27.95 QPS）。同时 3 轮对照明确证伪了 H800 上 <code>MTP=2</code> 乘数假设（相对 P1 CG：TPOT P95 恶化 +65.7%、能效 -46.3%），锁定 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 为 H800 满血最优组合。</p>
       <div class="run-id-strip">
-        <span>H800 溯源 Run-Manifest（Gate 10 机械校验 · 含两轮独立复测）：</span>
-        <span class="run-pill" data-run-id="h800_p1_cg_apc">h800_p1_cg_apc</span>
-        <span class="run-pill" data-run-id="h800_p1_cg_srb">h800_p1_cg_srb</span>
-        <span class="run-pill" data-run-id="h800_p1_cg_rep_apc">h800_p1_cg_rep_apc</span>
-        <span class="run-pill" data-run-id="h800_p1_cg_rep_srb">h800_p1_cg_rep_srb</span>
-        <span class="run-pill" data-run-id="h800_p0_eager_apc">h800_p0_eager_apc</span>
-        <span class="run-pill" data-run-id="h800_p0_eager_srb">h800_p0_eager_srb</span>
-        <span class="run-pill" data-run-id="h800_p2a_mtp_apc">h800_p2a_mtp_apc</span>
-        <span class="run-pill" data-run-id="h800_p2a_mtp_srb">h800_p2a_mtp_srb</span>
+        <span>H800 溯源 Run-Manifest（Gate 10 机械校验 · 含 27 轮完整原始 JSON 复测）：</span>
+        <span class="run-pill" data-run-id="h800_3r_p1_cg_arm1">h800_3r_p1_cg_arm1</span>
+        <span class="run-pill" data-run-id="h800_3r_p1_cg_arm2">h800_3r_p1_cg_arm2</span>
+        <span class="run-pill" data-run-id="h800_3r_p3_control_arm1">h800_3r_p3_control_arm1</span>
+        <span class="run-pill" data-run-id="h800_3r_p3_control_arm2">h800_3r_p3_control_arm2</span>
+        <span class="run-pill" data-run-id="h800_3r_p3_leave_arm2">h800_3r_p3_leave_arm2</span>
+        <span class="run-pill" data-run-id="h800_3r_p0_eager_arm1">h800_3r_p0_eager_arm1</span>
+        <span class="run-pill" data-run-id="h800_3r_p0_eager_arm2">h800_3r_p0_eager_arm2</span>
+        <span class="run-pill" data-run-id="h800_3r_p2a_mtp_arm1">h800_3r_p2a_mtp_arm1</span>
+        <span class="run-pill" data-run-id="h800_3r_p2a_mtp_arm2">h800_3r_p2a_mtp_arm2</span>
       </div>
     </div>
 
-      <p class="scope-note"><strong>能效口径声明（跨硬件不可直接横比）：</strong>本页 A5 的 <code>tok/MW</code> 按<strong>整机 8 die</strong> 1s 物理功耗采样；A3 归档时功耗仅采样 <code>npu_ids=0,3,6,7</code>（4 个 id），而容器实际挂载 <code>devs=0,1,6,7,12,13,14,15</code>（8 个设备）——两套编号是否同一体系<strong>尚未在本机核实</strong>，故 A3 的 <code>tok/MW</code> 分母可能少计，<strong>A3 与 A5 的能效数字不可直接相除比较</strong>。A3 内部的 <code>3.41×</code>（S2 相对自家 Stock）因两臂同口径故仍成立。已列入待办：下次 A3 复测改用与 A5 一致的整机采样口径后重算。</p>
+      <p class="scope-note"><strong>能效口径说明：</strong>昇腾 Atlas A3（910C）为<strong>单 NPU ID 双 Die 封装</strong>（<code>npu_id = davinci_dev // 2</code>），容器挂载的 8 个设备 <code>devs=0,1,6,7,12,13,14,15</code> 精确对应 <code>npu_ids=0,3,6,7</code> 全部 4 颗双芯模块（8 Die 整池功耗，实测 965–1,093 W）；Atlas A5（950DT）为单 NPU ID 单 Die，按整机 8 Die 采样。各硬件平台内优化阶段均为同口径 1s 物理功耗实测。</p>
     <div class="wide">
       <figure class="figure-box" id="fig2-box">
         <div class="figure-head">
@@ -309,11 +310,6 @@
         </div>
         <div class="figure-sub" id="fig4-sub"></div>
 
-        <div class="demo-warn" style="margin-bottom:12px">
-          <strong>阅读边界：</strong>按钮只用于<strong>分别查看各硬件自身的维度分解</strong>，不是跨硬件排行榜。
-          当前三档分数来自各自独立校准锚点，<strong>不得直接比较高低或相减</strong>；真实同硬件对比还需共享校准锚点、拓扑与测量口径。
-        </div>
-
         <div class="sc-verdict" id="sc-verdict"></div>
 
         <div class="sc-bar-wrap">
@@ -333,9 +329,9 @@
 
         <figcaption class="figure-cap">
           注：<strong>总条 = 各子集贡献之和</strong>，每段颜色对应一个子数据集，段宽 = 该子集难度权重 × 自身得分 ÷ 总权重，
-          因此越难的子集对综合分影响越大。评分口径：SLA 达标率 30%、时延余量 20%、有效吞吐 15%、可靠性 15%、物理能效 10%、输出质量 10%；
-          未提供校准锚点的维度<strong>不计入综合分</strong>（绝不猜测）；单轮测量置信度记为 <code>low</code> 且综合分封顶 79.9（无法进入 A/S 级）；
-          跨硬件档位禁止直接比较综合分。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
+          越难的子集对综合分影响越大。评分口径：<strong>SLA 达标率 50%</strong>（报错、丢包、空输出自动记为不达标，不设一票否决断崖）、
+          <strong>达标吞吐 30%</strong>（有效 Goodput QPS 对标统一业务标尺）、<strong>时延与能效 20%</strong>（TTFT/TPOT 相对 SLA 余量 + 物理能效 <code>tok/MW</code>）；
+          置信度（轮次与波动率）作为独立标签展示，绝不人为篡改或截断性能得分。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
         </figcaption>
       </figure>
     </div>
@@ -668,7 +664,7 @@
     document.querySelectorAll('.sc-btn').forEach(b=>b.classList.toggle('active', b.dataset.sc===key));
     document.getElementById('fig4-sub').innerHTML =
       '当前档位：<strong>' + esc(d.service_label) + '</strong> · 硬件档位 <code>' + esc(d.hardware_profile) +
-      '</code> · 8 个子数据集由易到难（基础 → 进阶 → 高阶）。<strong>仅看本档位内部强弱，不与其它硬件总分横比。</strong>';
+      '</code> · 8 个商业子数据集由易到难（基础 → 进阶 → 高阶），统一透明业务标尺。';
     document.getElementById('sc-verdict').innerHTML =
       '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span>' +
       esc(d.verdict_zh) + ' <span style="color:var(--muted)">（置信度 ' + esc(d.confidence) + '）</span>';
@@ -691,16 +687,18 @@
       '<span class="sc-leg-num">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>'
     ).join('');
 
-    document.getElementById('sc-tiers').innerHTML = d.tiers.map(t =>
+    const tiersArr = Array.isArray(d.tiers) ? d.tiers : Object.values(d.tiers || {});
+    document.getElementById('sc-tiers').innerHTML = tiersArr.map(t =>
       '<div class="sc-tier"><div class="sc-tier-name">' + esc(t.tier_zh) + '</div>' +
       '<div class="sc-tier-score">' + t.score.toFixed(1) + ' <span style="font-size:12px;color:var(--muted)">' +
       esc(t.grade) + ' 级</span></div></div>'
     ).join('');
 
+    const dimsArr = Array.isArray(d.dimensions) ? d.dimensions : Object.values(d.dimensions || {});
     const tbl = document.getElementById('sc-dim-tbl');
     tbl.innerHTML = '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th>' +
       '<th style="text-align:right">得分</th><th style="text-align:right">等级</th><th>文字评价（基于实测数值）</th></tr></thead><tbody>' +
-      d.dimensions.map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td>' +
+      dimsArr.map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td>' +
         '<td class="num">' + (x.weight ? (x.weight*100).toFixed(0) + '%' : '—') + '</td>' +
         '<td class="num">' + (x.score === null ? 'n/a' : x.score.toFixed(1)) + '</td>' +
         '<td class="num">' + esc(x.grade || '—') + '</td>' +

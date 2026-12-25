@@ -164,5 +164,4 @@ flowchart TB
 - **投机模型增训 ROI 边界思辨（避坑指南）**：[云推理时代的外挂投机模型增训：80% 场景为何是伪需求，以及 20% 窄域真需求的量化边界](references/speculative_draft_retraining_roi_and_boundary.md)
 - **前沿投机解码技术储备（按需启用）**：[并行块投机（`dmtp-cf`）与 Draft-Only INT8 KV（`C8_HeadFold`）昇腾实证分析](references/dmtp_cf_and_c8_headfold_speculative_serving.md)
 - **下一代综合评分体系（设计稿）**：[CC-Bench v2：仿 Artificial Analysis 的综合服务能力指数与多维报告](references/cc_bench_v2_composite_scorecard.md)
-- **可用条件下的能力证明（验收口径）**：[不等客户合同，在现有硬件与负载下证明能力](references/capability_proof_under_available_conditions.md)
 - **运维排障手册**：[昇腾推理运维错误码手册](ops_error_code_manual.md)

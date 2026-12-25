@@ -119,17 +119,17 @@ class TestScriptRegistryAndArchive(unittest.TestCase):
             (root / "docs" / "series" / "bad.html").write_text('<div data-run-id="r_missing">bad</div>', encoding="utf-8")
             self.assertEqual(audit_run_id_provenance(root)[0]["check"], "UNVERIFIED_RUN_ID_CITATION")
 
-            # Item 4: scratch hygiene archives stale *.sh and marks logs read-only while keeping SSH shims
+            # Item 4: scratch hygiene archives stale *.sh and marks logs read-only while honoring keep_names
             sdir = root / "scratch"
             sdir.mkdir()
             (sdir / "old_tmp.sh").write_text("#!/bin/sh\necho old\n", encoding="utf-8")
-            (sdir / "a5_ssh.sh").write_text("#!/bin/sh\necho keep\n", encoding="utf-8")
+            (sdir / "keep_helper.sh").write_text("#!/bin/sh\necho keep\n", encoding="utf-8")
             (sdir / "note.log").write_text("log", encoding="utf-8")
-            rep = audit_and_clean_scratch(sdir, max_age_days=0, apply=True)
+            rep = audit_and_clean_scratch(sdir, max_age_days=0, apply=True, keep_names={"keep_helper.sh"})
             self.assertEqual(rep["stale_scripts"], ["old_tmp.sh"])
             self.assertTrue(Path(rep["archived_tar"]).is_file())
             self.assertFalse((sdir / "old_tmp.sh").exists())
-            self.assertTrue((sdir / "a5_ssh.sh").exists())
+            self.assertTrue((sdir / "keep_helper.sh").exists())
             self.assertEqual(rep["readonly_marked"], 1)
 
 

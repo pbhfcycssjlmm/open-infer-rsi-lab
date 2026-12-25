@@ -323,26 +323,25 @@ def audit_run_id_provenance(repo_root: Path) -> list[dict[str, Any]]:
     return issues
 
 
-_KEEP_SCRATCH_NAMES = {"a5_ssh.sh", "_ap_all.sh", "_ap_a3.sh"}
-
-
 def audit_and_clean_scratch(
     scratch_dir: Path | str,
     *,
     max_age_days: int = 7,
     apply: bool = False,
+    keep_names: "set[str] | frozenset[str] | None" = None,
 ) -> dict[str, Any]:
     """Audit or archive+clean stale ad-hoc scripts in local scratch/ and mark retained data read-only."""
     import tarfile, time
 
     sdir = Path(scratch_dir)
+    keep = set(keep_names) if keep_names else set()
     if not sdir.is_dir():
         return {"ok": True, "scratch_dir": str(sdir), "stale_scripts": [], "archived_tar": "", "readonly_marked": 0}
     cutoff = time.time() - max(0, max_age_days) * 86400
     stale: list[Path] = []
     retained_ro: list[Path] = []
     for p in sorted(sdir.iterdir()):
-        if not p.is_file() or p.name in _KEEP_SCRATCH_NAMES or p.name.startswith("_archived_"):
+        if not p.is_file() or p.name in keep or p.name.startswith("_archived_"):
             continue
         if p.suffix in (".sh", ".py") and p.stat().st_mtime <= cutoff:
             stale.append(p)
