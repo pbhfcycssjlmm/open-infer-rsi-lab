@@ -119,7 +119,9 @@ class TestCCStageScore(unittest.TestCase):
         self.assertEqual(out["output_tokens"], 3)
         parts = captured[0]["messages"][0]["content"]
         self.assertIsInstance(parts, list)
-        self.assertTrue(parts[0]["image_url"]["url"].startswith("data:image/png;base64,"))
+        # Prefix hygiene: shared text precedes dynamic vision image frame
+        self.assertEqual(parts[0]["type"], "text")
+        self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/png;base64,"))
 
     def test_calibrated_longctx_prompts_stay_within_32k_context_budget(self) -> None:
         sub = LADDER_BY_ID["adv_longctx_rag"]
@@ -130,6 +132,36 @@ class TestCCStageScore(unittest.TestCase):
             self.assertGreater(words, 10000)
             self.assertLess(words, 20000)
             self.assertLess(len(r.prompt), 120000)
+
+    def test_mixed_interference_rotates_four_distinct_long_prefixes(self) -> None:
+        sub = LADDER_BY_ID["high_mixed_interference"]
+        reqs = runner.build_subdataset_requests(sub, 16, seed=7, prefix_tag="MEAS")
+        long_keys = {r.shared_prefix_key for r in reqs if ":mix_long:" in r.shared_prefix_key}
+        self.assertEqual(len(long_keys), 4)
+
+    def test_markdown_rules_and_tables_not_flagged_degenerate(self) -> None:
+        from infer_rsi.bench.proofs import audit_output_quality, is_degenerate_output
+
+        md = (
+            "## Raft Leader Election\n"
+            "----------------------------------------\n"
+            "| Field | Value |\n"
+            "| ----- | ----- |\n"
+            "| Term  | 1     |\n"
+            "──────────────────────────────\n"
+            "│ a │ b │ c │ d │ e │ f │ g │ h │ i │ j │ k │ l │\n"
+            "Nodes transition cleanly when heartbeat timeouts expire."
+        )
+        self.assertFalse(is_degenerate_output(md))
+        self.assertEqual(audit_output_quality([md])["degenerate_ratio"], 0.0)
+        self.assertTrue(is_degenerate_output("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+
+    def test_infer_num_dies_handles_6p2d_and_fails_closed(self) -> None:
+        self.assertEqual(runner.infer_num_dies("atlas_a5_950dt_8die", "6P2D_urma"), 8)
+        self.assertEqual(runner.infer_num_dies("custom_hw", "6p2d_urma"), 8)
+        self.assertEqual(runner.infer_num_dies("nvidia_h800", "2P+2D_nixl"), 4)
+        with self.assertRaises(ValueError):
+            runner.infer_num_dies("unknown_hw", "unknown_topo")
 
 
 if __name__ == "__main__":

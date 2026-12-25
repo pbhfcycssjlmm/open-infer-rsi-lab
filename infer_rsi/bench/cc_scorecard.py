@@ -134,25 +134,16 @@ def grade_for(score: float) -> str:
     return "D"
 
 
+def _fmt1(v: float) -> str:
+    """Half-up 1-decimal formatter matching JavaScript Number.prototype.toFixed(1)."""
+    from decimal import Decimal, ROUND_HALF_UP
+
+    return str(Decimal(str(v)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
 def score_sla(m: SubMeasurement) -> float:
     """SLA pass rate (0-100). Errors, dropped packets & degenerate outputs fail SLA."""
     return _clamp(m.sla_pass_rate * 100.0)
-
-
-def score_latency(m: SubMeasurement, sub: SubDataset) -> float:
-    """Smooth latency headroom vs SLA: <=0.5x -> 100, 1.0x -> 50, >=2.0x -> 0."""
-    if m.ttft_p95_ms <= 0 and m.tpot_p95_ms <= 0:
-        return 0.0
-    ttft_r = m.ttft_p95_ms / max(sub.ttft_sla_ms, 1e-6) if m.ttft_p95_ms > 0 else 0.0
-    tpot_r = m.tpot_p95_ms / max(sub.tpot_sla_ms, 1e-6) if m.tpot_p95_ms > 0 else 0.0
-    worst = max(ttft_r, tpot_r)
-    if worst <= 0.5:
-        return 100.0
-    if worst <= 1.0:
-        return _clamp(100.0 - (worst - 0.5) * 100.0)
-    if worst >= 2.0:
-        return 0.0
-    return _clamp(50.0 * (2.0 - worst))
 
 
 def _half_sat(val: float, ref: float) -> float:
@@ -160,11 +151,6 @@ def _half_sat(val: float, ref: float) -> float:
     if val <= 0.0 or ref <= 0.0:
         return 0.0
     return _clamp(100.0 * val / (val + ref))
-
-
-def score_sla_experience(m: SubMeasurement, sub: SubDataset) -> float:
-    """Pillar 1 (60%): 80% SLA pass rate + 20% latency headroom vs SLA."""
-    return _clamp(0.80 * score_sla(m) + 0.20 * score_latency(m, sub))
 
 
 def score_throughput(
@@ -258,11 +244,11 @@ def _dim_verdict_zh(dim: str, score: float | None, rows: list[dict[str, Any]]) -
     worst = min(valid, key=lambda r: r["dimensions"][dim])
     best = max(valid, key=lambda r: r["dimensions"][dim])
     if worst["sub_id"] == best["sub_id"]:
-        return f"{DIM_ZH[dim]}整体{band}（{score:.1f} 分），各子集表现均衡。"
+        return f"{DIM_ZH[dim]}整体{band}（{_fmt1(score)} 分），各子集表现均衡。"
     return (
-        f"{DIM_ZH[dim]}整体{band}（{score:.1f} 分）；最强在「{best['name_zh']}」"
-        f"（{best['dimensions'][dim]:.1f} 分），最弱在「{worst['name_zh']}」"
-        f"（{worst['dimensions'][dim]:.1f} 分）。"
+        f"{DIM_ZH[dim]}整体{band}（{_fmt1(score)} 分）；最强在「{best['name_zh']}」"
+        f"（{_fmt1(best['dimensions'][dim])} 分），最弱在「{worst['name_zh']}」"
+        f"（{_fmt1(worst['dimensions'][dim])} 分）。"
     )
 
 
@@ -341,13 +327,13 @@ def build_scorecard(
     total_reqs = sum(int(r["measured"]["total_requests"]) for r in rows)
     spread = strongest["sub_score"] - weakest["sub_score"]
     range_zh = (
-        f"各子集表现均衡（均在 {weakest['sub_score']:.1f} 分附近）。"
+        f"各子集表现均衡（均在 {_fmt1(weakest['sub_score'])} 分附近）。"
         if spread < 0.05
-        else f"最强子集「{strongest['name_zh']}」{strongest['sub_score']:.1f} 分，"
-        f"最弱子集「{weakest['name_zh']}」{weakest['sub_score']:.1f} 分。"
+        else f"最强子集「{strongest['name_zh']}」{_fmt1(strongest['sub_score'])} 分，"
+        f"最弱子集「{weakest['name_zh']}」{_fmt1(weakest['sub_score'])} 分。"
     )
     verdict = (
-        f"综合服务能力指数 {composite:.1f} 分（{grade_for(composite)} 级 · "
+        f"综合服务能力指数 {_fmt1(composite)} 分（{grade_for(composite)} 级 · "
         f"总计 {total_reqs} 请求、报错 {total_errs} 次 · 置信度 {overall_conf}）。" + range_zh
     )
     return {
@@ -449,16 +435,17 @@ def compare_scorecards(base: dict[str, Any], cand: dict[str, Any]) -> dict[str, 
         }
         for sid in shared_ids
     }
-    per_dim = {
-        dim: {
-            "name_zh": DIM_ZH[dim],
-            "base": base["dimensions"][dim]["score"],
-            "cand": cand["dimensions"][dim]["score"],
-            "delta": round(cand["dimensions"][dim]["score"] - base["dimensions"][dim]["score"], 2),
-        }
-        for dim in DIMENSIONS
-        if dim in base["dimensions"] and dim in cand["dimensions"]
-    }
+    per_dim = {}
+    for dim in DIMENSIONS:
+        if dim in base["dimensions"] and dim in cand["dimensions"]:
+            b_sc = base["dimensions"][dim]["score"]
+            c_sc = cand["dimensions"][dim]["score"]
+            per_dim[dim] = {
+                "name_zh": DIM_ZH[dim],
+                "base": b_sc,
+                "cand": c_sc,
+                "delta": None if (b_sc is None or c_sc is None) else round(c_sc - b_sc, 2),
+            }
     scope_zh = (
         f"跨硬件同尺子横向对照（{base['hardware_profile']} vs {cand['hardware_profile']}，请注意节点卡数与功耗差异）"
         if cross_hw

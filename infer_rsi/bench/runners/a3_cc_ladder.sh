@@ -99,34 +99,25 @@ echo "READY_A3_${RUN_ID}"
 '
 
 RESET_URLS="http://127.0.0.1:${PORT}"
-if [ "$MODE" = "pd_5p3d" ]; then
+if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]; then
   RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(8)))")"
   RS_ROOT="/tmp/rs_a3_${RUN_ID}"; rm -rf "$RS_ROOT"; mkdir -p "$RS_ROOT/config/pipelines" "$RS_ROOT/logs"
   cp -a "$RS_KIT/etc/rs_deploy/pipelines/." "$RS_ROOT/config/pipelines/"
   cp "$RS_KIT/etc/rs_deploy/anthropic_error_type_config.yaml" "$RS_KIT/etc/rs_deploy/metrics_config_vllm_0.11.0.yaml" "$RS_ROOT/config/"
-  P5="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4))"
-  D3="b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+  if [ "$MODE" = "pd_6p2d" ]; then
+    P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4)),b2#127.0.0.1:$((BASE_PORT+5))"
+    D_LIST="d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+  elif [ "$MODE" = "pd_4p4d" ]; then
+    P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3))"
+    D_LIST="b1#127.0.0.1:$((BASE_PORT+4)),b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+  else
+    P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4))"
+    D_LIST="b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+  fi
   "$RS_KIT/bin/rs-config-tool" -name "rs_${RUN_ID}" -template "$RS_KIT/etc/rs_deploy/route-server-template.yaml" -target "$RS_ROOT" \
     -host 127.0.0.1 -port "$PORT" -infer-mode PD -infer-module-version pipeline -static-infos "max_num_seqs#64,api_server_count#1" \
-    -prefills "$P5" -decodes "$D3" -log-file-path "$RS_ROOT/logs/route-server.log" >/dev/null
-  python3 - "$RS_ROOT" "$RS_MODE" <<'PY'
-import pathlib, re, sys
-root, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
-p = root / "config/pipelines/pd_separate.yaml"
-p.write_text(p.read_text().replace("- prefill_prepare_request\n", "- prefill_prepare_request\n          - vllm_ascend_prepare_request\n", 1).replace("type: default_fail", "type: vllm_ascend_fail"))
-m = root / "config/metrics_config_vllm_0.11.0.yaml"; m.write_text(m.read_text().replace("collect_from_uniq_ip: true", "collect_from_uniq_ip: false"))
-c = root / "config/route-server.yaml"; t = c.read_text()
-for pat in (r'(remote-schedule:\n\s+enabled:\s*)true', r'(fake-request:\n\s+enable:\s*)true', r'(enable-trace-token-log:\s*)true'):
-    t = re.sub(pat, r'\1false', t)
-t = re.sub(r'(level:\s*)info', r'\1warn', t)
-if mode == "apc_abc6":
-    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: apc\n    - instance-role: decode\n      scheduler-name: abc6\n  remote-schedule:"
-elif mode == "sr_bring_a3_tuned":
-    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 2\n        backup-depth: 2\n        max-token-slack: 8192\n        short-prompt-max-load: 8192\n        express-lane-ratio: 0.20\n        express-overflow-load: 24000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 2\n        backup-depth: 2\n  remote-schedule:"
-else:
-    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n        max-token-slack: 30000\n        short-prompt-max-load: 32000\n        express-lane-ratio: 0.40\n        express-overflow-load: 120000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n  remote-schedule:"
-t, n = re.subn(r'  schedulers:\n.*?\n  remote-schedule:', sched, t, flags=re.S); assert n == 1; c.write_text(t)
-PY
+    -prefills "$P_LIST" -decodes "$D_LIST" -log-file-path "$RS_ROOT/logs/route-server.log" >/dev/null
+  python3 -m infer_rsi.ops.rs_config_patch "$RS_ROOT" "$RS_MODE"
   ENV_ROUTE_SERVER_CONFIG_PATH="$RS_ROOT/config" ENV_ROUTE_SERVER_LOG_PATH="$RS_ROOT/logs" "$RS_BIN" > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
   RS_PID=$!
   for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/cluster/tidal-rebind/status" >/dev/null 2>&1 && break; sleep 0.5; done
@@ -135,16 +126,16 @@ fi
 
 if [ "${BENCH_MODE:-}" = "cc_v2" ]; then
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
-    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a3_910c_8die"
+    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a3_910c_8die" --num-dies 8
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
-    --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-16}"
-    --rounds "${CCV2_ROUNDS:-2}" --warmup "${CCV2_WARMUP:-4}"
+    --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-0}"
+    --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-4}"
+    --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-24}"
     --power-source npu --chip-tag "Ascend910" --npu-ids "$NPU_IDS"
     --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
   IFS="," read -r -a _RU_ARR <<< "$RESET_URLS"
   for _ru in "${_RU_ARR[@]}"; do [ -n "$_ru" ] && CCV2_ARGS+=(--reset-url "$_ru"); done
   [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")
-  [ -n "${REBIND_INSTANCE:-}" ] && CCV2_ARGS+=(--rebind-admin-url "http://127.0.0.1:${PORT}" --rebind-instance "$REBIND_INSTANCE" --rebind-port "$REBIND_PORT" --rebind-from-role "${REBIND_FROM:-prefill}" --rebind-to-role "${REBIND_TO:-decode}")
   python3 -m infer_rsi.bench.cc_stage_score "${CCV2_ARGS[@]}"
 else
   EXTRA_SWEEP=()

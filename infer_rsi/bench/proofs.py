@@ -27,7 +27,7 @@ _HARNESS_REL_FILES: tuple[str, ...] = (
     "ledger.py",
     "proofs.py",
 )
-_REPEAT_CHAR_RE = re.compile(r"(.)\1{23,}")
+_REPEAT_CHAR_RE = re.compile(r"([^\s\-=_─━═*#|│+~`])\1{23,}")
 
 
 @dataclass(frozen=True)
@@ -156,10 +156,23 @@ def _is_repetitive(text: str) -> bool:
         return True
     tokens = text.split()
     if len(tokens) >= 24:
-        ngrams = Counter(tuple(tokens[i : i + 4]) for i in range(len(tokens) - 3))
+        ngrams = Counter(
+            tuple(tokens[i : i + 4])
+            for i in range(len(tokens) - 3)
+            if any(any(ch.isalnum() for ch in w) for w in tokens[i : i + 4])
+        )
         if ngrams and ngrams.most_common(1)[0][1] >= 6:
             return True
     return False
+
+
+def is_degenerate_output(text: str) -> bool:
+    """Single shared degeneracy check: empty, corrupted unicode/null, or non-formatting loop."""
+    if not (text or "").strip():
+        return True
+    if "\ufffd" in text or "\x00" in text:
+        return True
+    return _is_repetitive(text)
 
 
 def audit_output_quality(texts: Sequence[str]) -> dict[str, Any]:
@@ -170,10 +183,7 @@ def audit_output_quality(texts: Sequence[str]) -> dict[str, Any]:
     empty = sum(1 for t in texts if not (t or "").strip())
     corrupted = sum(1 for t in texts if ("\ufffd" in (t or "") or "\x00" in (t or "")))
     repetitive = sum(1 for t in texts if _is_repetitive(t or ""))
-    bad_idx = {
-        i for i, t in enumerate(texts)
-        if not (t or "").strip() or "\ufffd" in (t or "") or "\x00" in (t or "") or _is_repetitive(t or "")
-    }
+    bad_idx = {i for i, t in enumerate(texts) if is_degenerate_output(t or "")}
     return {
         "total": total,
         "empty": empty,

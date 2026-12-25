@@ -341,14 +341,6 @@ FLAGSHIP_UPSTREAM_ENTRIES: tuple[UpstreamPREntry, ...] = (
         url="https://gitcode.com/Ascend/torchair/issues/1148",
     ),
     UpstreamPREntry(
-        repo="vllm-project/router",
-        number=741,
-        layer="L2",
-        title="State-Asymmetric Bounded Prefix Affinity & SR-BRing Warm-Shadow Policy RFC",
-        state=UpstreamPRState.RFC_PROPOSAL,
-        url="https://github.com/vllm-project/router/issues/741",
-    ),
-    UpstreamPREntry(
         repo="Ascend/pytorch",
         number=216,
         layer="L3",

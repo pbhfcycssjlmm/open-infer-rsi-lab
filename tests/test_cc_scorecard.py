@@ -18,9 +18,7 @@ from infer_rsi.bench.cc_scorecard import (
     confidence_for,
     grade_for,
     score_efficiency,
-    score_latency,
     score_sla,
-    score_sla_experience,
     score_subdataset,
     score_throughput,
 )
@@ -49,15 +47,6 @@ def _meas(sub_id: str, **kw) -> SubMeasurement:
 
 
 class TestScoringPrimitives(unittest.TestCase):
-    def test_smooth_latency_ramp_has_no_cliff(self) -> None:
-        sub = LADDER_BY_ID["basic_short_chat"]
-        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 0.5, tpot_p95_ms=sub.tpot_sla_ms * 0.5), sub), 100.0)
-        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub), 50.0)
-        # Slightly over SLA degrades smoothly rather than cliffing to 0
-        slight_over = score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 1.1, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub)
-        self.assertGreater(slight_over, 40.0)
-        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 2.1), sub), 0.0)
-
     def test_errors_affect_sla_smoothly_without_cliff_zero(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
         # 1 error out of 200 -> 99.5% SLA pass rate -> high score, not cliff-zero
@@ -87,13 +76,6 @@ class TestScoringPrimitives(unittest.TestCase):
         row = score_subdataset(sub, m)
         self.assertIsNone(row["dimensions"]["efficiency"])
         self.assertGreater(row["sub_score"], 50.0)
-
-    def test_sla_experience_combines_sla_and_latency_headroom(self) -> None:
-        sub = LADDER_BY_ID["basic_short_chat"]
-        fast = score_sla_experience(_meas(sub.sub_id, sla_pass_rate=1.0, ttft_p95_ms=sub.ttft_sla_ms * 0.4, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub)
-        border = score_sla_experience(_meas(sub.sub_id, sla_pass_rate=1.0, ttft_p95_ms=sub.ttft_sla_ms, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub)
-        self.assertEqual(fast, 100.0)
-        self.assertEqual(border, 90.0)
 
     def test_confidence_is_decoupled_from_score(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
@@ -184,6 +166,21 @@ class TestScorecard(unittest.TestCase):
         cmp_same = compare_scorecards(a5_base, a5)
         self.assertFalse(cmp_same["cross_hardware"])
         self.assertIn("同硬件", cmp_same["verdict_zh"])
+
+    def test_compare_scorecards_handles_unsampled_none_efficiency(self) -> None:
+        base = self._card(tok_per_mw=0.0, effective_goodput_qps=8.0)
+        cand = self._card(tok_per_mw=0.0, effective_goodput_qps=16.0)
+        cmp_res = compare_scorecards(base, cand)
+        self.assertIsNone(cmp_res["per_dimension"]["efficiency"]["base"])
+        self.assertIsNone(cmp_res["per_dimension"]["efficiency"]["cand"])
+        self.assertIsNone(cmp_res["per_dimension"]["efficiency"]["delta"])
+        self.assertGreater(cmp_res["composite_delta"], 0.0)
+
+    def test_half_up_rounding_matches_js_tofixed1(self) -> None:
+        from infer_rsi.bench.cc_scorecard import _fmt1
+
+        self.assertEqual(_fmt1(81.25), "81.3")
+        self.assertEqual(_fmt1(95.05), "95.1")
 
 
 if __name__ == "__main__":

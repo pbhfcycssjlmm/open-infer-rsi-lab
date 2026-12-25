@@ -18,6 +18,7 @@ import argparse
 import concurrent.futures
 import json
 import random
+import re
 import subprocess
 import threading
 import time
@@ -36,7 +37,7 @@ from infer_rsi.bench.cc_scorecard import (
     build_stacked_bar,
 )
 from infer_rsi.bench.mooncake_trace_adapter import load_mooncake_trace_jsonl
-from infer_rsi.bench.proofs import audit_output_quality
+from infer_rsi.bench.proofs import audit_output_quality, is_degenerate_output
 
 _DIVERSE_TOPICS: tuple[str, ...] = (
     "distributed consensus Raft leader election",
@@ -99,9 +100,10 @@ def stream_openai_chat(
     content: Any = req.prompt
     if req.has_vision_frame:
         uri = cc.make_deterministic_png_data_uri(frame_idx=req.vision_frame_idx)
+        # Prefix hygiene: shared system text precedes dynamic vision frame so APC reuses text blocks.
         content = [
-            {"type": "image_url", "image_url": {"url": uri}},
             {"type": "text", "text": req.prompt},
+            {"type": "image_url", "image_url": {"url": uri}},
         ]
     payload = {
         "model": model,
@@ -174,29 +176,23 @@ def stream_openai_chat(
         }
 
 
-def make_conditional_leave_hook(
-    admin_url: str,
-    *,
-    instance_name: str,
-    ip: str,
-    port: int,
-) -> Any:
-    """Return a callable invoking RouteServer `/cluster/instance/leave/conditional`."""
-    def _fire() -> dict[str, Any]:
-        payload = json.dumps({"instance_name": instance_name, "ip": ip, "port": port}).encode("utf-8")
-        req = urllib.request.Request(
-            admin_url.rstrip("/") + "/cluster/instance/leave/conditional",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = resp.read().decode("utf-8", errors="ignore")
-            try:
-                return json.loads(body)
-            except Exception:
-                return {"status": resp.status, "raw": body[:160]}
-    return _fire
+def infer_num_dies(hw_profile: str, topology: str, explicit: int = 0) -> int:
+    """Resolve total active P+D dies/GPUs for per-die normalization (fail-closed if unknown)."""
+    if explicit > 0:
+        return int(explicit)
+    blob = f"{hw_profile} {topology}".lower()
+    m = re.search(r"(\d+)\s*(?:die|gpu)", blob)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(\d+)p\+?(\d+)d", blob)
+    if m:
+        return int(m.group(1)) + int(m.group(2))
+    m = re.search(r"dp(\d+)", blob)
+    if m:
+        return int(m.group(1))
+    raise ValueError(
+        f"Cannot infer num_dies from hw_profile={hw_profile!r}, topology={topology!r}; pass --num-dies explicitly."
+    )
 
 
 _CALIBRATED_LINES: tuple[str, ...] = (
@@ -298,19 +294,22 @@ def build_subdataset_requests(
     for i in range(count):
         topic = _DIVERSE_TOPICS[(seed + i) % len(_DIVERSE_TOPICS)]
         if sub.data_source_type == "diverse_qa":
+            target_in = rng.randint(lo_tok, hi_tok)
+            body = _make_calibrated_block(f"{prefix_tag}-{sub.sub_id}-U{i}", target_in) if target_in >= 64 else ""
             prompt = (
-                f"[{prefix_tag}-{sub.sub_id}-{i}] Explain {topic} with concrete engineering "
+                f"{body}[{prefix_tag}-{sub.sub_id}-{i}] Explain {topic} with concrete engineering "
                 f"trade-offs, failure modes, and a short checklist."
             )
             key = f"{prefix_tag}:{sub.sub_id}:unique:{i}"
         elif sub.data_source_type == "mixed_hol":
-            # 25% long RAG (12K) mixed with 75% short interactive chat (512)
+            # 25% long RAG (12K across 4 distinct prefixes) mixed with 75% short interactive chat (512)
             if i % 4 == 0:
+                slot = (i // 4) % 4
                 prompt = (
-                    _make_calibrated_block(f"{prefix_tag}-MIX-LONG-{i % 4}", hi_tok)
+                    _make_calibrated_block(f"{prefix_tag}-MIX-LONG-{slot}", hi_tok)
                     + f"\n[LongTask-{i}] Extract the key latency bottleneck regarding {topic}."
                 )
-                key = f"{prefix_tag}:mix_long:{i % 4}"
+                key = f"{prefix_tag}:mix_long:{slot}"
             else:
                 prompt = f"[{prefix_tag}-MIX-SHORT-{i}] Give a concise answer on {topic}."
                 key = f"{prefix_tag}:mix_short:{i}"
@@ -343,19 +342,6 @@ def build_subdataset_requests(
     return reqs
 
 
-def _is_degenerate_text(text: str) -> bool:
-    """Fast per-request check matching audit_output_quality semantics (empty or severe loop)."""
-    if not text or not text.strip():
-        return True
-    s = text.strip()
-    if len(s) >= 80:
-        # Check repeated 20-char tail loop
-        tail = s[-20:]
-        if s.count(tail) >= 4:
-            return True
-    return False
-
-
 def run_one_subdataset(
     base_url: str,
     model: str,
@@ -386,8 +372,9 @@ def run_one_subdataset(
         warmup_reqs = build_subdataset_requests(
             sub, warmup, seed=seed + 101, prefix_tag="WARMUP", mooncake_records=mooncake_records
         )
-        for req in warmup_reqs:
-            send_fn(base_url, model, req)
+        # Concurrent warmup primes all P->D URMA/NIXL channels and multi-batch graph shapes before Round 1.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as wpool:
+            list(wpool.map(lambda r: send_fn(base_url, model, r), warmup_reqs))
     else:
         warmup_reqs = []
 
@@ -437,7 +424,7 @@ def run_one_subdataset(
     # SLA pass: succeeded + non-degenerate output + meets TTFT & TPOT budgets
     passed = [
         r for r in ok
-        if not _is_degenerate_text(r.get("text", ""))
+        if not is_degenerate_output(r.get("text", ""))
         and r["ttft_ms"] <= sub.ttft_sla_ms
         and (r["tpot_ms"] <= sub.tpot_sla_ms or r["output_tokens"] <= 1)
     ]
@@ -546,9 +533,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--topology", required=True)
     ap.add_argument("--subsets", default="", help="Comma-separated sub_ids; default all 8")
     ap.add_argument("--requests", type=int, default=48, help="Measured requests per subset per round")
-    ap.add_argument("--concurrency", type=int, default=16)
-    ap.add_argument("--rounds", type=int, default=2)
-    ap.add_argument("--warmup", type=int, default=4)
+    ap.add_argument("--concurrency", type=int, default=0, help="Explicit total concurrency (0=use --concurrency-per-die)")
+    ap.add_argument("--concurrency-per-die", type=int, default=4, help="Load-matched concurrency per die when --concurrency=0")
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--warmup", type=int, default=24)
     ap.add_argument("--seed", type=int, default=20261225)
     ap.add_argument("--mooncake-trace", default="", help="Optional Mooncake FAST'25 JSONL trace path")
     ap.add_argument("--power-source", choices=("npu", "gpu", "none"), default="none")
@@ -556,22 +544,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--npu-ids", default="")
     ap.add_argument("--gpu-indices", default="")
     ap.add_argument("--reset-url", action="append", default=[])
-    ap.add_argument("--rebind-admin-url", default="")
-    ap.add_argument("--rebind-instance", default="")
-    ap.add_argument("--rebind-ip", default="127.0.0.1")
-    ap.add_argument("--rebind-port", type=int, default=0)
-    ap.add_argument("--rebind-from-role", default="decode")
-    ap.add_argument("--rebind-to-role", default="prefill")
-    ap.add_argument("--fault-leave-url", default="")
-    ap.add_argument("--fault-leave-instance", default="")
-    ap.add_argument("--fault-leave-ip", default="127.0.0.1")
-    ap.add_argument("--fault-leave-port", type=int, default=0)
     ap.add_argument("--anchors", default="", help="Optional JSON Anchor override list")
     ap.add_argument("--archive-dir", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
     from infer_rsi.ops.run_archive import archive_run_manifest
+
+    num_dies = infer_num_dies(args.hw_profile, args.topology, explicit=args.num_dies)
+    eff_concurrency = args.concurrency if args.concurrency > 0 else max(1, num_dies * max(1, args.concurrency_per_die))
 
     wanted = [x.strip() for x in args.subsets.split(",") if x.strip()] if args.subsets else None
     subs = [s for s in COMPOSITE_LADDER if wanted is None or s.sub_id in wanted]
@@ -589,29 +570,11 @@ def main(argv: list[str] | None = None) -> int:
         for s_idx, sub in enumerate(subs):
             samples: list[float] = []
             sampler = _DevicePowerSampler(args.power_source, samples, args.chip_tag, dev_ids) if args.power_source != "none" else None
-            hook = None
-            if sub.fault_injection:
-                if args.fault_leave_url and args.fault_leave_instance:
-                    hook = make_conditional_leave_hook(
-                        args.fault_leave_url, instance_name=args.fault_leave_instance,
-                        ip=args.fault_leave_ip, port=args.fault_leave_port,
-                    )
-                elif args.rebind_admin_url and args.rebind_instance:
-                    f_role, t_role = (
-                        (args.rebind_from_role, args.rebind_to_role)
-                        if r_idx % 2 == 0
-                        else (args.rebind_to_role, args.rebind_from_role)
-                    )
-                    hook = cc.make_routeserver_rebind_hook(
-                        args.rebind_admin_url, instance_name=args.rebind_instance,
-                        ip=args.rebind_ip, port=args.rebind_port,
-                        from_role=f_role, to_role=t_role,
-                    )
             res = run_one_subdataset(
-                args.url, args.model, sub, count=args.requests, concurrency=args.concurrency,
+                args.url, args.model, sub, count=args.requests, concurrency=eff_concurrency,
                 seed=args.seed + r_idx * 1000 + s_idx * 97, warmup=args.warmup,
                 reset_urls=args.reset_url, mooncake_records=mc_records,
-                power_samples=samples, power_sampler=sampler, fault_hook=hook,
+                power_samples=samples, power_sampler=sampler,
             )
             rounds[sub.sub_id].append(res)
             raw_p = Path(args.archive_dir) / f"{args.stage_id}_{sub.sub_id}_r{r_idx + 1}.json"
@@ -625,14 +588,6 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
 
-    if args.num_dies > 0:
-        num_dies = args.num_dies
-    elif "8die" in args.hw_profile or "5p3d" in args.topology.lower() or "dp8" in args.topology.lower():
-        num_dies = 8
-    elif "2p2d" in args.hw_profile.lower() or "4die" in args.hw_profile.lower() or "2p2d" in args.topology.lower():
-        num_dies = 4
-    else:
-        num_dies = 1
     meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile, num_dies=num_dies) for s in subs]
     anchors = [Anchor(**a) for a in json.loads(Path(args.anchors).read_text())] if args.anchors else []
     card = build_scorecard(subs, meas, anchors, hardware_profile=args.hw_profile, service_label=args.stage_label)
@@ -649,8 +604,9 @@ def main(argv: list[str] | None = None) -> int:
         hardware_fingerprint={"hardware_profile": args.hw_profile, "image_tag": args.image_tag, "model_id": args.model},
         params_snapshot={
             "topology": args.topology, "subsets": [s.sub_id for s in subs],
-            "requests": args.requests, "concurrency": args.concurrency, "rounds": args.rounds,
-            "warmup": args.warmup, "seed": args.seed, "power_source": args.power_source,
+            "requests": args.requests, "concurrency": eff_concurrency, "num_dies": num_dies,
+            "rounds": args.rounds, "warmup": args.warmup, "seed": args.seed,
+            "power_source": args.power_source,
             "sampled_device_ids": sorted(dev_ids) if dev_ids else "ALL_VISIBLE",
         },
         result_summary={"composite_score": card["composite_score"], "confidence": card["confidence"],

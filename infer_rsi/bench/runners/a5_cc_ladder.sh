@@ -13,14 +13,15 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_rounds","ccv2_warmup","mooncake_trace"):
+for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
 )"
 
 CNAME="ccbench-a5-${NODE_ID}-${RUN_ID}"
-HOST_IP="$(ip -4 -o addr show | awk '$4 ~ /^192\.168\./ {split($4,a,"/"); print a[1]; exit}')"
+HOST_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || hostname -I 2>/dev/null | awk '{print $1}' || echo 127.0.0.1)"
+[ -n "$HOST_IP" ] || HOST_IP="127.0.0.1"
 RS_PID=""
 cleanup() {
   [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }
@@ -90,11 +91,11 @@ else
   PORTS=()
   for i in 0 1 2 3 4 5 6 7; do
     p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT-1000+i*10))
-    if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; lmh=0; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
-    elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; lmh=1; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
-    else role=kv_consumer; eid="d$((i-6))"; lmh=1; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
+    if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
+    elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
+    else role=kv_consumer; eid="d$((i-6))"; lmh=1; kvonly=0; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"engine_id\":\"${RUN_ID}_${eid}\",\"kv_connector_extra_config\":{\"transfer_backend\":\"memfabric\",\"memfabric_transfer_protocol\":\"device_urma\",\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1}}}"
-    ASCEND_RT_VISIBLE_DEVICES=${i} VLLM_ASCEND_MTP_W8A8_LM_HEAD=${lmh} VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+    ASCEND_RT_VISIBLE_DEVICES=${i} VLLM_ASCEND_MTP_W8A8_LM_HEAD=${lmh} VLLM_ASCEND_PREFILL_MTP_KV_ONLY=${kvonly} VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/Qwen4-35B-A3B-w4a8-mxfp --served-model-name qwen4-35b-a3b --host 0.0.0.0 --port "$p" $COMMON \
       --max-num-seqs "$mns" --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.88 $extra --kv-transfer-config "$KV" > "$LOGD/${RUN_ID}_${eid}.log" 2>&1 &
   done
@@ -125,24 +126,7 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
   "$KIT/bin/rs-config-tool" -name "rs_${RUN_ID}" -template "$KIT/etc/rs_deploy/route-server-template.yaml" -target "$RS_ROOT" \
     -host 127.0.0.1 -port "$PORT" -infer-mode PD -infer-module-version pipeline -static-infos "max_num_seqs#128,api_server_count#1" \
     -prefills "$P_LIST" -decodes "$D_LIST" -log-file-path "$RS_ROOT/logs/route-server.log" >/dev/null
-  python3 - "$RS_ROOT" "$RS_MODE" <<'PY'
-import pathlib, re, sys
-root, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
-p = root / "config/pipelines/pd_separate.yaml"
-p.write_text(p.read_text().replace("- prefill_prepare_request\n", "- prefill_prepare_request\n          - vllm_ascend_prepare_request\n", 1).replace("type: default_fail", "type: vllm_ascend_fail"))
-m = root / "config/metrics_config_vllm_0.11.0.yaml"; m.write_text(m.read_text().replace("collect_from_uniq_ip: true", "collect_from_uniq_ip: false"))
-c = root / "config/route-server.yaml"; t = c.read_text()
-for pat in (r'(remote-schedule:\n\s+enabled:\s*)true', r'(fake-request:\n\s+enable:\s*)true', r'(enable-trace-token-log:\s*)true'):
-    t = re.sub(pat, r'\1false', t)
-t = re.sub(r'(level:\s*)info', r'\1warn', t)
-if mode == "apc_abc6":
-    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: apc\n    - instance-role: decode\n      scheduler-name: abc6\n  remote-schedule:"
-elif mode == "sr_bring_v6_tight":
-    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 2\n        backup-depth: 3\n        max-token-slack: 20000\n        short-prompt-max-load: 24000\n        express-lane-ratio: 0.35\n        express-overflow-load: 96000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 2\n        backup-depth: 2\n  remote-schedule:"
-else:
-    sched = "  schedulers:\n    - instance-role: encode\n      scheduler-name: least-total-load\n    - instance-role: prefill\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n        max-token-slack: 30000\n        short-prompt-max-load: 32000\n        express-lane-ratio: 0.40\n        express-overflow-load: 120000\n    - instance-role: decode\n      scheduler-name: sr-bring\n      params:\n        max-slack: 4\n        backup-depth: 2\n  remote-schedule:"
-t, n = re.subn(r'  schedulers:\n.*?\n  remote-schedule:', sched, t, flags=re.S); assert n == 1; c.write_text(t)
-PY
+  python3 -m infer_rsi.ops.rs_config_patch "$RS_ROOT" "$RS_MODE"
   ENV_ROUTE_SERVER_CONFIG_PATH="$RS_ROOT/config" ENV_ROUTE_SERVER_LOG_PATH="$RS_ROOT/logs" "$RS_BIN" > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
   RS_PID=$!
   for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/cluster/tidal-rebind/status" >/dev/null 2>&1 && break; sleep 0.5; done
@@ -151,16 +135,16 @@ fi
 
 if [ "${BENCH_MODE:-}" = "cc_v2" ]; then
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
-    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a5_950dt_8die"
+    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a5_950dt_8die" --num-dies 8
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
-    --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-16}"
-    --rounds "${CCV2_ROUNDS:-2}" --warmup "${CCV2_WARMUP:-4}"
+    --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-0}"
+    --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-4}"
+    --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-24}"
     --power-source npu --chip-tag "Ascend950DT"
     --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
   IFS="," read -r -a _RU_ARR <<< "$RESET_URLS"
   for _ru in "${_RU_ARR[@]}"; do [ -n "$_ru" ] && CCV2_ARGS+=(--reset-url "$_ru"); done
   [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")
-  [ -n "${REBIND_INSTANCE:-}" ] && CCV2_ARGS+=(--rebind-admin-url "http://127.0.0.1:${PORT}" --rebind-instance "$REBIND_INSTANCE" --rebind-port "$REBIND_PORT" --rebind-from-role "${REBIND_FROM:-prefill}" --rebind-to-role "${REBIND_TO:-decode}")
   python3 -m infer_rsi.bench.cc_stage_score "${CCV2_ARGS[@]}"
 else
   EXTRA_SWEEP=()
