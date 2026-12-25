@@ -227,11 +227,15 @@ def build_subdataset_requests(
     seed: int,
     prefix_tag: str = "MEAS",
     mooncake_records: list[Any] | None = None,
+    concurrency: int = 0,
+    shuffle_seed: int | None = None,
 ) -> list[cc.CompositeRequest]:
-    """Deterministically build commercial requests for one sub-dataset.
+    """Deterministically build commercial requests for one sub-dataset (CC-Bench v2.1).
 
-    `prefix_tag` MUST differ between warmup ("WARMUP") and measured ("MEAS") batches so
-    warmup never pre-populates APC caches for measured requests.
+    `prefix_tag` MUST differ between warmup ("WARMUP") and each measured round ("MEAS-R1",
+    "MEAS-R2", ...) so neither warmup nor prior rounds leak APC caches into later rounds.
+    Keeping `seed` constant across rounds while varying `prefix_tag` and `shuffle_seed`
+    preserves an identical prompt-length & Zipf frequency multiset across rounds.
     """
     if count <= 0:
         raise ValueError("count must be positive")
@@ -242,9 +246,13 @@ def build_subdataset_requests(
     if sub.data_source_type == "tidal_phase_shift":
         # Pure black-box 3-phase workload: Prefill-dominant -> Decode-dominant -> Prefill-dominant.
         # Ordered strictly in time (never shuffled) with zero private control-plane hooks.
-        p1_end = max(1, count // 3)
-        p2_end = max(p1_end + 1, (2 * count) // 3)
-        for i in range(count):
+        # CC-Bench v2.1 guarantees each phase has at least `concurrency` requests so P and D
+        # phases form distinct full-width waves instead of overlapping inside one batch.
+        phase_len = max(1, count // 3, int(concurrency))
+        total_tidal = phase_len * 3
+        p1_end = phase_len
+        p2_end = phase_len * 2
+        for i in range(total_tidal):
             topic = _DIVERSE_TOPICS[(seed + i) % len(_DIVERSE_TOPICS)]
             if i < p1_end or i >= p2_end:
                 # Prefill-dominant phase: 12K-16K cold input, 48-token short output
@@ -338,7 +346,8 @@ def build_subdataset_requests(
             vision_frame_idx=i,
         ))
     if sub.data_source_type != "mooncake_trace":
-        rng.shuffle(reqs)
+        shuf_rng = random.Random(seed if shuffle_seed is None else shuffle_seed)
+        shuf_rng.shuffle(reqs)
     return reqs
 
 
@@ -358,6 +367,8 @@ def run_one_subdataset(
     fault_hook: Any = None,
     sender: Any = None,
     timeout_s: float = 180.0,
+    prefix_tag: str = "MEAS",
+    shuffle_seed: int | None = None,
 ) -> dict[str, Any]:
     """Run one isolated sub-dataset: reset APC -> disjoint warmup -> measure -> reset APC."""
     send_fn = sender or (lambda u, m, r: stream_openai_chat(u, m, r, timeout_s=timeout_s))
@@ -379,7 +390,13 @@ def run_one_subdataset(
         warmup_reqs = []
 
     reqs = build_subdataset_requests(
-        sub, count, seed=seed, prefix_tag="MEAS", mooncake_records=mooncake_records
+        sub,
+        count,
+        seed=seed,
+        prefix_tag=prefix_tag,
+        mooncake_records=mooncake_records,
+        concurrency=concurrency,
+        shuffle_seed=shuffle_seed,
     )
     sem = threading.Semaphore(max(1, concurrency))
     completed = 0
@@ -574,11 +591,16 @@ def main(argv: list[str] | None = None) -> int:
         for s_idx, sub in enumerate(subs):
             samples: list[float] = []
             sampler = _DevicePowerSampler(args.power_source, samples, args.chip_tag, dev_ids) if args.power_source != "none" else None
+            # CC-Bench v2.1: keep base workload seed identical across rounds so token-length
+            # and Zipf frequency distributions stay 100% invariant, while salting `prefix_tag`
+            # per round ("MEAS-R1", "MEAS-R2", ...) for strict inter-round APC cold isolation!
             res = run_one_subdataset(
                 args.url, args.model, sub, count=args.requests, concurrency=eff_concurrency,
-                seed=args.seed + r_idx * 1000 + s_idx * 97, warmup=args.warmup,
+                seed=args.seed + s_idx * 97, warmup=args.warmup,
                 reset_urls=args.reset_url, mooncake_records=mc_records,
                 power_samples=samples, power_sampler=sampler,
+                prefix_tag=f"MEAS-R{r_idx + 1}",
+                shuffle_seed=args.seed + r_idx * 1000 + s_idx * 97,
             )
             rounds[sub.sub_id].append(res)
             raw_p = Path(args.archive_dir) / f"{args.stage_id}_{sub.sub_id}_r{r_idx + 1}.json"
@@ -597,6 +619,9 @@ def main(argv: list[str] | None = None) -> int:
     card = build_scorecard(subs, meas, anchors, hardware_profile=args.hw_profile, service_label=args.stage_label)
     card["stage_id"] = args.stage_id
     card["topology"] = args.topology
+    card["bench_version"] = "2.1"
+    card["concurrency"] = eff_concurrency
+    card["concurrency_per_die"] = round(eff_concurrency / max(1, num_dies), 2)
     card["stacked_bar"] = build_stacked_bar(card)
     card["data_source"] = "MEASURED_REAL_STAGE"
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

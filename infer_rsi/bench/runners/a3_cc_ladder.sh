@@ -115,27 +115,49 @@ echo "READY_A3_${RUN_ID}"
 RESET_URLS="http://127.0.0.1:${PORT}"
 if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]; then
   RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(8)))")"
-  RS_ROOT="/tmp/rs_a3_${RUN_ID}"; rm -rf "$RS_ROOT"; mkdir -p "$RS_ROOT/config/pipelines" "$RS_ROOT/logs"
-  cp -a "$RS_KIT/etc/rs_deploy/pipelines/." "$RS_ROOT/config/pipelines/"
-  cp "$RS_KIT/etc/rs_deploy/anthropic_error_type_config.yaml" "$RS_KIT/etc/rs_deploy/metrics_config_vllm_0.11.0.yaml" "$RS_ROOT/config/"
-  if [ "$MODE" = "pd_6p2d" ]; then
-    P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4)),b2#127.0.0.1:$((BASE_PORT+5))"
-    D_LIST="d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
-  elif [ "$MODE" = "pd_4p4d" ]; then
-    P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3))"
-    D_LIST="b1#127.0.0.1:$((BASE_PORT+4)),b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+  if [ "$RS_MODE" = "rust_sr_bring" ]; then
+    if [ "$MODE" = "pd_6p2d" ]; then
+      RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
+      RD="127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
+    elif [ "$MODE" = "pd_4p4d" ]; then
+      RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3))"
+      RD="127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5)),127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
+    else
+      RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4))"
+      RD="127.0.0.1:$((BASE_PORT+5)),127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
+    fi
+    "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
+      --routing-policy p_balanced --min-prefix-hash-bytes 512 \
+      --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25 \
+      --prefill-affinity-max-slack 4 --prefill-backup-depth 2 \
+      --enable-dual-ledger-prefix --enable-adaptive-prefill-cost \
+      --max-model-len 32768 --max-body-mb 64 --no-timing-log > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
+    RS_PID=$!
+    for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break; sleep 0.5; done
+    sleep 2
   else
-    P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4))"
-    D_LIST="b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+    RS_ROOT="/tmp/rs_a3_${RUN_ID}"; rm -rf "$RS_ROOT"; mkdir -p "$RS_ROOT/config/pipelines" "$RS_ROOT/logs"
+    cp -a "$RS_KIT/etc/rs_deploy/pipelines/." "$RS_ROOT/config/pipelines/"
+    cp "$RS_KIT/etc/rs_deploy/anthropic_error_type_config.yaml" "$RS_KIT/etc/rs_deploy/metrics_config_vllm_0.11.0.yaml" "$RS_ROOT/config/"
+    if [ "$MODE" = "pd_6p2d" ]; then
+      P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4)),b2#127.0.0.1:$((BASE_PORT+5))"
+      D_LIST="d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+    elif [ "$MODE" = "pd_4p4d" ]; then
+      P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3))"
+      D_LIST="b1#127.0.0.1:$((BASE_PORT+4)),b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+    else
+      P_LIST="p0#127.0.0.1:$((BASE_PORT)),p1#127.0.0.1:$((BASE_PORT+1)),p2#127.0.0.1:$((BASE_PORT+2)),b0#127.0.0.1:$((BASE_PORT+3)),b1#127.0.0.1:$((BASE_PORT+4))"
+      D_LIST="b2#127.0.0.1:$((BASE_PORT+5)),d0#127.0.0.1:$((BASE_PORT+6)),d1#127.0.0.1:$((BASE_PORT+7))"
+    fi
+    "$RS_KIT/bin/rs-config-tool" -name "rs_${RUN_ID}" -template "$RS_KIT/etc/rs_deploy/route-server-template.yaml" -target "$RS_ROOT" \
+      -host 127.0.0.1 -port "$PORT" -infer-mode PD -infer-module-version pipeline -static-infos "max_num_seqs#64,api_server_count#1" \
+      -prefills "$P_LIST" -decodes "$D_LIST" -log-file-path "$RS_ROOT/logs/route-server.log" >/dev/null
+    python3 -m infer_rsi.ops.rs_config_patch "$RS_ROOT" "$RS_MODE"
+    ENV_ROUTE_SERVER_CONFIG_PATH="$RS_ROOT/config" ENV_ROUTE_SERVER_LOG_PATH="$RS_ROOT/logs" "$RS_BIN" > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
+    RS_PID=$!
+    for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/cluster/tidal-rebind/status" >/dev/null 2>&1 && break; sleep 0.5; done
+    sleep 4
   fi
-  "$RS_KIT/bin/rs-config-tool" -name "rs_${RUN_ID}" -template "$RS_KIT/etc/rs_deploy/route-server-template.yaml" -target "$RS_ROOT" \
-    -host 127.0.0.1 -port "$PORT" -infer-mode PD -infer-module-version pipeline -static-infos "max_num_seqs#64,api_server_count#1" \
-    -prefills "$P_LIST" -decodes "$D_LIST" -log-file-path "$RS_ROOT/logs/route-server.log" >/dev/null
-  python3 -m infer_rsi.ops.rs_config_patch "$RS_ROOT" "$RS_MODE"
-  ENV_ROUTE_SERVER_CONFIG_PATH="$RS_ROOT/config" ENV_ROUTE_SERVER_LOG_PATH="$RS_ROOT/logs" "$RS_BIN" > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
-  RS_PID=$!
-  for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/cluster/tidal-rebind/status" >/dev/null 2>&1 && break; sleep 0.5; done
-  sleep 4
 fi
 
 if [ "${BENCH_MODE:-}" = "cc_v2" ]; then

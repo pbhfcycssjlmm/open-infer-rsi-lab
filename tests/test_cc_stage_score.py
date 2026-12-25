@@ -163,6 +163,21 @@ class TestCCStageScore(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.infer_num_dies("unknown_hw", "unknown_topo")
 
+    def test_v21_round_isolation_preserves_length_multiset_and_salts_prefixes(self) -> None:
+        sub = LADDER_BY_ID["high_hotspot_skew"]
+        r1 = runner.build_subdataset_requests(sub, 64, seed=20261225, prefix_tag="MEAS-R1", shuffle_seed=101)
+        r2 = runner.build_subdataset_requests(sub, 64, seed=20261225, prefix_tag="MEAS-R2", shuffle_seed=202)
+        self.assertEqual(sorted(len(x.prompt) for x in r1), sorted(len(x.prompt) for x in r2))
+        self.assertEqual({x.shared_prefix_key for x in r1}.intersection({x.shared_prefix_key for x in r2}), set())
+
+    def test_v21_tidal_phase_shift_guarantees_full_width_phases(self) -> None:
+        sub = LADDER_BY_ID["high_tidal_phase_shift"]
+        reqs = runner.build_subdataset_requests(sub, 48, seed=7, prefix_tag="MEAS-R1", concurrency=48)
+        self.assertEqual(len(reqs), 144)
+        self.assertTrue(all(":tidal_p:" in r.shared_prefix_key for r in reqs[:48]))
+        self.assertTrue(all(":tidal_d:" in r.shared_prefix_key for r in reqs[48:96]))
+        self.assertTrue(all(":tidal_p:" in r.shared_prefix_key for r in reqs[96:]))
+
 
 if __name__ == "__main__":
     unittest.main()
