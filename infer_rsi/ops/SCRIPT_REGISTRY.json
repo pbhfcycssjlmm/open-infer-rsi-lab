@@ -120,10 +120,14 @@
         "stage_id",
         "stage_label",
         "hw_profile",
+        "num_dies",
         "topology",
+        "image_tag",
+        "git_sha",
         "subsets",
         "requests",
         "concurrency",
+        "concurrency_per_die",
         "rounds",
         "warmup",
         "seed",
@@ -133,10 +137,11 @@
         "npu_ids",
         "gpu_indices",
         "reset_url",
+        "anchors",
         "archive_dir",
         "out"
       ],
-      "sunset_condition": "Active CC-Bench v2 per-stage commercial composite scorer with per-subset APC reset, disjoint warmup, NPU+GPU power sampling, and Run-Manifest archive."
+      "sunset_condition": "Active CC-Bench v2 per-stage commercial composite scorer with per-subset APC reset, concurrent warmup, NPU+GPU power sampling, and Run-Manifest archive."
     },
     "reprofile_4regime": {
       "path": "infer_rsi/bench/reprofile_4regime.py",
@@ -163,7 +168,7 @@
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A5 CC-Bench v1.1 runner driven strictly by archived JSON Run-Specs."
+      "sunset_condition": "Active parameterized Atlas A5 CC-Bench v2/v1.1 runner with auto saturation-probe driven strictly by archived JSON Run-Specs."
     },
     "a3_cc_ladder": {
       "path": "infer_rsi/bench/runners/a3_cc_ladder.sh",
@@ -174,7 +179,7 @@
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v1.1 runner driven strictly by archived JSON Run-Specs."
+      "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v2/v1.1 parallel multi-slot runner with auto saturation-probe driven strictly by archived JSON Run-Specs."
     },
     "a5_2die_reprofile_ab": {
       "path": "infer_rsi/bench/runners/a5_2die_reprofile_ab.sh",
@@ -198,10 +203,32 @@
         "model",
         "workload",
         "target_sla",
+        "url",
+        "model_name",
+        "metrics_url",
+        "probe_requests",
+        "max_steps",
         "from_scorecards",
         "output_json"
       ],
-      "sunset_condition": "Active 3-stage closed-loop saturation envelope & utilization probe (precompute + telemetry + AIMD/bisect feedback)."
+      "sunset_condition": "Active 3-stage closed-loop saturation envelope & utilization probe (precompute + background telemetry + AIMD/bisect feedback)."
+    },
+    "device_boot_guard": {
+      "path": "infer_rsi/ops/device_boot_guard.py",
+      "cli_entrypoint": "infer-rsi ops boot-guard",
+      "category": "ops_safety",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "platform",
+        "device_ids",
+        "avail_ram_gib",
+        "model_weight_gib",
+        "parallel_boots",
+        "strict_foreign_env",
+        "emit_shell"
+      ],
+      "sunset_condition": "Active cross-platform NVIDIA/Ascend device-visibility auto-binder, foreign-var cleaner, and host-RAM OOM boot guard."
     }
   }
 }

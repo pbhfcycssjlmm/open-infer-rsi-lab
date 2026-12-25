@@ -433,6 +433,7 @@ def run_one_subdataset(
     return {
         "sub_id": sub.sub_id,
         "total_requests": len(rows),
+        "passed_requests": len(passed),
         "errors": len(rows) - len(ok),
         "offered_qps": round(len(rows) / wall, 4),
         "effective_goodput_qps": round(len(passed) / wall, 4),
@@ -464,7 +465,10 @@ def aggregate_rounds(
     obs = [o for r in rounds for o in r["raw_observations"]]
     ok = [o for o in obs if o["ok"]]
     duration = sum(r["duration_s"] for r in rounds)
-    passed = sum(round(r["sla_pass_rate"] * r["total_requests"]) for r in rounds)
+    passed = sum(
+        int(r["passed_requests"]) if "passed_requests" in r else round(r["sla_pass_rate"] * r["total_requests"])
+        for r in rounds
+    )
     qps_values = [r["effective_goodput_qps"] for r in rounds]
     mean_qps = sum(qps_values) / len(qps_values)
     spread = (max(qps_values) - min(qps_values)) / mean_qps * 100.0 if mean_qps > 0 else 0.0

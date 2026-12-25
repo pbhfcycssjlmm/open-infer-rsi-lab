@@ -17,10 +17,13 @@ import math
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
+
+from infer_rsi.bench._common import percentile_or_zero
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,28 @@ HARDWARE_PRESETS: dict[str, HardwareSpec] = {
         hbm_bw_gbps_per_die=1600.0,
         bf16_tflops_per_die=376.0,
         tdp_w_per_die=175.0,  # Atlas A3 dual-die NPU module (~350W per 2-die module => 175W/die)
+        prefill_dies=5,
+        decode_dies=3,
+        mode="disaggregated",
+    ),
+    "atlas_a3_910c_8die_dp8": HardwareSpec(
+        profile_id="atlas_a3_910c_8die_dp8",
+        num_dies=8,
+        hbm_gb_per_die=64.0,
+        hbm_bw_gbps_per_die=1600.0,
+        bf16_tflops_per_die=376.0,
+        tdp_w_per_die=175.0,
+        prefill_dies=8,
+        decode_dies=8,
+        mode="colocated",
+    ),
+    "nvidia_h800_141g_8die_5p3d": HardwareSpec(
+        profile_id="nvidia_h800_141g_8die_5p3d",
+        num_dies=8,
+        hbm_gb_per_die=141.0,
+        hbm_bw_gbps_per_die=3350.0,
+        bf16_tflops_per_die=989.0,
+        tdp_w_per_die=700.0,
         prefill_dies=5,
         decode_dies=3,
         mode="disaggregated",
@@ -567,17 +592,23 @@ def _send_stream_probe(
     model_name: str,
     prompt_chars: int,
     max_tokens: int,
+    *,
+    prefix_tag: str = "",
     timeout_s: float = 90.0,
 ) -> tuple[float, float, int, bool]:
     """Send one streaming chat request and return (ttft_ms, tpot_ms, out_toks, ok)."""
+    lead = f"[PROBE:{prefix_tag}] " if prefix_tag else ""
+    filler = "Explain inference saturation across prefill and decode pools. "
+    body_text = (lead + filler * max(1, (prompt_chars // len(filler)) + 1))[:prompt_chars]
     body = json.dumps(
         {
             "model": model_name,
-            "messages": [{"role": "user", "content": ("Explain inference saturation. " * max(1, prompt_chars // 28))[:prompt_chars]}],
+            "messages": [{"role": "user", "content": body_text}],
             "max_tokens": max_tokens,
             "temperature": 0.0,
             "stream": True,
             "stream_options": {"include_usage": True},
+            "chat_template_kwargs": {"enable_thinking": False},
         }
     ).encode("utf-8")
     req = urllib.request.Request(
@@ -638,32 +669,58 @@ def make_live_http_probe(
 
     def _probe(concurrency: int) -> TelemetryPoint:
         n_reqs = max(probe_requests, concurrency * 2)
+        wave_salt = int(time.time() * 1000) % 1000000
+        n_shared = int(round(n_reqs * max(0.0, min(1.0, wl.prefix_hit_rate))))
+        tags = [f"S-{wave_salt}" if i < n_shared else f"C-{wave_salt}-{i}" for i in range(n_reqs)]
         t_start = time.perf_counter()
         ttfts: list[float] = []
         tpots: list[float] = []
         ok_sla = 0
         errs = 0
-        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
-            futs = [
-                pool.submit(_send_stream_probe, url, model_name, prompt_chars, max_toks)
-                for _ in range(n_reqs)
-            ]
-            hw_mid = sample_hardware_telemetry(hw_backend)
-            eng_mid = sample_vllm_metrics(metrics_url) if metrics_url else {}
-            for fut in concurrent.futures.as_completed(futs):
-                ttft, tpot, _, ok = fut.result()
-                if not ok:
-                    errs += 1
-                    continue
-                ttfts.append(ttft)
-                tpots.append(tpot)
-                if ttft <= wl.ttft_sla_ms and tpot <= wl.tpot_sla_ms:
-                    ok_sla += 1
+        stop_ev = threading.Event()
+        hw_samples: list[dict[str, float | None]] = []
+        eng_samples: list[dict[str, float | None]] = []
+
+        def _bg_sampler() -> None:
+            while not stop_ev.wait(1.0):
+                hw_samples.append(sample_hardware_telemetry(hw_backend))
+                if metrics_url:
+                    eng_samples.append(sample_vllm_metrics(metrics_url))
+
+        sampler = threading.Thread(target=_bg_sampler, daemon=True)
+        sampler.start()
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
+                futs = [
+                    pool.submit(
+                        _send_stream_probe, url, model_name, prompt_chars, max_toks, prefix_tag=tag
+                    )
+                    for tag in tags
+                ]
+                for fut in concurrent.futures.as_completed(futs):
+                    ttft, tpot, _, ok = fut.result()
+                    if not ok:
+                        errs += 1
+                        continue
+                    ttfts.append(ttft)
+                    tpots.append(tpot)
+                    if ttft <= wl.ttft_sla_ms and tpot <= wl.tpot_sla_ms:
+                        ok_sla += 1
+        finally:
+            stop_ev.set()
+            sampler.join(timeout=2.0)
+        if not hw_samples:
+            hw_samples.append(sample_hardware_telemetry(hw_backend))
+        if metrics_url and not eng_samples:
+            eng_samples.append(sample_vllm_metrics(metrics_url))
+
+        def _mean_key(rows: list[dict[str, float | None]], key: str) -> float | None:
+            vals = [float(r[key]) for r in rows if r.get(key) is not None and float(r[key] or 0.0) > 0.0]
+            return round(sum(vals) / len(vals), 2) if vals else None
+
         elapsed = max(0.1, time.perf_counter() - t_start)
-        ttfts.sort()
-        tpots.sort()
-        p95_ttft = ttfts[min(len(ttfts) - 1, int(0.95 * len(ttfts)))] if ttfts else wl.ttft_sla_ms * 2.0
-        p95_tpot = tpots[min(len(tpots) - 1, int(0.95 * len(tpots)))] if tpots else wl.tpot_sla_ms * 2.0
+        p95_ttft = percentile_or_zero(ttfts, 0.95) if ttfts else wl.ttft_sla_ms * 2.0
+        p95_tpot = percentile_or_zero(tpots, 0.95) if tpots else wl.tpot_sla_ms * 2.0
         sla_rate = ok_sla / max(1, n_reqs)
         goodput_per_die = (ok_sla / elapsed) / max(1, hw.num_dies)
         return TelemetryPoint(
@@ -675,12 +732,12 @@ def make_live_http_probe(
             tpot_p95_ms=round(p95_tpot, 2),
             ttft_sla_ms=wl.ttft_sla_ms,
             tpot_sla_ms=wl.tpot_sla_ms,
-            avg_power_w=float(hw_mid.get("avg_power_w") or 0.0),
+            avg_power_w=float(_mean_key(hw_samples, "avg_power_w") or 0.0),
             cluster_tdp_w=hw.num_dies * hw.tdp_w_per_die,
-            aicore_or_sm_util_pct=hw_mid.get("aicore_or_sm_util_pct"),
-            hbm_util_pct=hw_mid.get("hbm_util_pct"),
-            kv_cache_usage_pct=eng_mid.get("kv_cache_usage_pct"),
-            waiting_queue_mean=eng_mid.get("waiting_queue_mean"),
+            aicore_or_sm_util_pct=_mean_key(hw_samples, "aicore_or_sm_util_pct"),
+            hbm_util_pct=_mean_key(hw_samples, "hbm_util_pct"),
+            kv_cache_usage_pct=_mean_key(eng_samples, "kv_cache_usage_pct"),
+            waiting_queue_mean=_mean_key(eng_samples, "waiting_queue_mean"),
             errors=errs,
         )
 
@@ -759,11 +816,12 @@ def main(argv: list[str] | None = None) -> int:
             if not subs:
                 continue
             meta = raw.get("meta") or {}
-            c = c_override or int(meta.get("concurrency") or 0)
-            if not c and meta.get("concurrency_per_die"):
-                c = int(meta["concurrency_per_die"]) * hw.num_dies
+            c = c_override or int(meta.get("concurrency") or raw.get("concurrency") or 0)
+            if not c and (meta.get("concurrency_per_die") or raw.get("concurrency_per_die")):
+                c = int(meta.get("concurrency_per_die") or raw.get("concurrency_per_die")) * hw.num_dies
             if not c:
-                m = re.search(r"_c(\d+)(?:\b|_|\.)", path_str + " " + str(raw.get("entry_id", "")))
+                ident = f"{path_str} {raw.get('entry_id', '')} {raw.get('stage_id', '')}"
+                m = re.search(r"_c(\d+)(?:\b|_|\.)", ident)
                 c = int(m.group(1)) if m else hw.num_dies * 4
             sla_avg = sum(s["measured"]["sla_pass_rate"] for s in subs) / len(subs)
             gpd_avg = sum(s["goodput_per_die"] for s in subs) / len(subs)

@@ -41,6 +41,7 @@ from infer_rsi.ops import (
     run_warmup_gate,
     scan_sanitization,
     unpack_static_kernel_artifact,
+    validate_boot_plan,
     verify_release_bundle,
     verify_run_spec,
     verify_static_kernel_artifact,
@@ -291,6 +292,25 @@ def _cmd_index_manifests(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_boot_guard(args: argparse.Namespace) -> int:
+    res = validate_boot_plan(
+        platform=args.platform,
+        device_ids=args.device_ids,
+        avail_ram_gib=args.avail_ram_gib,
+        model_weight_gib=args.model_weight_gib,
+        requested_parallel_boots=args.parallel_boots,
+        auto_clean_foreign=not args.strict_foreign_env,
+    )
+    if args.emit_shell:
+        if not res["ok"]:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return int(ExitCode.FAIL)
+        print(res["device_env"]["export_line"])
+        return int(ExitCode.OK)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return int(ExitCode.OK if res["ok"] else ExitCode.FAIL)
+
+
 def _cmd_scratch_hygiene(args: argparse.Namespace) -> int:
     rep = audit_and_clean_scratch(
         Path(args.scratch_dir),
@@ -485,3 +505,13 @@ def register_ops_subparser(top: argparse._SubParsersAction) -> None:
     o_sh.add_argument("--max-age-days", type=int, default=7)
     o_sh.add_argument("--apply", action="store_true")
     o_sh.set_defaults(func=_cmd_scratch_hygiene)
+
+    o_bg = op.add_parser("boot-guard", help="Auto-detect GPU/NPU visible-device env & check host RAM before multi-engine boot")
+    o_bg.add_argument("--platform", default="auto", choices=("auto", "nvidia", "ascend"))
+    o_bg.add_argument("--device-ids", required=True)
+    o_bg.add_argument("--avail-ram-gib", type=float, required=True)
+    o_bg.add_argument("--model-weight-gib", type=float, required=True)
+    o_bg.add_argument("--parallel-boots", type=int, default=1)
+    o_bg.add_argument("--strict-foreign-env", action="store_true")
+    o_bg.add_argument("--emit-shell", action="store_true")
+    o_bg.set_defaults(func=_cmd_boot_guard)

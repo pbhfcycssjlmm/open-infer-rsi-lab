@@ -26,7 +26,7 @@ High-performance, `#![forbid(unsafe_code)]` Rust Prefill/Decode (PD) disaggregat
 
 ## V2.17 Lean Evolution & Multi-Cluster Boundary
 
-- **Scope Boundary (No Duplicate Control Plane)**: `rsi-pd-router` stays a lean, zero-external-dependency single binary for 1–2 node rapid validation, open-source turnkey delivery, and sub-millisecond tail latency. Heavy multi-cluster HA, Etcd leader election, full 5-layer health-probe state machines, and EPD/Layerwise orchestration belong to production Go control planes such as [`InferTurbo/RouteServer`](https://gitcode.com/InferTurbo/RouteServer) (Apache-2.0) — proven `rsi-pd-router` scheduling algorithms (`SR-BRing`, symmetric `P+D` hot-prefix fanout, dual-ledger, `kv_both` role rebind) upstream directly as `ScheduleAlgorithm` plugins and community RFCs (`vllm-project/router#741`).
+- **Scope Boundary (No Duplicate Control Plane)**: `rsi-pd-router` is our sole active Rust PD routing implementation for rapid validation, open-source turnkey delivery, and sub-millisecond tail latency (retired Go transition branches have been removed). Heavy multi-cluster HA, Etcd leader election, and EPD/Layerwise orchestration belong to upstream cluster gateways such as [`InferTurbo/RouteServer`](https://gitcode.com/InferTurbo/RouteServer) (Apache-2.0) — proven `rsi-pd-router` scheduling algorithms (`SR-BRing`, online hotspot auto-fanout, dual-ledger, `kv_both` role rebind) are proposed via language-agnostic design RFCs for upstream Rust adoption.
 - **Shipped V2.17 Lean Guardrails (`<120` LOC, opt-in default OFF; Apache-2.0 prior art attributed to `InferTurbo/RouteServer`)**:
   1. `--decode-token-stall-timeout-secs <N>`: lightweight SSE inter-token stall timeout (aborts hung streams & releases inflight slots without spawning probe daemons);
   2. `--link-backoff-secs <N>`: transient connect / 5xx / stall short-window slot backoff (fail-open if all candidate slots back off);
@@ -45,17 +45,18 @@ cargo build --release
 cargo build --release --target aarch64-unknown-linux-musl
 ```
 
-## Quick Production Launch Example (5P+3D, 1M Context, V2.15 Cockpit Fan-out)
+## Quick Production Launch Example (5P+3D, 1M Context, Balanced Decode + Prefill Affinity)
 
 ```bash
 ./rsi-pd-router \
   --host 0.0.0.0 --port 22910 \
   --prefillers 127.0.0.1:22110,127.0.0.1:22111,127.0.0.1:22112,127.0.0.1:22113,127.0.0.1:22114 \
   --decoders 127.0.0.1:22210,127.0.0.1:22211,127.0.0.1:22212 \
-  --routing-policy dual_balanced \
+  --routing-policy p_balanced \
+  --min-prefix-hash-bytes 512 \
+  --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25 \
   --enable-dual-ledger-prefix \
   --enable-adaptive-prefill-cost \
-  --hot-prefix-fanout-reqs 1 \
   --max-model-len 1048576 --max-body-mb 64 \
   --long-request-token-threshold 131072 --long-request-p-slots 1 --long-request-max-inflight 1 \
   --reuse-prefilled-tokens --strip-d-messages

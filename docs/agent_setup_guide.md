@@ -96,8 +96,8 @@
    pip install -e .
    cargo build --release --manifest-path router/Cargo.toml   # 如需 PD 分离与多租户前缀路由
    ```
-2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/feat/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + `HardwareProfile` 自动代际适配 + 全部默认关闭 `opt-in` 开关 + [`RouteServer` 补丁集](../patches/route_server/) / [`rsi-pd-router`](../router/README.md)），再按需运行活跃基准验证：
-   - **新一代纯黑盒商业综合基准（主推 `CC-Bench v2`）**：`python3 -m infer_rsi.bench.cc_stage_score --url <url> --model qwen4-35b-a3b --stage-id <id> --stage-label <label> --hw-profile <profile> --num-dies <N> --topology <topo> --concurrency-per-die 4 --rounds 3 --warmup 24 --archive-dir <dir> --out <out.json>`（8 个由易到难纯黑盒商业子数据集，子集间清 APC + 并发隔离预热，从 **SLA 达标率 60% × 单卡并发承载 25% × 物理能效 15%** 动态榜出分；详见 [`docs/references/cc_bench_v2_composite_scorecard.md`](references/cc_bench_v2_composite_scorecard.md)）；冻结版单流压测仍可通过 `infer-rsi bench cc`（`CC-Bench v1.1`）、`multitenant`、`cockpit` 与 `tidal-bench` 复现；
+2. **若为 Atlas A3 / A5 × `Qwen4-35B-A3B`**：优先按 [`docs/a3_qwen4_reference_guide.md`](a3_qwen4_reference_guide.md) / [`docs/a5_qwen4_reference_guide.md`](a5_qwen4_reference_guide.md) 与统一原生优化文档 [`vllm-ascend: Qwen4-35B-A3B-Ascend-Opt.md`](https://github.com/pbhfcycssjlmm/vllm-ascend/blob/feat/qwen4-35b-a3b/docs/source/tutorials/models/Qwen4-35B-A3B-Ascend-Opt.md) 执行标准 `pip install --no-deps -e .` 拉起 **4 域原生无损栈**（原生图捕获 + `HardwareProfile` 自动代际适配 + 全部默认关闭 `opt-in` 开关 + 纯 Rust [`rsi-pd-router`](../router/README.md)），起服前先用 `infer-rsi ops boot-guard` 自动绑定 GPU/NPU 可见卡与宿主 RAM 门禁，再按需运行活跃基准验证：
+   - **三阶段算力上限闭环探测 + 新一代纯黑盒商业综合基准（主推 `CC-Bench v2`）**：先运行 `infer-rsi bench saturation-probe --hardware <profile> --model qwen4_35b_a3b --url <url>` 自动锁定拐点并发（如 A5 `c=96 / 12 req/die`、A3 `c=48 / 6 req/die`），再运行 `python3 -m infer_rsi.bench.cc_stage_score --url <url> --model qwen4-35b-a3b --stage-id <id> --stage-label <label> --hw-profile <profile> --num-dies <N> --topology <topo> --concurrency-per-die <k> --rounds 3 --warmup <w> --archive-dir <dir> --out <out.json>`（8 个由易到难纯黑盒商业子数据集，子集间清 APC + 并发隔离预热，从 **SLA 达标率 60% × 单卡并发承载 25% × 物理能效 15%** 动态榜出分；详见 [`docs/references/cc_bench_v2_composite_scorecard.md`](references/cc_bench_v2_composite_scorecard.md)）；冻结版单流压测仍可通过 `infer-rsi bench cc`（`CC-Bench v1.1`）、`multitenant`、`cockpit` 与 `tidal-bench` 复现；
    - **活跃技术剖析 Bench（4 工况双卡同炉）**：`infer-rsi bench reprofile --ctrl-url <url0> --cand-url <url1> --ctrl-prof <dir0> --cand-prof <dir1>`（满长度不计时预热 + 4 题贪婪一致校验 + 稳态 `/start_profile` NPU Top-20 流水线剖析）与全量 `2,374` 题 MME 无损精度门禁。
 3. **若为其他机型或其他模型**：基于实探硬件、`open-op-wiki` 历史经验与 `infer-rsi bench v2` / `infer-rsi advise hardware-sizing` 建立同机基线，按需展开迭代优化并将有效实证沉淀回您的 `open-op-wiki` Fork。
 
@@ -127,7 +127,6 @@ open-infer-rsi-lab/
 ├── knowledge/     # 统一知识库路由（kb_index.json）+ 33 源前沿情报引擎（intel_sources.json / sync_intel.py）
 ├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
 ├── docs/          # 通用云推理白皮书、智能座舱白皮书、参考手册、错误码手册、离线控制台与技术专题
-├── patches/       # 上游 RouteServer 生产级 Go 补丁集（0001–0004：sr-bring / quiesce-drain-rebind / auto-fanout / HoL 隔离）
 ├── tests/         # 全量零加速卡 CPU 单元测试（数量由 CI 实际执行结果为准，由 .github/workflows/ci.yml 自动护航）
 └── .agents/       # Agent 原子技能库（7 个标准 Skills）
 ```

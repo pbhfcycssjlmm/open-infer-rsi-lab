@@ -37,22 +37,22 @@ _DUAL_GEN_PROOFS: list[dict[str, str]] = [
     {"dim": "200 题车控 FC 零幻觉", "a3": "200/200 (100.0%, 0 幻觉)", "a5": "200/200 (100.0%, 0 幻觉)", "insight": "极速直出 + 零漏调降级较纯思考档降延 55%"},
     {"dim": "全量 MME 无损精度", "a3": "稳守 2186.2 ± 2σ 无损带", "a5": "6 臂 14,244 题法医审计无损", "insight": "主动物理删除掉点标量开关，绝不拿精度换速度"},
     {"dim": "5P+3D PD 分离商业综合", "a3": "5.46 QPS (91× Stock · 1.81M/MW)", "a5": "15.61 QPS (+44.3% V6 · 1.24M/MW)", "insight": "PD 分离破共址墙，双代单分支 HardwareProfile 统一"},
-    {"dim": "跨机全真车队混合并发", "a3": "16 卡全真混跑 162.69 QPS (0 错)", "a5": "CC-Bench v2 S3 95.8 分 (S 级, 0 错)", "insight": "35B 快轨 + 旗舰双档均稳守 ≤350ms 单流红线"},
+    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2 c=48 88.5 A / c=64 82.3 A (0 错)", "a5": "CC-Bench v2 c=96 91.2 S (0 错)", "insight": "双代昇腾在拐点档均走出一致 4 步单调递增"},
 ]
 
 _GENERATIONS: list[dict[str, str]] = [
     {"dim": "单机基座与跨代统一", "v34": "分叉私有补丁、无统一硬件契约", "v35_tr": "多分支按芯片硬编码", "nextgen": "上游标准 HardwareProfile 单分支 + MRV2 原生 ACLGraph（抓图 4s）", "gain": "A3/A5 统一单分支，零私改绕路"},
     {"dim": "PD 分离与跨卡传输", "v34": "DP=8 共址混布（TPOT 50–123ms）", "v35_tr": "静态 PD + 传统 RPC 传 KV", "nextgen": "5P+3D / 6P+2D URMA 零拷贝 + kv_both 预留弹性位", "gain": "A3 91× Stock、A5 TPOT 降约 10× 至 7.5–9ms"},
-    {"dim": "分布式网关调度", "v34": "轮询 / 纯最小负载（热点坍塌）", "v35_tr": "Stock apc+abc6（饱和头阻）", "nextgen": "RouteServer V6 sr-bring 软快车道 + 两阶段 53ms 零丢包热切", "gain": "A5 c=128 +44.3% 达标吞吐、TTFT95 -73.1%"},
+    {"dim": "分布式网关调度", "v34": "轮询 / 纯最小负载（热点坍塌）", "v35_tr": "Stock apc+abc6（饱和头阻）", "nextgen": "纯 Rust SR-BRing 路由（512B 守卫 + 在线热点扇出）+ 53ms 零丢包热切", "gain": "A5 c=128 +44.3% 达标吞吐、A3 热点 +26.3%~42.0% QPS"},
     {"dim": "多模态与长上下文", "v34": "短窗截断、视觉重复编码", "v35_tr": "无泳道隔离（512K 拖垮短流）", "nextgen": "统一 1M 窗口 + 泳道隔离 + 2 GiB ECCPU 视觉缓存", "gain": "座舱 SLA +14pp，短流亚秒 0 错"},
     {"dim": "评测与防腐化治理", "v34": "人工单点脚本、口径漂移", "v35_tr": "零散 JSON 与手抄 Markdown", "nextgen": "CC-Bench v2 8 子集 3 支柱动态榜 + 10 项 Quality-Guard + 不可变 Manifest", "gain": "全链路可溯源、防腐化机械校验"},
 ]
 
 _SIZING_GUIDE: list[dict[str, str]] = [
-    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 5P+3D URMA + SR-BRing V6 + ECCPU", "ds": "D4", "ref": "CC-Bench v2 总榜 #1（95.8 S · 0 错）"},
-    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + SR-BRing V6 + ECCPU", "ds": "D3", "ref": "纯 SLA 第一 96.2%、潮汐 97.6 S"},
-    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D URMA + SR-BRing V6 + ECCPU", "ds": "D1", "ref": "RAG 100.0 / 多模态 100.0 / 纯解码 99.3 S"},
-    {"profile": "高性价比通用云推理（8 卡小池冷流）", "topo": "Atlas A3 8 卡 · 5P+3D Mooncake + apc+abc6", "ds": "D2", "ref": "5.46 QPS（91× Stock · 1.81M tok/MW）"},
+    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 5P+3D URMA + Opt + SR-BRing + ECCPU", "ds": "D4", "ref": "CC-Bench v2 c=96 拐点总榜 #1（91.2 S · 0 错）"},
+    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + Opt + SR-BRing + ECCPU", "ds": "D3", "ref": "潮汐相变抗压首选，P 侧满载不丢首字"},
+    {"profile": "高性价比主力云推理（Atlas A3 320 核）", "topo": "Atlas A3 8 卡 · 5P+3D Mooncake + Opt + SR-BRing", "ds": "D2", "ref": "CC-Bench v2 c=48 拐点 88.5 A（三维度全第一 · 0 错）"},
+    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D + ECCPU 视觉缓存", "ds": "D1", "ref": "RAG 100.0 S · 多模态 98.1 S · c=128 多模态 +95.3% QPS"},
     {"profile": "智能座舱 1M 混跑与零幻觉车控", "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨", "ds": "D6", "ref": "200/200 FC 零幻觉、A5 短流 931ms 亚秒"},
 ]
 
@@ -108,27 +108,40 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
 
     sc_data = _load_scorecard_js(sc_js)
     sla_capacity: list[dict[str, str]] = []
-    for e in sc_data.get("entries", []):
-        dims = e.get("dimensions", {})
-        subs = e.get("subdatasets", [])
-        avg_tpot = sum(s["measured"]["tpot_p95_ms"] for s in subs) / max(len(subs), 1)
-        avg_qps = sum(s["goodput_per_die"] for s in subs) / max(len(subs), 1)
-        sla_capacity.append({
-            "hw": f"{e.get('hardware_profile', '')} · {e.get('topology', '')}",
-            "scene": e.get("service_label", e.get("entry_id", "")),
-            "ctx": "32K (CC-Bench v2)",
-            "sla": f"SLA 达标 {dims.get('sla', {}).get('score', 0):.1f}% · 0 错",
-            "users": f"c=32 (4 req/die) · {e.get('total_requests', 0)} reqs",
-            "utps": f"均值 TPOT95 {avg_tpot:.1f} ms",
-            "goodput": f"综合 {e.get('composite_score', 0):.1f} ({e.get('composite_grade', '')}) · 均 {avg_qps:.2f} QPS/die",
-        })
+    cohorts: list[tuple[str, list[dict[str, Any]]]] = []
+    if isinstance(sc_data.get("loads"), dict) and sc_data["loads"]:
+        for lk in ("c96", "a3_c48", "a3_c64"):
+            cohort = sc_data["loads"].get(lk)
+            if cohort and cohort.get("entries"):
+                cohorts.append((lk, cohort["entries"]))
+    if not cohorts and sc_data.get("entries"):
+        cohorts.append((str(sc_data.get("default_load") or "c96"), sc_data["entries"]))
+
+    for lk, entries in cohorts:
+        m_c = re.search(r"c(\d+)", lk)
+        conc = int(m_c.group(1)) if m_c else 96
+        for e in entries:
+            dims = e.get("dimensions", {})
+            subs = e.get("subdatasets", [])
+            n_dies = max(1, int(subs[0]["measured"].get("num_dies", 8))) if subs else 8
+            avg_tpot = sum(s["measured"]["tpot_p95_ms"] for s in subs) / max(len(subs), 1)
+            avg_qps = sum(s["goodput_per_die"] for s in subs) / max(len(subs), 1)
+            sla_capacity.append({
+                "hw": f"{e.get('hardware_profile', '')} · {e.get('topology', '')}",
+                "scene": e.get("service_label", e.get("entry_id", "")),
+                "ctx": "32K (CC-Bench v2)",
+                "sla": f"SLA 达标 {dims.get('sla', {}).get('score', 0):.1f}% · {e.get('total_errors', 0)} 错",
+                "users": f"c={conc} ({conc // n_dies} req/die) · {e.get('total_requests', 0)} reqs",
+                "utps": f"均值 TPOT95 {avg_tpot:.1f} ms",
+                "goodput": f"综合 {e.get('composite_score', 0):.1f} ({e.get('composite_grade', '')}) · 均 {avg_qps:.2f} QPS/die",
+            })
 
     manifests = json.loads(man_json.read_text(encoding="utf-8")).get("runs", {}) if man_json.is_file() else {}
     for rid, scene_lbl in (
-        ("a5_s3_pd_rs_v6", "Atlas A5 · 5P+3D RouteServer V6 高峰饱和（CC-Bench v1.1 c=128）"),
+        ("a5_s3_pd_v6", "Atlas A5 · 5P+3D SR-BRing 高峰饱和（CC-Bench v1.1 c=128）"),
         ("a3_s2_pd_apc", "Atlas A3 · 5P+3D Mooncake 8 卡同源（CC-Bench v1.1 c=64）"),
     ):
-        if rid in manifests:
+        if rid in manifests and "sweeps" in manifests[rid].get("result_summary", {}):
             sw = manifests[rid]["result_summary"]["sweeps"][-1]
             sla_capacity.append({
                 "hw": f"{manifests[rid]['hardware_profile']} · {manifests[rid]['topology']}",
@@ -140,13 +153,13 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
                 "goodput": f"{sw['effective_goodput_qps']:.2f} QPS · {sw['tok_per_mw']/1e6:.2f}M tok/MW",
             })
     slo_rows: list[dict[str, str]] = []
-    if "a5_s2_pd_apc" in manifests and "a5_s3_pd_rs_v6" in manifests:
+    if "a5_s2_pd_apc" in manifests and "a5_s3_pd_v6" in manifests:
         s2_128 = manifests["a5_s2_pd_apc"]["result_summary"]["sweeps"][-1]
-        s3_128 = manifests["a5_s3_pd_rs_v6"]["result_summary"]["sweeps"][-1]
+        s3_128 = manifests["a5_s3_pd_v6"]["result_summary"]["sweeps"][-1]
         slo_rows.append({
             "scene": "Atlas A5 8 卡 c=128 高峰饱和混合流（CC-Bench v1.1）",
             "baseline": f"Stock apc+abc6: {s2_128['effective_goodput_qps']:.2f} QPS · TTFT95 {s2_128['ttft_p95_ms']:.0f}ms",
-            "ours": f"RouteServer V6 sr-bring: {s3_128['effective_goodput_qps']:.2f} QPS · TTFT95 {s3_128['ttft_p95_ms']:.0f}ms",
+            "ours": f"SR-BRing: {s3_128['effective_goodput_qps']:.2f} QPS · TTFT95 {s3_128['ttft_p95_ms']:.0f}ms",
             "badge": "+44.3% 达标吞吐 · TTFT95 -73.1% · 1.237M tok/MW",
         })
     if "a3_b0_stock" in manifests and "a3_s2_pd_apc" in manifests:

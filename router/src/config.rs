@@ -26,6 +26,16 @@ pub struct Args {
     pub routing_policy: String,
     #[arg(long, default_value_t = 4096)]
     pub prefix_hash_bytes: usize,
+    /// Minimum weighted prefix bytes required before pinning to a prefix home (default 512B;
+    /// shorter cold prompts route via least-load without false prefix pinning).
+    #[arg(long, default_value_t = 512)]
+    pub min_prefix_hash_bytes: usize,
+    /// Online sliding-window top-1 prefix share to arm automatic hot-prefix fanout (0 = off; e.g. 0.40).
+    #[arg(long, default_value_t = 0.0)]
+    pub auto_fanout_concentration: f64,
+    /// Hysteresis disarm threshold below which online concentration auto-fanout disarms (default 0.25).
+    #[arg(long, default_value_t = 0.25)]
+    pub auto_fanout_disarm: f64,
     #[arg(long, default_value_t = 16, allow_hyphen_values = true)]
     pub affinity_max_slack: i64,
     #[arg(long, allow_hyphen_values = true)]
@@ -111,6 +121,9 @@ pub struct Args {
 pub struct ResolvedConfig {
     pub routing_policy: String,
     pub prefix_hash_bytes: usize,
+    pub min_prefix_hash_bytes: usize,
+    pub auto_fanout_concentration: f64,
+    pub auto_fanout_disarm: f64,
     pub affinity_max_slack: i64,
     pub p_affinity_max_slack: i64,
     pub p_backup_depth: usize,
@@ -162,6 +175,9 @@ impl ResolvedConfig {
         Self {
             routing_policy: args.routing_policy.clone(),
             prefix_hash_bytes: args.prefix_hash_bytes,
+            min_prefix_hash_bytes: args.min_prefix_hash_bytes,
+            auto_fanout_concentration: args.auto_fanout_concentration.clamp(0.0, 1.0),
+            auto_fanout_disarm: args.auto_fanout_disarm.clamp(0.0, 1.0),
             affinity_max_slack: args.affinity_max_slack,
             p_affinity_max_slack: p_slack,
             p_backup_depth: args.prefill_backup_depth,

@@ -18,8 +18,12 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-pub fn extract_prefix_hash_from_bytes(weighted: &[u8], max_bytes: usize) -> Option<u64> {
-    if weighted.is_empty() {
+pub fn extract_prefix_hash_from_bytes_min(
+    weighted: &[u8],
+    max_bytes: usize,
+    min_bytes: usize,
+) -> Option<u64> {
+    if weighted.is_empty() || weighted.len() < min_bytes {
         return None;
     }
     let slice = &weighted[..weighted.len().min(max_bytes)];
@@ -234,7 +238,11 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             weighted_prefix_bytes.extend_from_slice(&encode_weighted_prefix_bytes(v, DEFAULT_MEDIA_URL_WEIGHT_BYTES));
         }
     }
-    let prefix_hash = extract_prefix_hash_from_bytes(&weighted_prefix_bytes, st.cfg.prefix_hash_bytes);
+    let prefix_hash = extract_prefix_hash_from_bytes_min(
+        &weighted_prefix_bytes,
+        st.cfg.prefix_hash_bytes,
+        st.cfg.min_prefix_hash_bytes,
+    );
 
     let mut p_obj = obj.clone();
     p_obj.remove("max_completion_tokens");
@@ -280,6 +288,17 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         (est_tokens, 0)
     };
     let p_sel = if let (true, Some(h)) = (use_p_aff, prefix_hash) {
+        let eff_fanout = if st.cfg.p_hot_prefix_fanout_reqs > 0 {
+            st.cfg.p_hot_prefix_fanout_reqs
+        } else if st.p_pool.core.observe_prefix_concentration(
+            h,
+            st.cfg.auto_fanout_concentration,
+            st.cfg.auto_fanout_disarm,
+        ) {
+            1
+        } else {
+            0
+        };
         let p_opt = SelectOptions {
             max_slack: st.cfg.p_affinity_max_slack,
             balanced: use_balanced,
@@ -289,7 +308,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             fresh_pod_token_threshold: st.cfg.p_fresh_pod_tokens,
             cost_anchored_prefill: st.cfg.p_cost_anchored,
             cold_est_tokens: est_tokens,
-            hot_prefix_fanout_reqs: st.cfg.p_hot_prefix_fanout_reqs,
+            hot_prefix_fanout_reqs: eff_fanout,
             allowed_mask: st.p_pool.healthy_mask(p_lane_mask, st.cfg.link_backoff_secs > 0),
             ..Default::default()
         };

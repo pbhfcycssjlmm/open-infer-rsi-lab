@@ -8,6 +8,13 @@ from infer_rsi.ops.bundle_manifest import (
     REQUIRED_SUBDIRS,
     build_bundle_manifest,
 )
+from infer_rsi.ops.device_boot_guard import (
+    check_host_ram_for_parallel_boot,
+    detect_accelerator_platform,
+    resolve_visible_device_env,
+    validate_boot_plan,
+    verify_single_engine_per_device,
+)
 from infer_rsi.ops.fingerprint import (
     DEFAULT_INFER_RSI_FILES,
     DEFAULT_UPSTREAM_MODULES,
@@ -80,8 +87,10 @@ __all__ = [
     "build_run_manifests_index",
     "build_warmup_config_template",
     "capture_env_fingerprint",
+    "check_host_ram_for_parallel_boot",
     "check_image_immutability",
     "check_retired_flags",
+    "detect_accelerator_platform",
     "diff_fingerprints",
     "diff_run_manifests",
     "format_agent_alert_card",
@@ -89,13 +98,16 @@ __all__ = [
     "load_script_registry",
     "pack_static_kernel_artifact",
     "probe_nextgen_substrate",
+    "resolve_visible_device_env",
     "resolve_warmup_config",
     "run_warmup_gate",
     "scan_sanitization",
     "unpack_static_kernel_artifact",
+    "validate_boot_plan",
     "verify_registered_script",
     "verify_release_bundle",
     "verify_run_spec",
+    "verify_single_engine_per_device",
     "verify_static_kernel_artifact",
     "wait_for_health",
 ]

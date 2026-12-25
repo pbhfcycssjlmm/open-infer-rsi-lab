@@ -86,18 +86,21 @@ else
   IFS="," read -r -a DEV_ARR <<< "$DEVS"
   COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":true,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
   PORTS=()
+  P_COUNT=5
+  [ "$MODE" = "pd_6p2d" ] && P_COUNT=6
+  [ "$MODE" = "pd_4p4d" ] && P_COUNT=4
   for i in 0 1 2 3 4 5 6 7; do
-    p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT+10000+i*10)); dev="${DEV_ARR[$i]}"
+    p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT+10000+i*10)); dev="${DEV_ARR[$i]}"; kvonly=0
     if [ "$USE_OPT" = "0" ]; then
-      if [ "$i" -lt 5 ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
-      else role=kv_consumer; eid="d$((i-5))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+      if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
+      else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
     else
-      if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
+      if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; kvonly=1; mbt=8192; extra="--enforce-eager --additional-config $ADD"
       elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; mbt=8192; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"
       else role=kv_consumer; eid="d$((i-6))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
     fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
-    ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+    ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="${kvonly}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON \
       --max-num-seqs 64 --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.90 $extra --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
   done
@@ -138,7 +141,8 @@ fi
 if [ "${BENCH_MODE:-}" = "cc_v2" ]; then
   if [ "${AUTO_SATURATION_PROBE:-0}" = "1" ] || [ "${AUTO_SATURATION_PROBE:-}" = "true" ] || [ "${AUTO_SATURATION_PROBE:-}" = "True" ]; then
     SP_OUT="$OUT_DIR/${RUN_ID}_saturation_envelope.json"
-    python3 -m infer_rsi.bench.saturation_probe --hardware atlas_a3_910c_8die_5p3d --model qwen4_35b_a3b \
+    SP_HW="atlas_a3_910c_8die_5p3d"; [ "$MODE" = "dp8" ] && SP_HW="atlas_a3_910c_8die_dp8"
+    python3 -m infer_rsi.bench.saturation_probe --hardware "$SP_HW" --model qwen4_35b_a3b \
       --workload cc_bench_v2_composite --url "http://127.0.0.1:${PORT}" --model-name qwen4-35b-a3b \
       --output-json "$SP_OUT"
     if [ -z "${CCV2_CONCURRENCY_PER_DIE:-}" ] || [ "${CCV2_CONCURRENCY_PER_DIE}" = "0" ]; then

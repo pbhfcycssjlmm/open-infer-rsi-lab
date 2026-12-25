@@ -302,6 +302,58 @@ impl ShadowShard {
         Self { clock: AtomicU64::new(1), map: RwLock::new(HashMap::with_capacity(MAX_ENTRIES_PER_SHARD)) }
     }
 }
+struct ConcentrationGate {
+    buf: [u64; 64],
+    pos: usize,
+    len: usize,
+    counts: HashMap<u64, usize>,
+    armed: bool,
+    hot_key: u64,
+}
+
+impl ConcentrationGate {
+    fn new() -> Self {
+        Self { buf: [0; 64], pos: 0, len: 0, counts: HashMap::with_capacity(64), armed: false, hot_key: 0 }
+    }
+
+    fn observe(&mut self, key: u64, arm_share: f64, disarm_share: f64) -> bool {
+        if arm_share <= 0.0 {
+            return false;
+        }
+        if self.len == self.buf.len() {
+            let old = self.buf[self.pos];
+            if let Some(c) = self.counts.get_mut(&old) {
+                *c -= 1;
+                if *c == 0 {
+                    self.counts.remove(&old);
+                }
+            }
+        } else {
+            self.len += 1;
+        }
+        self.buf[self.pos] = key;
+        self.pos = (self.pos + 1) % self.buf.len();
+        *self.counts.entry(key).or_insert(0) += 1;
+        if self.len < 16 {
+            return false;
+        }
+        let (&top_k, &top_c) = self.counts.iter().max_by_key(|(_, &c)| c).unwrap_or((&0, &0));
+        let share = top_c as f64 / self.len as f64;
+        if !self.armed && share >= arm_share {
+            self.armed = true;
+            self.hot_key = top_k;
+        } else if self.armed {
+            if share < disarm_share {
+                self.armed = false;
+                self.hot_key = 0;
+            } else {
+                self.hot_key = top_k;
+            }
+        }
+        self.armed && key == self.hot_key
+    }
+}
+
 pub struct SrBringCore {
     slots: Box<[SlotMetrics; MAX_SLOTS]>,
     live_mask: [AtomicU64; MASK_WORDS],
@@ -317,6 +369,7 @@ pub struct SrBringCore {
     prefix_counts: Box<[AtomicUsize; MAX_SLOTS]>,
     home_shards: Box<[HomeShard; NUM_SHARDS]>,
     shadow_shards: Box<[ShadowShard; NUM_SHARDS]>,
+    concentration_gate: parking_lot::Mutex<ConcentrationGate>,
     rr: AtomicUsize,
     affinity_hits: AtomicU64,
     affinity_overflows: AtomicU64,
@@ -352,6 +405,7 @@ impl SrBringCore {
             prefix_counts: Box::new(std::array::from_fn(|_| AtomicUsize::new(0))),
             home_shards: Box::new(std::array::from_fn(|_| HomeShard::new())),
             shadow_shards: Box::new(std::array::from_fn(|_| ShadowShard::new())),
+            concentration_gate: parking_lot::Mutex::new(ConcentrationGate::new()),
             rr: AtomicUsize::new(0),
             affinity_hits: AtomicU64::new(0),
             affinity_overflows: AtomicU64::new(0),
@@ -363,6 +417,13 @@ impl SrBringCore {
             eligible_fastpath_hits: AtomicU64::new(0),
             eligible_refreshes: AtomicU64::new(0),
         }
+    }
+
+    pub fn observe_prefix_concentration(&self, key: u64, arm_share: f64, disarm_share: f64) -> bool {
+        if arm_share <= 0.0 {
+            return false;
+        }
+        self.concentration_gate.lock().observe(key, arm_share, disarm_share)
     }
 
     pub fn activate_slot(&self, slot: u16) -> u32 {
@@ -1768,5 +1829,29 @@ mod tests {
         for d in inflight {
             core.release_inflight(d.slot, d.admitted_tokens);
         }
+    }
+
+    #[test]
+    fn test_online_concentration_gate_arms_and_disarms() {
+        let core = SrBringCore::new();
+        // Diverse 16-prefix traffic (6.25% each) must never arm at 0.40.
+        for i in 0..32u64 {
+            assert!(!core.observe_prefix_concentration(splitmix64(i % 16), 0.40, 0.25));
+        }
+        // Single dominant hot prefix (>40% of 64-req window) must arm and return true for hot key only.
+        let hot = splitmix64(99_999);
+        let mut armed = false;
+        for _ in 0..30 {
+            if core.observe_prefix_concentration(hot, 0.40, 0.25) {
+                armed = true;
+            }
+        }
+        assert!(armed, "dominant prefix >40% must arm online concentration auto-fanout");
+        assert!(!core.observe_prefix_concentration(splitmix64(12_345), 0.40, 0.25));
+        // Return to diverse traffic -> must disarm below 0.25.
+        for i in 0..64u64 {
+            let _ = core.observe_prefix_concentration(splitmix64(100 + i), 0.40, 0.25);
+        }
+        assert!(!core.observe_prefix_concentration(hot, 0.40, 0.25));
     }
 }
