@@ -194,8 +194,20 @@ impl BackendPool {
     }
 
     pub fn select_least_tokens(self: &Arc<Self>, est_tokens: i64, kv_tokens: i64) -> Option<(Arc<BackendNode>, InflightGuard)> {
+        self.select_least_tokens_masked(est_tokens, kv_tokens, None)
+    }
+
+    pub fn select_least_tokens_masked(
+        self: &Arc<Self>,
+        est_tokens: i64,
+        kv_tokens: i64,
+        allowed_mask: Option<SlotMask>,
+    ) -> Option<(Arc<BackendNode>, InflightGuard)> {
         for _ in 0..3 {
-            let dec = self.core.select_least_tokens(est_tokens);
+            let dec = match allowed_mask {
+                Some(mask) => self.core.select_least_tokens_in_mask(mask, est_tokens),
+                None => self.core.select_least_tokens(est_tokens),
+            };
             if dec.slot == INVALID_SLOT {
                 return None;
             }

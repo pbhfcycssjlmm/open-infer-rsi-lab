@@ -347,7 +347,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         };
         st.p_pool.select_prefix_affinity(h, p_est_tokens, est_tokens, &p_opt)
     } else {
-        st.p_pool.select_least_tokens(p_est_tokens, est_tokens)
+        let p_mask = st.p_pool.healthy_mask(p_lane_mask, st.cfg.link_backoff_secs > 0);
+        st.p_pool.select_least_tokens_masked(p_est_tokens, est_tokens, p_mask)
     };
     let Some((p_node, _p_guard)) = p_sel else {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_prefill"}))).into_response();
@@ -453,7 +454,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         };
         st.d_pool.select_prefix_affinity(h, est_tokens, est_tokens, &d_opt)
     } else {
-        st.d_pool.select_least_tokens(est_tokens, est_tokens)
+        let d_mask = st.d_pool.healthy_mask(None, st.cfg.link_backoff_secs > 0);
+        st.d_pool.select_least_tokens_masked(est_tokens, est_tokens, d_mask)
     };
     let Some((d_node, d_guard)) = d_sel else {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_decode"}))).into_response();
@@ -465,7 +467,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         .client
         .post(format!("{}{}", d_node.base_url, route))
         .header("X-Request-Id", &req_id)
-        .json(&Value::Object(obj.clone()))
+        .json(&orig)
         .send()
         .await
     {
@@ -645,6 +647,9 @@ mod tests {
         let m1 = st.d_pool.healthy_mask(None, true).expect("must mask out slot 0");
         assert!(!m1.test(0) && m1.test(1));
         assert_eq!(st.d_pool.link_backoff_events.load(Ordering::Relaxed), 1);
+        // Masked least_tokens must route around backed-off 0-token slot 0 to healthy slot 1.
+        let (picked, _g) = st.d_pool.select_least_tokens_masked(100, 100, Some(m1)).unwrap();
+        assert_eq!(picked.slot_id, 1);
         // Back off slot 1 too -> fail-open (returns None so router never deadlocks).
         st.d_pool.mark_link_backoff(1, 30);
         assert!(st.d_pool.healthy_mask(None, true).is_none());
