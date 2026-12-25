@@ -54,8 +54,8 @@
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">pbhfcycssjlmm/open-infer-rsi-lab</a></td>
-              <td>研发控制面、唯一商业出口 <code>CC-Bench v1.1</code>、Run-Manifest 溯源索引与公开文档总仓</td>
-              <td>注册式实验 Runner（<code>SCRIPT_REGISTRY.json</code>）、<code>docs/run_manifests_index.json</code> 公开溯源索引、<code>infer-rsi ops audit-runs</code> 单变量审计与 RouteServer V6 补丁。</td>
+              <td>研发控制面、商业综合评测体系（<code>CC-Bench v1.1</code> / <code>CC-Bench v2</code>）、Run-Manifest 溯源索引与公开文档总仓</td>
+              <td>注册式实验 Runner（<code>SCRIPT_REGISTRY.json</code>）、<code>cc_scorecard.py</code> / <code>cc_stage_score.py</code>、<code>docs/run_manifests_index.json</code> 公开溯源索引、<code>docs/agent_setup_guide.md</code>（Agent 配置指南）与 RouteServer V6 补丁。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">lightnateriver/open-op-wiki</a></td>
@@ -106,7 +106,12 @@
             <tr>
               <td><strong>阶段二 · NVIDIA H800 跨厂商 PD 与能效对照</strong></td>
               <td><span class="badge badge-done">已实机验证</span></td>
-              <td>已完成 NVIDIA H800 141GB（HBM3e 实测 4.242 TB/s · NV18 478 GB/s，2P+2D NIXL）全程零错对照，并对满血 CUDA Graph 配置<strong>独立复测两轮</strong>：Zipf 洪峰有效吞吐 +56.4%（25.3 → 39.6 QPS，区间 35.78–43.33）、能效 +49.9%（273.5K → 410.0K tok/MW）、TTFT95 -63.8%，而 TPOT95 仅 -6.4%（落在两轮波动带内，不计为显著收益）；座舱 4K 热点 QPS +0.7%；4 轮在线条件离场均 0 丢包（0.9–3.5 ms）。另证伪 ~60% 接受率下 MTP=2 乘数假设（TPOT95 +34.9%、能效 -45.6%）。8 份 Run-Manifest 已归档并纳入 Gate 10 溯源。</td>
+              <td>已完成 NVIDIA H800 141GB（HBM3e 实测 4.242 TB/s · NV18 478 GB/s，2P+2D NIXL）<strong>27 轮完整原始 JSON 复测</strong>（5 配置 × 3 轮，全轮次 0 错，4 张活跃 GPU 功耗采样）：汇总 6 轮满血 CUDA Graph（<code>P1 CG</code> + <code>P3-control</code>，Zipf-32 10K <code>c=64</code>），<code>sr-bring</code> 相比 <code>apc+abc6</code> 有效吞吐 +32.9%（31.34 → 41.65 QPS，区间 36.20–47.41）、TTFT95 -41.8%、TPOT95 -21.9%、能效 +26.9%；3 轮 <code>P3-leave</code> 在线离场 1.4–3.0 ms 且 0 丢包；3 轮 <code>P2A MTP=2</code> 证伪乘数假设（TPOT95 +65.7%、能效 -46.3%）。9 份 3 轮验证 Run-Manifest（<code>h800_3r_*</code>）已归档并纳入 Gate 10 溯源。</td>
+            </tr>
+            <tr>
+              <td><strong>阶段二 · <code>CC-Bench v2</code> 8 商业子集综合评分体系（A5 / A3 / H800）</strong></td>
+              <td><span class="badge badge-wip">三平台实测推进中</span></td>
+              <td>已完成纯黑盒 8 商业子集（含 P↔D 潮汐相变）+ 三支柱业务打分（SLA 60% / 单卡并发承载 25% / 物理能效 15%，同榜最优 = 100）+ 子集间清 APC 隔离执行器，正于 Atlas A5、320 核 Atlas A3 与 NVIDIA H800 三平台开展各优化阶段实测。</td>
             </tr>
             <tr>
               <td><strong>阶段三 · 智能座舱公开基准（Auto-Bench 1.0）</strong></td>
