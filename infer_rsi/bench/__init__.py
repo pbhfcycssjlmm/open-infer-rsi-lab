@@ -91,6 +91,21 @@ from infer_rsi.bench.runner import (
     run_serving_bench,
     scrape_prometheus_spec_metrics,
 )
+from infer_rsi.bench.saturation_probe import (
+    HARDWARE_PRESETS,
+    MODEL_PRESETS,
+    WORKLOAD_PRESETS,
+    ClosedLoopSaturationController,
+    HardwareSpec,
+    ModelSpec,
+    TelemetryPoint,
+    WorkloadSpec,
+    analyze_existing_sweep,
+    classify_saturation_regime,
+    make_live_http_probe,
+    precompute_capacity_envelope,
+    run_closed_loop_probe,
+)
 from infer_rsi.bench.schema import BenchArmMetrics, BenchRunManifest
 from infer_rsi.bench.v2 import (
     BENCH_V2_ARCHETYPES,

@@ -488,6 +488,30 @@ def _cmd_bench_reprofile(args: argparse.Namespace) -> int:
     return 0 if errs == 0 else 2
 
 
+def _cmd_bench_saturation_probe(args: argparse.Namespace) -> int:
+    from infer_rsi.bench.saturation_probe import main as sp_main
+
+    argv = [
+        "--hardware", args.hardware,
+        "--model", args.model,
+        "--workload", args.workload,
+        "--model-name", args.model_name,
+        "--probe-requests", str(args.probe_requests),
+        "--max-steps", str(args.max_steps),
+    ]
+    if args.url:
+        argv += ["--url", args.url]
+    if args.metrics_url:
+        argv += ["--metrics-url", args.metrics_url]
+    if args.target_sla is not None:
+        argv += ["--target-sla", str(args.target_sla)]
+    if args.from_scorecards:
+        argv += ["--from-scorecards", *args.from_scorecards]
+    if args.output_json:
+        argv += ["--output-json", args.output_json]
+    return int(sp_main(argv))
+
+
 def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     p_bench = top.add_parser("bench", help="Online serving benchmarks, Smart Cockpit Auto-Bench & ledgers")
     bp = p_bench.add_subparsers(dest="action", required=True)
@@ -678,3 +702,20 @@ def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     b_rp.add_argument("--prof-settle-s", type=float, default=2.0)
     b_rp.add_argument("--out", default="")
     b_rp.set_defaults(func=_cmd_bench_reprofile)
+
+    b_sp = bp.add_parser(
+        "saturation-probe",
+        help="3-Stage Closed-Loop Saturation Envelope & Hardware Utilization Probe (precompute + telemetry + AIMD/bisect)",
+    )
+    b_sp.add_argument("--hardware", default="atlas_a5_950dt_8die_5p3d")
+    b_sp.add_argument("--model", default="qwen4_35b_a3b")
+    b_sp.add_argument("--workload", default="cc_bench_v2_composite")
+    b_sp.add_argument("--url", default="", help="Optional live OpenAI-compatible endpoint URL")
+    b_sp.add_argument("--model-name", default="qwen4-35b-a3b")
+    b_sp.add_argument("--metrics-url", default="")
+    b_sp.add_argument("--probe-requests", type=int, default=32)
+    b_sp.add_argument("--max-steps", type=int, default=6)
+    b_sp.add_argument("--target-sla", type=float, default=None)
+    b_sp.add_argument("--from-scorecards", nargs="*", default=None)
+    b_sp.add_argument("--output-json", default="")
+    b_sp.set_defaults(func=_cmd_bench_saturation_probe)

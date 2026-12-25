@@ -186,6 +186,22 @@
         "spec_json"
       ],
       "sunset_condition": "Active parameterized Atlas A5 2-die kernel A/B + long-gen parity + Re-Profile runner."
+    },
+    "saturation_probe": {
+      "path": "infer_rsi/bench/saturation_probe.py",
+      "cli_entrypoint": "infer-rsi bench saturation-probe",
+      "category": "capacity_envelope",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "hardware",
+        "model",
+        "workload",
+        "target_sla",
+        "from_scorecards",
+        "output_json"
+      ],
+      "sunset_condition": "Active 3-stage closed-loop saturation envelope & utilization probe (precompute + telemetry + AIMD/bisect feedback)."
     }
   }
 }
