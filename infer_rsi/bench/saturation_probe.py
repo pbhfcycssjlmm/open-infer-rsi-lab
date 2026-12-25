@@ -529,28 +529,30 @@ def sample_hardware_telemetry(backend: str = "auto") -> dict[str, float | None]:
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                pwrs, aics, hbms = [], [], []
+                try:
+                    from infer_rsi.bench.v2 import parse_npu_smi_package_power
+                    parsed = parse_npu_smi_package_power(proc.stdout)
+                    if parsed and parsed.get("total_power_w", 0.0) > 0:
+                        res["avg_power_w"] = round(float(parsed["total_power_w"]), 1)
+                except Exception:
+                    pass
+                aics, hbms = [], []
                 for ln in proc.stdout.splitlines():
                     if "|" not in ln:
                         continue
                     cols = [c.strip() for c in ln.split("|") if c.strip()]
-                    if len(cols) >= 4 and "/" in cols[-1]:
+                    if len(cols) >= 3 and "/" in cols[-1]:
                         try:
-                            # Typical npu-smi row: power W in col 2, aicore % and HBM used/tot in last col
-                            toks = cols[2].split()
-                            if toks and toks[0].replace(".", "", 1).isdigit():
-                                pwrs.append(float(toks[0]))
                             mem_tok = [t for t in cols[-1].split() if "/" in t]
                             if mem_tok:
                                 used, tot = mem_tok[-1].split("/", 1)
-                                hbms.append(100.0 * float(used) / max(1.0, float(tot)))
+                                if float(tot) > 0:
+                                    hbms.append(100.0 * float(used) / float(tot))
                             num_toks = [t for t in cols[-1].split() if t.isdigit()]
                             if num_toks:
                                 aics.append(float(num_toks[0]))
                         except Exception:
                             continue
-                if pwrs:
-                    res["avg_power_w"] = round(sum(pwrs), 1)
                 if aics:
                     res["aicore_or_sm_util_pct"] = round(sum(aics) / len(aics), 1)
                 if hbms:
@@ -575,6 +577,7 @@ def _send_stream_probe(
             "max_tokens": max_tokens,
             "temperature": 0.0,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
     ).encode("utf-8")
     req = urllib.request.Request(
@@ -586,22 +589,35 @@ def _send_stream_probe(
     t0 = time.perf_counter()
     first_t: float | None = None
     chunks = 0
+    comp_toks = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             for raw_ln in resp:
                 ln = raw_ln.decode("utf-8", errors="ignore").strip()
                 if not ln.startswith("data:") or ln == "data: [DONE]":
                     continue
-                now = time.perf_counter()
-                if first_t is None:
-                    first_t = now
-                chunks += 1
+                payload = ln[5:].strip()
+                try:
+                    ev = json.loads(payload)
+                except Exception:
+                    ev = {}
+                usage = ev.get("usage")
+                if isinstance(usage, dict) and usage.get("completion_tokens"):
+                    comp_toks = int(usage["completion_tokens"])
+                choices = ev.get("choices") or []
+                delta = choices[0].get("delta") if choices and isinstance(choices[0], dict) else None
+                if isinstance(delta, dict) and (delta.get("content") or delta.get("reasoning_content")):
+                    now = time.perf_counter()
+                    if first_t is None:
+                        first_t = now
+                    chunks += 1
         t1 = time.perf_counter()
-        if first_t is None or chunks == 0:
+        eff_toks = max(comp_toks, chunks)
+        if first_t is None or eff_toks == 0:
             return 0.0, 0.0, 0, False
         ttft_ms = (first_t - t0) * 1000.0
-        tpot_ms = ((t1 - first_t) * 1000.0) / max(1, chunks - 1) if chunks > 1 else 0.0
-        return ttft_ms, tpot_ms, chunks, True
+        tpot_ms = ((t1 - first_t) * 1000.0) / max(1, eff_toks - 1) if eff_toks > 1 else 0.0
+        return ttft_ms, tpot_ms, eff_toks, True
     except Exception:
         return 0.0, 0.0, 0, False
 
