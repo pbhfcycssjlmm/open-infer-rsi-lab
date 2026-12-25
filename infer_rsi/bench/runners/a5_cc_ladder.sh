@@ -141,13 +141,15 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
       RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
         --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25
         --prefill-affinity-max-slack 4 --prefill-backup-depth 2
-        --enable-dual-ledger-prefix --enable-adaptive-prefill-cost)
+        --enable-dual-ledger-prefix --enable-adaptive-prefill-cost
+        --link-backoff-secs 15)
       if [ "${AUTO_REBIND:-0}" = "1" ]; then
         SWING="127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
-        RUST_FLAGS+=(--auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
-          --auto-rebind-min-p 3 --auto-rebind-min-d 2 --auto-rebind-interval-ms 500
-          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs 6
-          --auto-rebind-p-overload-tokens 6000 --auto-rebind-d-overload-reqs 18)
+        RUST_FLAGS+=(--decode-tpot-slo-ms 25.0
+          --auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
+          --auto-rebind-min-p 4 --auto-rebind-min-d 2 --auto-rebind-interval-ms 500
+          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs 8
+          --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs 36)
       fi
     fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
