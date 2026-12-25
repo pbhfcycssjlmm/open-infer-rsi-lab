@@ -49,11 +49,13 @@ EXTRA_VOLS=""
 for p in /etc/ascend_driver.conf /etc/ascend_install.info /etc/ascend_mode /etc/ascend_ub_mode /etc/hccn.conf /usr/local/bin/npu-smi /usr/local/sbin/npu-smi; do
   [ -e "$p" ] && EXTRA_VOLS="$EXTRA_VOLS -v $p:$p:ro"
 done
+DEV_ARGS=()
+for d in /dev/davinci0 /dev/davinci1 /dev/davinci2 /dev/davinci3 /dev/davinci4 /dev/davinci5 /dev/davinci6 /dev/davinci7 /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc /dev/svm0; do
+  [ -e "$d" ] && DEV_ARGS+=(--device="$d")
+done
 "$DOCKER" stop -t 15 "$CNAME" >/dev/null 2>&1 || true; "$DOCKER" rm -f "$CNAME" >/dev/null 2>&1 || true
 "$DOCKER" run -d --name "$CNAME" --net=host --ipc=host --privileged \
-  --device=/dev/davinci0 --device=/dev/davinci1 --device=/dev/davinci2 --device=/dev/davinci3 \
-  --device=/dev/davinci4 --device=/dev/davinci5 --device=/dev/davinci6 --device=/dev/davinci7 \
-  --device=/dev/davinci_manager --device=/dev/devmm_svm --device=/dev/hisi_hdc \
+  "${DEV_ARGS[@]}" \
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro $EXTRA_VOLS \
   -v /mnt/sfs_turbo/models:/models:ro -v "$KIT":/a5_kit -v "$CACHE_DIR":/local_cache \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
