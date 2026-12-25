@@ -118,6 +118,17 @@ HARDWARE_PRESETS: dict[str, HardwareSpec] = {
         decode_dies=3,
         mode="disaggregated",
     ),
+    "nvidia_h800_141g_8die_dp8": HardwareSpec(
+        profile_id="nvidia_h800_141g_8die_dp8",
+        num_dies=8,
+        hbm_gb_per_die=141.0,
+        hbm_bw_gbps_per_die=3350.0,
+        bf16_tflops_per_die=989.0,
+        tdp_w_per_die=700.0,
+        prefill_dies=8,
+        decode_dies=8,
+        mode="colocated",
+    ),
     "nvidia_h800_141g_4die_2p2d": HardwareSpec(
         profile_id="nvidia_h800_141g_4die_2p2d",
         num_dies=4,
