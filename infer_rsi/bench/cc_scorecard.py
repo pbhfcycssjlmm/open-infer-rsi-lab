@@ -9,45 +9,44 @@ side for root-cause analysis, never mixed into the commercial score):
   Layer 1  one composite number + overall verdict (Service Capability Index, 0-100)
   Layer 2  per-dimension & per-subdataset breakdown with BOTH text verdicts and numbers
 
-Scoring philosophy (transparent, intuitive, zero bureaucratic cliffs):
-  * 3 core dimensions:
-      - `sla` (50%): SLA pass rate. Errors, dropped packets, and empty/degenerate
-        completions automatically fail SLA.
-      - `throughput` (30%): per-die SLA-passing Goodput (`g = goodput / num_dies`)
-        mapped via uncapped half-saturation `100 * g / (g + g_ref)` — eliminates
-        card-count bias and preserves headroom for future optimization.
-      - `experience_efficiency` (20%): latency headroom vs SLA (60%) + physical
-        `tok/MW` mapped via `100 * e / (e + e_ref)` (40%; falls back to latency if
-        power is unsampled).
+Scoring philosophy (pure business dimensions, zero arbitrary cliffs):
+  * 3 orthogonal business dimensions:
+      - `sla_experience` (60%): SLA pass rate (80% of pillar: HTTP 200 clean finish,
+        non-empty non-degenerate output, meets TTFT & TPOT budgets) + latency headroom
+        vs SLA (20% of pillar).
+      - `throughput` (25%): per-die SLA-passing Goodput (`g = goodput / num_dies`).
+        In leaderboard mode (`build_leaderboard`), scored relative to the best entry
+        per sub-dataset (`100 * g / g_max`, best = 100); in standalone mode, mapped
+        via smooth fallback `100 * g / (g + g_ref)`.
+      - `efficiency` (15%): physical `tok/MW`. In leaderboard mode, `100 * e / e_max`
+        (best = 100); falls back cleanly when power is unsampled.
   * Confidence (rounds & spread) is reported separately as metadata; it NEVER caps or
     distorts scores or stacked bar segment widths.
-  * Cross-hardware comparison is supported on the same transparent commercial scale
-    (flagged `cross_hardware=True` in comparison output with topology/scale context).
 """
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Any
 
-SCORECARD_SCHEMA_VERSION = "2.2.0"
+SCORECARD_SCHEMA_VERSION = "2.3.0"
 DATASET_ID = "cc_bench_v2_scorecard"
 
 TIER_ZH = {1: "基础能力", 2: "进阶能力", 3: "高阶能力"}
 
 DIMENSIONS: tuple[str, ...] = (
-    "sla",
+    "sla_experience",
     "throughput",
-    "experience_efficiency",
+    "efficiency",
 )
 DIM_ZH = {
-    "sla": "SLA 达标率",
-    "throughput": "单卡有效吞吐",
-    "experience_efficiency": "时延与能效",
+    "sla_experience": "响应体验与 SLA 履约",
+    "throughput": "单卡并发承载",
+    "efficiency": "物理能效",
 }
 DIM_WEIGHTS: dict[str, float] = {
-    "sla": 0.50,
-    "throughput": 0.30,
-    "experience_efficiency": 0.20,
+    "sla_experience": 0.60,
+    "throughput": 0.25,
+    "efficiency": 0.15,
 }
 
 GRADE_BANDS: tuple[tuple[float, str], ...] = (
@@ -166,28 +165,40 @@ def _half_sat(val: float, ref: float) -> float:
     return _clamp(100.0 * val / (val + ref))
 
 
-def score_throughput(m: SubMeasurement, sub: SubDataset, a: Anchor | None = None) -> float:
-    """Per-die SLA-passing Goodput QPS via uncapped half-saturation (card-count fair)."""
+def score_sla_experience(m: SubMeasurement, sub: SubDataset) -> float:
+    """Pillar 1 (60%): 80% SLA pass rate + 20% latency headroom vs SLA."""
+    return _clamp(0.80 * score_sla(m) + 0.20 * score_latency(m, sub))
+
+
+def score_throughput(
+    m: SubMeasurement,
+    sub: SubDataset,
+    a: Anchor | None = None,
+    *,
+    peer_max_per_die: float | None = None,
+) -> float:
+    """Pillar 2 (25%): per-die Goodput. Best-in-leaderboard=100 when peer_max_per_die given."""
     per_die = m.effective_goodput_qps / max(int(m.num_dies), 1)
+    if peer_max_per_die is not None:
+        return _clamp(per_die / peer_max_per_die * 100.0) if peer_max_per_die > 0 else 0.0
     ref = a.ref_goodput_qps if (a is not None and a.calibrated and a.ref_goodput_qps > 0) else sub.ref_goodput_per_die
     return _half_sat(per_die, ref)
 
 
-def score_efficiency(m: SubMeasurement, sub: SubDataset, a: Anchor | None = None) -> float | None:
-    """Physical tok/MW efficiency via uncapped half-saturation (None if unsampled)."""
+def score_efficiency(
+    m: SubMeasurement,
+    sub: SubDataset,
+    a: Anchor | None = None,
+    *,
+    peer_max_tok_per_mw: float | None = None,
+) -> float | None:
+    """Pillar 3 (15%): physical tok/MW. Best-in-leaderboard=100 when peer_max_tok_per_mw given."""
     if m.tok_per_mw <= 0:
         return None
+    if peer_max_tok_per_mw is not None:
+        return _clamp(m.tok_per_mw / peer_max_tok_per_mw * 100.0) if peer_max_tok_per_mw > 0 else 0.0
     ref = a.ref_tok_per_mw if (a is not None and a.calibrated and a.ref_tok_per_mw > 0) else sub.ref_tok_per_mw
     return _half_sat(m.tok_per_mw, ref)
-
-
-def score_experience_efficiency(m: SubMeasurement, sub: SubDataset, a: Anchor | None = None) -> float:
-    """Combined experience (60% latency headroom) + physical efficiency (40% tok/MW)."""
-    lat = score_latency(m, sub)
-    eff = score_efficiency(m, sub, a)
-    if eff is None:
-        return lat
-    return _clamp(0.60 * lat + 0.40 * eff)
 
 
 def confidence_for(m: SubMeasurement) -> str:
@@ -200,17 +211,25 @@ def confidence_for(m: SubMeasurement) -> str:
 
 
 def score_subdataset(
-    sub: SubDataset, m: SubMeasurement, anchor: Anchor | None = None
+    sub: SubDataset,
+    m: SubMeasurement,
+    anchor: Anchor | None = None,
+    *,
+    peer_max_per_die: float | None = None,
+    peer_max_tok_per_mw: float | None = None,
 ) -> dict[str, Any]:
-    """Score one commercial sub-dataset across the 3 core capability dimensions."""
+    """Score one commercial sub-dataset across the 3 orthogonal business pillars."""
     if sub.sub_id != m.sub_id:
         raise ValueError(f"sub_id mismatch: {sub.sub_id!r} vs {m.sub_id!r}")
-    dims: dict[str, float] = {
-        "sla": score_sla(m),
-        "throughput": score_throughput(m, sub, anchor),
-        "experience_efficiency": score_experience_efficiency(m, sub, anchor),
+    eff = score_efficiency(m, sub, anchor, peer_max_tok_per_mw=peer_max_tok_per_mw)
+    dims: dict[str, float | None] = {
+        "sla_experience": score_sla_experience(m, sub),
+        "throughput": score_throughput(m, sub, anchor, peer_max_per_die=peer_max_per_die),
+        "efficiency": eff,
     }
-    weighted = sum(DIM_WEIGHTS[k] * dims[k] for k in DIMENSIONS)
+    active = {k: v for k, v in dims.items() if v is not None}
+    wsum = sum(DIM_WEIGHTS[k] for k in active)
+    weighted = sum(DIM_WEIGHTS[k] * v for k, v in active.items()) / wsum
     conf = confidence_for(m)
     return {
         "sub_id": sub.sub_id,
@@ -222,8 +241,9 @@ def score_subdataset(
         "data_source_type": sub.data_source_type,
         "drilldown_tech_bench": sub.drilldown_tech_bench,
         "dimensions": dims,
-        "latency_score": score_latency(m, sub),
-        "efficiency_score": score_efficiency(m, sub, anchor),
+        "sla_pass_score": score_sla(m),
+        "latency_headroom_score": score_latency(m, sub),
+        "goodput_per_die": round(m.effective_goodput_qps / max(int(m.num_dies), 1), 4),
         "sub_score": round(weighted, 2),
         "grade": grade_for(weighted),
         "confidence": conf,
@@ -234,11 +254,14 @@ def score_subdataset(
     }
 
 
-def _dim_verdict_zh(dim: str, score: float, rows: list[dict[str, Any]]) -> str:
-    """One concise Chinese sentence for a capability dimension backed by real numbers."""
+def _dim_verdict_zh(dim: str, score: float | None, rows: list[dict[str, Any]]) -> str:
+    """One concise Chinese sentence for a business pillar backed by real numbers."""
+    if score is None:
+        return f"{DIM_ZH[dim]}未采集物理功耗，本维度权重按比例并入其余维度。"
     band = "优秀" if score >= 90 else "良好" if score >= 80 else "及格" if score >= 70 else "偏弱"
-    worst = min(rows, key=lambda r: r["dimensions"][dim])
-    best = max(rows, key=lambda r: r["dimensions"][dim])
+    valid = [r for r in rows if r["dimensions"][dim] is not None]
+    worst = min(valid, key=lambda r: r["dimensions"][dim])
+    best = max(valid, key=lambda r: r["dimensions"][dim])
     if worst["sub_id"] == best["sub_id"]:
         return f"{DIM_ZH[dim]}整体{band}（{score:.1f} 分），各子集表现均衡。"
     return (
@@ -255,8 +278,14 @@ def build_scorecard(
     *,
     hardware_profile: str,
     service_label: str,
+    peer_max_by_sub: dict[str, tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
-    """Aggregate commercial sub-dataset scores into one composite index + multi-dim report."""
+    """Aggregate commercial sub-dataset scores into one composite index + multi-dim report.
+
+    When `peer_max_by_sub` is supplied (`{sub_id: (max_goodput_per_die, max_tok_per_mw)}`),
+    throughput and efficiency are normalized dynamically against the best-in-leaderboard
+    entry (= 100.0).
+    """
     if not subs:
         raise ValueError("subs must not be empty")
     meas_by_id = {m.sub_id: m for m in measurements}
@@ -269,7 +298,8 @@ def build_scorecard(
     for s in subs:
         m = meas_by_id[s.sub_id]
         anchor = anchor_by_key.get((s.sub_id, hardware_profile))
-        rows.append(score_subdataset(s, m, anchor))
+        p_g, p_e = peer_max_by_sub[s.sub_id] if (peer_max_by_sub and s.sub_id in peer_max_by_sub) else (None, None)
+        rows.append(score_subdataset(s, m, anchor, peer_max_per_die=p_g, peer_max_tok_per_mw=p_e))
 
     dsum = sum(r["difficulty"] for r in rows)
     if dsum <= 0:
@@ -280,7 +310,18 @@ def build_scorecard(
 
     dimensions: dict[str, dict[str, Any]] = {}
     for dim in DIMENSIONS:
-        dim_score = round(sum(r["difficulty"] * r["dimensions"][dim] for r in rows) / dsum, 2)
+        vals = [(r["difficulty"], r["dimensions"][dim]) for r in rows if r["dimensions"][dim] is not None]
+        if not vals:
+            dimensions[dim] = {
+                "name_zh": DIM_ZH[dim],
+                "score": None,
+                "grade": "—",
+                "verdict_zh": _dim_verdict_zh(dim, None, rows),
+                "weight": DIM_WEIGHTS[dim],
+            }
+            continue
+        w = sum(d for d, _ in vals)
+        dim_score = round(sum(d * v for d, v in vals) / w, 2)
         dimensions[dim] = {
             "name_zh": DIM_ZH[dim],
             "score": dim_score,
@@ -331,6 +372,65 @@ def build_scorecard(
         "weakest_sub_id": weakest["sub_id"],
         "strongest_sub_id": strongest["sub_id"],
         "subdataset_count": len(rows),
+        "normalization_mode": "leaderboard_best_100" if peer_max_by_sub else "standalone_half_sat",
+    }
+
+
+def build_leaderboard(
+    subs: list[SubDataset],
+    entries: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Score multiple services/stages together with per-subdataset best-in-class = 100.
+
+    Each item in `entries` must contain:
+      `entry_id`, `service_label`, `hardware_profile`, `measurements` (list[SubMeasurement]).
+    Returns ranked cards + stacked bars + the per-subdataset benchmark leaders.
+    """
+    if not entries:
+        raise ValueError("entries must not be empty")
+    peer_max: dict[str, tuple[float, float]] = {}
+    leaders: dict[str, dict[str, Any]] = {}
+    for s in subs:
+        best_g, best_g_id = 0.0, ""
+        best_e, best_e_id = 0.0, ""
+        for ent in entries:
+            m = next((x for x in ent["measurements"] if x.sub_id == s.sub_id), None)
+            if m is None:
+                continue
+            g = m.effective_goodput_qps / max(int(m.num_dies), 1)
+            if g > best_g:
+                best_g, best_g_id = g, ent["entry_id"]
+            if m.tok_per_mw > best_e:
+                best_e, best_e_id = m.tok_per_mw, ent["entry_id"]
+        peer_max[s.sub_id] = (best_g, best_e)
+        leaders[s.sub_id] = {
+            "best_goodput_per_die": round(best_g, 4),
+            "best_goodput_entry_id": best_g_id,
+            "best_tok_per_mw": round(best_e, 1),
+            "best_efficiency_entry_id": best_e_id,
+        }
+    cards: list[dict[str, Any]] = []
+    for ent in entries:
+        card = build_scorecard(
+            subs,
+            ent["measurements"],
+            hardware_profile=ent["hardware_profile"],
+            service_label=ent["service_label"],
+            peer_max_by_sub=peer_max,
+        )
+        card["entry_id"] = ent["entry_id"]
+        card["stacked_bar"] = build_stacked_bar(card)
+        cards.append(card)
+    cards.sort(key=lambda c: c["composite_score"], reverse=True)
+    for rank, c in enumerate(cards, start=1):
+        c["rank"] = rank
+    return {
+        "schema_version": SCORECARD_SCHEMA_VERSION,
+        "dataset_id": DATASET_ID,
+        "normalization_mode": "leaderboard_best_100",
+        "entry_count": len(cards),
+        "leaders": leaders,
+        "entries": cards,
     }
 
 

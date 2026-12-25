@@ -37,6 +37,7 @@ from infer_rsi.bench.cc_scorecard import (
     Anchor,
     SubDataset,
     SubMeasurement,
+    build_leaderboard,
     build_scorecard,
     build_stacked_bar,
     compare_scorecards,

@@ -11,14 +11,16 @@ from infer_rsi.bench.cc_scorecard import (
     LADDER_BY_ID,
     Anchor,
     SubMeasurement,
+    build_leaderboard,
     build_scorecard,
     build_stacked_bar,
     compare_scorecards,
     confidence_for,
     grade_for,
-    score_experience_efficiency,
+    score_efficiency,
     score_latency,
     score_sla,
+    score_sla_experience,
     score_subdataset,
     score_throughput,
 )
@@ -78,10 +80,20 @@ class TestScoringPrimitives(unittest.TestCase):
         custom = Anchor(sub_id=sub.sub_id, hardware_profile=PROFILE, ref_goodput_qps=2.0, ref_tok_per_mw=1_000_000.0)
         self.assertEqual(score_throughput(_meas(sub.sub_id, effective_goodput_qps=16.0, num_dies=8), sub, custom), 50.0)
 
-    def test_efficiency_falls_back_gracefully_when_power_unsampled(self) -> None:
+    def test_efficiency_omits_cleanly_when_power_unsampled(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
         m = _meas(sub.sub_id, tok_per_mw=0.0)
-        self.assertEqual(score_experience_efficiency(m, sub), score_latency(m, sub))
+        self.assertIsNone(score_efficiency(m, sub))
+        row = score_subdataset(sub, m)
+        self.assertIsNone(row["dimensions"]["efficiency"])
+        self.assertGreater(row["sub_score"], 50.0)
+
+    def test_sla_experience_combines_sla_and_latency_headroom(self) -> None:
+        sub = LADDER_BY_ID["basic_short_chat"]
+        fast = score_sla_experience(_meas(sub.sub_id, sla_pass_rate=1.0, ttft_p95_ms=sub.ttft_sla_ms * 0.4, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub)
+        border = score_sla_experience(_meas(sub.sub_id, sla_pass_rate=1.0, ttft_p95_ms=sub.ttft_sla_ms, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub)
+        self.assertEqual(fast, 100.0)
+        self.assertEqual(border, 90.0)
 
     def test_confidence_is_decoupled_from_score(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
@@ -119,9 +131,29 @@ class TestScorecard(unittest.TestCase):
     def test_scorecard_reports_3_core_dimensions_and_verdicts(self) -> None:
         sc = self._card()
         self.assertEqual(set(sc["dimensions"]), set(DIMENSIONS))
-        self.assertEqual(set(DIMENSIONS), {"sla", "throughput", "experience_efficiency"})
+        self.assertEqual(set(DIMENSIONS), {"sla_experience", "throughput", "efficiency"})
         for dim, d in sc["dimensions"].items():
             self.assertTrue(d["verdict_zh"], f"{dim} missing text verdict")
+
+    def test_leaderboard_normalizes_best_to_100_per_subdataset(self) -> None:
+        subs = list(COMPOSITE_LADDER)
+        entries = [
+            {"entry_id": "s1", "service_label": "S1 Stock", "hardware_profile": PROFILE,
+             "measurements": [_meas(s.sub_id, effective_goodput_qps=4.0, tok_per_mw=500_000.0, num_dies=8) for s in subs]},
+            {"entry_id": "s3", "service_label": "S3 Opt", "hardware_profile": PROFILE,
+             "measurements": [_meas(s.sub_id, effective_goodput_qps=32.0, tok_per_mw=2_000_000.0, num_dies=8) for s in subs]},
+            {"entry_id": "h800", "service_label": "H800 4-GPU", "hardware_profile": "nvidia_h800_141gb_hbm3e_2p2d",
+             "measurements": [_meas(s.sub_id, effective_goodput_qps=16.0, tok_per_mw=1_000_000.0, num_dies=4, hardware_profile="nvidia_h800_141gb_hbm3e_2p2d") for s in subs]},
+        ]
+        lb = build_leaderboard(subs, entries)
+        by_id = {e["entry_id"]: e for e in lb["entries"]}
+        # s3 (32/8 = 4 QPS/die) and h800 (16/4 = 4 QPS/die) tie at 100.0 throughput!
+        self.assertEqual(by_id["s3"]["dimensions"]["throughput"]["score"], 100.0)
+        self.assertEqual(by_id["h800"]["dimensions"]["throughput"]["score"], 100.0)
+        self.assertEqual(by_id["s1"]["dimensions"]["throughput"]["score"], 12.5)
+        self.assertEqual(by_id["s3"]["dimensions"]["efficiency"]["score"], 100.0)
+        self.assertEqual(by_id["h800"]["dimensions"]["efficiency"]["score"], 50.0)
+        self.assertEqual(by_id["s3"]["rank"], 1)
 
     def test_stacked_bar_segments_sum_exactly_without_distortion(self) -> None:
         sc = self._card(rounds=1, effective_goodput_qps=35.0, sla_pass_rate=1.0, tok_per_mw=2_500_000.0)
