@@ -121,6 +121,16 @@ class TestCCStageScore(unittest.TestCase):
         self.assertIsInstance(parts, list)
         self.assertTrue(parts[0]["image_url"]["url"].startswith("data:image/png;base64,"))
 
+    def test_calibrated_longctx_prompts_stay_within_32k_context_budget(self) -> None:
+        sub = LADDER_BY_ID["adv_longctx_rag"]
+        reqs = runner.build_subdataset_requests(sub, 4, seed=42, prefix_tag="MEAS")
+        for r in reqs:
+            words = len(r.prompt.split())
+            # 16K target tokens (~12-16K words), strictly well below 32768-token context ceiling
+            self.assertGreater(words, 10000)
+            self.assertLess(words, 20000)
+            self.assertLess(len(r.prompt), 120000)
+
 
 if __name__ == "__main__":
     unittest.main()

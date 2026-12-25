@@ -199,6 +199,31 @@ def make_conditional_leave_hook(
     return _fire
 
 
+_CALIBRATED_LINES: tuple[str, ...] = (
+    "Distributed inference scheduling balances prefill latency and decode throughput across serving replicas.\n",
+    "Prefix caching reuses shared system prompts to avoid redundant attention computation on long requests.\n",
+    "Disaggregated prefill and decode pools decouple compute bursts from steady token generation streams.\n",
+    "Adaptive batching limits tail latency while preserving high hardware utilization under heavy traffic.\n",
+    "Memory bandwidth bounds autoregressive decoding when active batch sizes remain moderate across nodes.\n",
+    "Consistent routing preserves locality for repeated multi-turn sessions without overloading single workers.\n",
+    "Quantized matrix kernels accelerate linear projections while maintaining output quality across benchmarks.\n",
+    "Energy efficiency improves when idle power overhead is amortized across compliant serving throughput.\n",
+)
+
+
+def _make_calibrated_block(tag: str, target_tokens: int) -> str:
+    """Build a deterministic ~target_tokens prefix block calibrated for BPE tokenizers.
+
+    Places `tag` once at the header and cycles 8 plain English sentences (~16 BPE tokens/line,
+    no per-line digit counters that BPE splits into 4+ tokens) so 16K prompts stay accurately
+    near ~16K actual tokens and never overflow 32K model context limits.
+    """
+    header = f"[PREFIX:{tag}]\n"
+    reps = max(1, (int(target_tokens) - 16) // 16)
+    n = len(_CALIBRATED_LINES)
+    return header + "".join(_CALIBRATED_LINES[i % n] for i in range(reps))
+
+
 def build_subdataset_requests(
     sub: SubDataset,
     count: int,
@@ -229,7 +254,7 @@ def build_subdataset_requests(
                 # Prefill-dominant phase: 12K-16K cold input, 48-token short output
                 in_len = rng.randint(max(12288, lo_tok), hi_tok)
                 prompt = (
-                    cc._make_filler_block(f"{prefix_tag}-TIDAL-P-{i}", in_len)
+                    _make_calibrated_block(f"{prefix_tag}-TIDAL-P-{i}", in_len)
                     + f"\n[Tidal-P-{i}] Give a 2-sentence summary on {topic}."
                 )
                 out_tok = 48
@@ -255,7 +280,7 @@ def build_subdataset_requests(
             out_tok = max(32, min(sub.output_tokens, int(getattr(rec, "output_length", sub.output_tokens))))
             hashes = list(getattr(rec, "hash_ids", ()) or ())
             h_key = f"{prefix_tag}-MC-{hashes[0]}" if hashes else f"{prefix_tag}-MC-U-{i}"
-            prefix = cc._make_filler_block(h_key, max(128, in_tok - 48))
+            prefix = _make_calibrated_block(h_key, max(128, in_tok - 48))
             topic = _DIVERSE_TOPICS[(seed + i) % len(_DIVERSE_TOPICS)]
             prompt = f"{prefix}\n[AgentTurn-{i}] Summarize the action plan for {topic} in 3 bullet points."
             reqs.append(cc.CompositeRequest(
@@ -265,10 +290,10 @@ def build_subdataset_requests(
         return reqs
 
     tenant_prefixes = [
-        cc._make_filler_block(f"{prefix_tag}-{sub.sub_id}-T{t}", rng.randint(lo_tok, hi_tok))
+        _make_calibrated_block(f"{prefix_tag}-{sub.sub_id}-T{t}", rng.randint(lo_tok, hi_tok))
         for t in range(16)
     ]
-    shared_prefix = cc._make_filler_block(f"{prefix_tag}-{sub.sub_id}-SHARED", hi_tok)
+    shared_prefix = _make_calibrated_block(f"{prefix_tag}-{sub.sub_id}-SHARED", hi_tok)
 
     for i in range(count):
         topic = _DIVERSE_TOPICS[(seed + i) % len(_DIVERSE_TOPICS)]
@@ -282,7 +307,7 @@ def build_subdataset_requests(
             # 25% long RAG (12K) mixed with 75% short interactive chat (512)
             if i % 4 == 0:
                 prompt = (
-                    cc._make_filler_block(f"{prefix_tag}-MIX-LONG-{i % 4}", hi_tok)
+                    _make_calibrated_block(f"{prefix_tag}-MIX-LONG-{i % 4}", hi_tok)
                     + f"\n[LongTask-{i}] Extract the key latency bottleneck regarding {topic}."
                 )
                 key = f"{prefix_tag}:mix_long:{i % 4}"
@@ -300,7 +325,7 @@ def build_subdataset_requests(
                 key = f"{prefix_tag}:{sub.sub_id}:shared"
         else:
             prompt = (
-                cc._make_filler_block(f"{prefix_tag}-{sub.sub_id}-U{i}", rng.randint(lo_tok, hi_tok))
+                _make_calibrated_block(f"{prefix_tag}-{sub.sub_id}-U{i}", rng.randint(lo_tok, hi_tok))
                 + f"\n[Req-{i}] Provide a structured technical explanation of {topic}."
             )
             key = f"{prefix_tag}:{sub.sub_id}:unique:{i}"
