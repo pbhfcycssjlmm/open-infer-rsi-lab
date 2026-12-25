@@ -130,7 +130,11 @@ def check_philosophy_and_references(dev_guide: Path) -> list[dict[str, str]]:
 
     cited_refs: set[str] = set()
     cockpit_p = cust_p.parent / "smart_cockpit_for_customers.md"
-    for p in (cust_p, cockpit_p, dev_p, hub_p):
+    series_dir = dev_guide / "series"
+    front_doors: list[Path] = [cust_p, cockpit_p, dev_p, hub_p, dev_guide / "agent_setup_guide.md"]
+    if series_dir.is_dir():
+        front_doors.extend(sorted(series_dir.glob("*.html")))
+    for p in front_doors:
         if not p.is_file():
             continue
         txt = p.read_text(encoding="utf-8")

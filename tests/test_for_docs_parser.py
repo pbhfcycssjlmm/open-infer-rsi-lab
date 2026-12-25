@@ -20,8 +20,10 @@ from infer_rsi.graph_lifecycle.for_docs_parser import (
 def test_parse_for_docs_reads_general_and_cockpit() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     data = parse_for_docs(repo_root)
-    assert "docs/inference_cloud_for_customers.md" in data["sources"]
-    assert "docs/smart_cockpit_for_customers.md" in data["sources"]
+    assert data["schema_version"] == "2.0"
+    assert "docs/series/index.html" in data["sources"]
+    assert "docs/series/scorecard_data.js" in data["sources"]
+    assert "docs/run_manifests_index.json" in data["sources"]
     assert len(data["general"]["sla_capacity"]) >= 6
     assert len(data["general"]["slo_zero_timeout"]) >= 3
     assert len(data["general"]["generations"]) >= 5

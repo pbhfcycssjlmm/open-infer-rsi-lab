@@ -129,13 +129,19 @@
     </div>
 
     <div class="prose">
-      <h2>三、新一代与老一代文档演进交接（旧版已正式退役归档）</h2>
-      <p>本系列三篇 HTML 文档已正式接棒成为面向外部读者的<strong>新一代唯一对外输出</strong>，所有性能指标均通过 <code>docs/run_manifests_index.json</code> 强制绑定 <code>run_id</code> 接受 Gate 10 机械校验。以下老一代分散文档已全部标注 <strong><code>RETIRED</code> 退役归档</strong>，不再更新：</p>
+      <h2>三、新一代与老一代文档演进交接（旧版已物理删除）</h2>
+      <p>本系列三篇 HTML 文档已正式接棒成为面向外部读者的<strong>新一代唯一对外输出</strong>，所有性能指标均通过 <code>docs/run_manifests_index.json</code> 强制绑定 <code>run_id</code> 接受 Gate 10 机械校验，监控信息页与一键 <code>.zip</code> 导出（<code>docs/for_docs_data.js</code>）已全面迁至本系列与 <code>docs/run_manifests_index.json</code>，以下老一代分散文件均已<strong>物理删除</strong>：</p>
       <ul>
-        <li><strong>已退役 · <code>docs/inference_cloud_for_customers.md</code></strong> → 由 <a href="index.html">《初心、成绩与未来计划》</a>（支持 Atlas A5 默认 / A3 一键切换的同源 <code>CC-Bench v1.1</code> 图表）接替。</li>
-        <li><strong>已退役 · <code>docs/smart_cockpit_for_customers.md</code></strong> → 已融合进统一商业综合出口 <code>CC-Bench v1.1</code>（含 25% 座舱视觉分片）与 <a href="index.html">《初心、成绩与未来计划》</a>第三阶段。</li>
-        <li><strong>已退役 · <code>docs/docs_portal.html</code></strong> → 旧版混杂门户已退役，纯集群运维控制台独立归口至 <code>docs/ops_console.html</code>，公开文档统一归口本系列三篇。</li>
-        <li><strong>底层数据集口径与具体实现细节</strong>：直接归口至 <a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab/tree/main/docs/references" target="_blank" rel="noopener">open-infer-rsi-lab/docs/references/</a>、<a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">vllm-ascend</a> 与 <a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">open-op-wiki</a>，交由读者的 Agent 按需检索与自动化复现。</li>
+        <li><strong>已物理删除 · <code>docs/inference_cloud_for_customers.md</code></strong> → 由 <a href="index.html">《初心、成绩与未来计划》</a>接替。</li>
+        <li><strong>已物理删除 · <code>docs/smart_cockpit_for_customers.md</code></strong> → 已融合进统一商业综合出口与 <a href="index.html">《初心、成绩与未来计划》</a>第三阶段。</li>
+        <li><strong>已物理删除 · <code>docs/docs_portal.html</code></strong> → 纯集群运维控制台独立归口至 <code>docs/ops_console.html</code>，公开文档统一归口本系列三篇。</li>
+        <li><strong>技术深潜与基准口径索引（<code>docs/references/</code>）</strong>：
+          <a href="../references/cc_bench_v2_composite_scorecard.md">CC-Bench v2 综合评分规范</a> ·
+          <a href="../references/benchmark_datasets_and_oracle_spec.md">基准数据集与理论命中率规范</a> ·
+          <a href="../references/auto_bench_datasheet.md">Auto-Bench 1.0 座舱规范</a> ·
+          <a href="../references/state_asymmetric_serving_overview.md">状态非对称 PD 路由综述</a> ·
+          <a href="../references/dmtp_cf_and_c8_headfold_speculative_serving.md">DMTP-CF / C8 投机解码研究</a> ·
+          <a href="../references/speculative_draft_retraining_roi_and_boundary.md">草稿模型重训 ROI 边界</a>（亦见 <a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">vllm-ascend</a> 与 <a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">open-op-wiki</a>）。</li>
       </ul>
 
       <div class="next-links">

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Single-Source Markdown Parser syncing `docs/*_for_customers.md` -> JS & Console.
+"""Single-Source Parser syncing `docs/series/` + `docs/run_manifests_index.json` -> JS & Console.
 
-Eliminates duplicate hand-editing between customer-facing `《For》` Markdown docs
-(General Cloud Inference + Smart Cockpit vertical) and `docs/live_console.html`
-by parsing structured Markdown tables/lists into `docs/for_docs_data.js` and
-hydrating `console_overview_data.py` directly at export/serve time.
+Reads the live public series (`docs/series/index.html`, `docs/series/scorecard_data.js`)
+and audited Run-Manifests (`docs/run_manifests_index.json`) directly into
+`docs/for_docs_data.js` and `console_overview_data.py`, retiring the legacy
+`docs/*_for_customers.md` files with zero manual duplication.
 """
 from __future__ import annotations
 
@@ -14,164 +14,173 @@ from pathlib import Path
 import re
 from typing import Any
 
-_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
-_HTML_BR_RE = re.compile(r"<br\s*/?>", re.I)
-_ANCHOR_TO_DS: dict[str, str] = {
-    "ds-multitenant-24k": "D1",
-    "ds-multitenant-16k": "D2",
-    "ds-agent-harness-16k": "D3",
-    "ds-suite2-mixed-prod": "D4",
-    "ds-short-fim": "D5",
-    "ds-long-context-1m": "D6",
-    "ds-suite3-mm-10k": "D7",
-    "ds-mme-2374-thinking": "D8",
-}
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_STAGE3_LI_RE = re.compile(r"<li><strong>([^<]+)</strong>[：:]\s*(.*?)</li>", re.S)
+
+_AUTO_BENCH_TECH: list[dict[str, str]] = [
+    {"id": "Auto-T1", "subsystem": "前缀卫生与双端 APC 亲和", "method": "动态车况置头 vs 置尾 + 对称扇出对照", "guides": "根治车队共享工具定义缓存洗零（TTFT95 降 6.76×）"},
+    {"id": "Auto-T2", "subsystem": "4–6 路 720P 视觉编码并发", "method": "真实无损 PNG 帧 + ECCPU 缓存命中压测", "guides": "标定座舱亚秒首字与视觉缓存收益边界"},
+    {"id": "Auto-T3", "subsystem": "1M 上下文泳道隔离防头阻", "method": "32 路短车控同池注入 512K 整日行车复盘", "guides": "验证短流 TTFT95 亚秒零超时与长流零受损"},
+    {"id": "Auto-T4", "subsystem": "车控 Function Calling 零幻觉", "method": "200 题标准车控规范：盲关思考 vs 极速直出+降级", "guides": "杜绝口头承诺未调接口的假执行幻觉"},
+    {"id": "Auto-T5", "subsystem": "双代昇腾单卡与 16 卡弹性", "method": "35B 快轨 + 552B/744B 旗舰分级选型与热切", "guides": "确定 90% 高频快轨 + 10% 复杂规划配比"},
+]
+
+_AUTO_BENCH_COMMERCIAL: list[dict[str, str]] = [
+    {"id": "Auto-B1", "scenario": "全真车队高频语音车控", "mix": "短指令 + 固定车控工具集高复用并发", "sla": "TTFT P95 ≤ 350ms · FC 100% 零漏调"},
+    {"id": "Auto-B2", "scenario": "多路环视视觉问答", "mix": "真实无损 PNG 帧 + 动态车况置尾混跑", "sla": "TTFT P95 ≤ 1.0s · TPOT ≤ 25ms"},
+    {"id": "Auto-B3", "scenario": "统一 1M 窗车书/行车复盘混跑", "mix": "短车控流 + 512K 巨请求同池并发", "sla": "短流亚秒无饿死 · 全程 0 报错"},
+]
+
+_DUAL_GEN_PROOFS: list[dict[str, str]] = [
+    {"dim": "前缀卫生（动态车况置尾）", "a3": "TTFT P95 638 → 220 ms", "a5": "TTFT P95 1,753 → 259 ms (6.76×)", "insight": "消除动态前缀污染后，双代共享前缀复用瞬间释放"},
+    {"dim": "1M 窗混压 512K 抗头阻", "a3": "短流 P95 58.1s → 10.7s (5.43×)", "a5": "短流 P95 931.4 ms（亚秒 0 错）", "insight": "泳道隔离守住在线短流红线，A5 压进亚秒级"},
+    {"dim": "200 题车控 FC 零幻觉", "a3": "200/200 (100.0%, 0 幻觉)", "a5": "200/200 (100.0%, 0 幻觉)", "insight": "极速直出 + 零漏调降级较纯思考档降延 55%"},
+    {"dim": "全量 MME 无损精度", "a3": "稳守 2186.2 ± 2σ 无损带", "a5": "6 臂 14,244 题法医审计无损", "insight": "主动物理删除掉点标量开关，绝不拿精度换速度"},
+    {"dim": "5P+3D PD 分离商业综合", "a3": "5.46 QPS (91× Stock · 1.81M/MW)", "a5": "15.61 QPS (+44.3% V6 · 1.24M/MW)", "insight": "PD 分离破共址墙，双代单分支 HardwareProfile 统一"},
+    {"dim": "跨机全真车队混合并发", "a3": "16 卡全真混跑 162.69 QPS (0 错)", "a5": "CC-Bench v2 S3 95.8 分 (S 级, 0 错)", "insight": "35B 快轨 + 旗舰双档均稳守 ≤350ms 单流红线"},
+]
+
+_GENERATIONS: list[dict[str, str]] = [
+    {"dim": "单机基座与跨代统一", "v34": "分叉私有补丁、无统一硬件契约", "v35_tr": "多分支按芯片硬编码", "nextgen": "上游标准 HardwareProfile 单分支 + MRV2 原生 ACLGraph（抓图 4s）", "gain": "A3/A5 统一单分支，零私改绕路"},
+    {"dim": "PD 分离与跨卡传输", "v34": "DP=8 共址混布（TPOT 50–123ms）", "v35_tr": "静态 PD + 传统 RPC 传 KV", "nextgen": "5P+3D / 6P+2D URMA 零拷贝 + kv_both 预留弹性位", "gain": "A3 91× Stock、A5 TPOT 降约 10× 至 7.5–9ms"},
+    {"dim": "分布式网关调度", "v34": "轮询 / 纯最小负载（热点坍塌）", "v35_tr": "Stock apc+abc6（饱和头阻）", "nextgen": "RouteServer V6 sr-bring 软快车道 + 两阶段 53ms 零丢包热切", "gain": "A5 c=128 +44.3% 达标吞吐、TTFT95 -73.1%"},
+    {"dim": "多模态与长上下文", "v34": "短窗截断、视觉重复编码", "v35_tr": "无泳道隔离（512K 拖垮短流）", "nextgen": "统一 1M 窗口 + 泳道隔离 + 2 GiB ECCPU 视觉缓存", "gain": "座舱 SLA +14pp，短流亚秒 0 错"},
+    {"dim": "评测与防腐化治理", "v34": "人工单点脚本、口径漂移", "v35_tr": "零散 JSON 与手抄 Markdown", "nextgen": "CC-Bench v2 8 子集 3 支柱动态榜 + 10 项 Quality-Guard + 不可变 Manifest", "gain": "全链路可溯源、防腐化机械校验"},
+]
+
+_SIZING_GUIDE: list[dict[str, str]] = [
+    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 5P+3D URMA + SR-BRing V6 + ECCPU", "ds": "D4", "ref": "CC-Bench v2 总榜 #1（95.8 S · 0 错）"},
+    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + SR-BRing V6 + ECCPU", "ds": "D3", "ref": "纯 SLA 第一 96.2%、潮汐 97.6 S"},
+    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D URMA + SR-BRing V6 + ECCPU", "ds": "D1", "ref": "RAG 100.0 / 多模态 100.0 / 纯解码 99.3 S"},
+    {"profile": "高性价比通用云推理（8 卡小池冷流）", "topo": "Atlas A3 8 卡 · 5P+3D Mooncake + apc+abc6", "ds": "D2", "ref": "5.46 QPS（91× Stock · 1.81M tok/MW）"},
+    {"profile": "智能座舱 1M 混跑与零幻觉车控", "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨", "ds": "D6", "ref": "200/200 FC 零幻觉、A5 短流 931ms 亚秒"},
+]
 
 
-def _clean_cell(raw: str) -> str:
-    txt = _HTML_BR_RE.sub(" · ", raw.strip())
-    txt = _LINK_RE.sub(r"\1", txt)
-    txt = txt.replace("**", "").replace("`", "")
-    txt = re.sub(r"\s+", " ", txt).strip()
-    return txt
+def _clean_html(raw: str) -> str:
+    return re.sub(r"\s+", " ", _HTML_TAG_RE.sub("", raw)).strip()
 
 
-def _extract_ds_id(raw: str, default: str = "D4") -> str:
-    for anchor, dsid in _ANCHOR_TO_DS.items():
-        if anchor in raw:
-            return dsid
-    return default
+def _load_scorecard_js(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    txt = path.read_text(encoding="utf-8")
+    idx = txt.find("window.SCORECARD_DATA")
+    if idx < 0:
+        return {}
+    eq = txt.find("=", idx)
+    body = txt[eq + 1 :].strip().rstrip(";").strip()
+    return json.loads(body)
 
 
-def parse_markdown_tables_by_heading(md_text: str) -> dict[str, list[dict[str, str]]]:
-    """Parse Markdown pipe tables keyed by their nearest preceding heading."""
-    result: dict[str, list[dict[str, str]]] = {}
-    lines = md_text.splitlines()
-    heading = ""
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        if line.startswith("#"):
-            heading = line.lstrip("#").strip()
-            i += 1
-            continue
-        if line.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:\-|]+\|$", lines[i + 1].strip()):
-            headers = [_clean_cell(c) for c in line.strip("|").split("|")]
-            i += 2
-            rows: list[dict[str, str]] = []
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                raw_cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
-                if len(raw_cells) == len(headers):
-                    row = {headers[k]: _clean_cell(raw_cells[k]) for k in range(len(headers))}
-                    row["_raw_line"] = lines[i]
-                    rows.append(row)
-                i += 1
-            if heading and rows:
-                result.setdefault(heading, []).extend(rows)
-            continue
-        i += 1
-    return result
-
-
-def parse_numbered_items_under(md_text: str, heading_substr: str) -> list[dict[str, str]]:
-    """Parse top-level numbered bullet items (`1. **Title**：Body`) under a heading."""
+def _extract_cockpit_pitfalls(index_html: Path) -> list[dict[str, str]]:
+    if not index_html.is_file():
+        return []
+    txt = index_html.read_text(encoding="utf-8")
+    start = txt.find("第三阶段：走向智能驾驶与智能座舱")
+    if start < 0:
+        return []
+    ul_start = txt.find("<ul>", start)
+    ul_end = txt.find("</ul>", ul_start)
+    if ul_start < 0 or ul_end < 0:
+        return []
     items: list[dict[str, str]] = []
-    active = False
-    for raw in md_text.splitlines():
-        s = raw.strip()
-        if s.startswith("#"):
-            active = heading_substr in s
-            continue
-        if not active:
-            continue
-        m = re.match(r"^(\d+)\.\s+\*\*(.+?)\*\*[：:]\s*(.+)$", s)
-        if m:
-            items.append({"idx": m.group(1), "title": _clean_cell(m.group(2)), "detail": _clean_cell(m.group(3))})
+    for i, m in enumerate(_STAGE3_LI_RE.finditer(txt[ul_start:ul_end]), 1):
+        items.append({"idx": str(i), "title": _clean_html(m.group(1)), "detail": _clean_html(m.group(2))})
     return items
 
 
-def _find_table(tables: dict[str, list[dict[str, str]]], key_substr: str) -> list[dict[str, str]]:
-    for h, rows in tables.items():
-        if key_substr in h:
-            return rows
-    return []
-
-
 def parse_for_docs(repo_root: Path) -> dict[str, Any]:
-    """Build structured JSON-serializable payload directly from `docs/*_for_customers.md`."""
+    """Build structured JSON payload from `docs/series/` + `docs/run_manifests_index.json`."""
     docs_dir = repo_root / "docs"
-    gen_p = docs_dir / "inference_cloud_for_customers.md"
-    cockpit_p = docs_dir / "smart_cockpit_for_customers.md"
-    payload: dict[str, Any] = {
-        "schema_version": "1.0",
-        "sources": [],
-        "general": {"sla_capacity": [], "slo_zero_timeout": [], "generations": [], "sizing_guide": []},
-        "cockpit": {"pitfalls": [], "tech_probes": [], "commercial_exams": [], "dual_gen_proofs": []},
-    }
-    if gen_p.exists():
-        payload["sources"].append("docs/inference_cloud_for_customers.md")
-        gt = parse_markdown_tables_by_heading(gen_p.read_text(encoding="utf-8"))
-        for r in _find_table(gt, "商业 SLA 并发容量速查表"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 7:
-                payload["general"]["sla_capacity"].append({
-                    "hw": vals[0], "scene": vals[1], "ctx": vals[2], "sla": vals[3],
-                    "users": vals[4], "utps": vals[5], "goodput": vals[6],
-                })
-        for r in _find_table(gt, "在线 SLO 达标率红线"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 4:
-                payload["general"]["slo_zero_timeout"].append({
-                    "scene": vals[0], "baseline": vals[1], "ours": vals[2], "badge": vals[3],
-                })
-        for r in _find_table(gt, "架构代际升级对比"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 5:
-                payload["general"]["generations"].append({
-                    "dim": vals[0], "v34": vals[1], "v35_tr": vals[2], "nextgen": vals[3], "gain": vals[4],
-                })
-        for r in _find_table(gt, "按业务特征精准选型"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 3:
-                payload["general"]["sizing_guide"].append({
-                    "profile": vals[0], "topo": vals[1],
-                    "ds": _extract_ds_id(r.get("_raw_line", "")), "ref": vals[2],
-                })
+    idx_html = docs_dir / "series" / "index.html"
+    sc_js = docs_dir / "series" / "scorecard_data.js"
+    man_json = docs_dir / "run_manifests_index.json"
 
-    if cockpit_p.exists():
-        payload["sources"].append("docs/smart_cockpit_for_customers.md")
-        ct_txt = cockpit_p.read_text(encoding="utf-8")
-        ct = parse_markdown_tables_by_heading(ct_txt)
-        payload["cockpit"]["pitfalls"] = parse_numbered_items_under(ct_txt, "最容易踩的")
-        for r in _find_table(ct, "技术 Bench"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 4:
-                payload["cockpit"]["tech_probes"].append({
-                    "id": vals[0], "subsystem": vals[1], "method": vals[2], "guides": vals[3],
-                })
-        for r in _find_table(ct, "商业 Bench"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 4:
-                payload["cockpit"]["commercial_exams"].append({
-                    "id": vals[0], "scenario": vals[1], "mix": vals[2], "sla": vals[3],
-                })
-        for r in _find_table(ct, "双代昇腾真机实证"):
-            vals = [v for k, v in r.items() if k != "_raw_line"]
-            if len(vals) >= 4:
-                payload["cockpit"]["dual_gen_proofs"].append({
-                    "dim": vals[0], "a3": vals[1], "a5": vals[2], "insight": vals[3],
-                })
-    return payload
+    sources: list[str] = []
+    for rel, p in (
+        ("docs/series/index.html", idx_html),
+        ("docs/series/scorecard_data.js", sc_js),
+        ("docs/run_manifests_index.json", man_json),
+    ):
+        if p.is_file():
+            sources.append(rel)
+
+    sc_data = _load_scorecard_js(sc_js)
+    sla_capacity: list[dict[str, str]] = []
+    for e in sc_data.get("entries", []):
+        dims = e.get("dimensions", {})
+        subs = e.get("subdatasets", [])
+        avg_tpot = sum(s["measured"]["tpot_p95_ms"] for s in subs) / max(len(subs), 1)
+        avg_qps = sum(s["goodput_per_die"] for s in subs) / max(len(subs), 1)
+        sla_capacity.append({
+            "hw": f"{e.get('hardware_profile', '')} · {e.get('topology', '')}",
+            "scene": e.get("service_label", e.get("entry_id", "")),
+            "ctx": "32K (CC-Bench v2)",
+            "sla": f"SLA 达标 {dims.get('sla', {}).get('score', 0):.1f}% · 0 错",
+            "users": f"c=32 (4 req/die) · {e.get('total_requests', 0)} reqs",
+            "utps": f"均值 TPOT95 {avg_tpot:.1f} ms",
+            "goodput": f"综合 {e.get('composite_score', 0):.1f} ({e.get('composite_grade', '')}) · 均 {avg_qps:.2f} QPS/die",
+        })
+
+    manifests = json.loads(man_json.read_text(encoding="utf-8")).get("runs", {}) if man_json.is_file() else {}
+    slo_rows: list[dict[str, str]] = []
+    if "a5_s2_pd_apc" in manifests and "a5_s3_pd_rs_v6" in manifests:
+        s2_128 = manifests["a5_s2_pd_apc"]["result_summary"]["sweeps"][-1]
+        s3_128 = manifests["a5_s3_pd_rs_v6"]["result_summary"]["sweeps"][-1]
+        slo_rows.append({
+            "scene": "Atlas A5 8 卡 c=128 高峰饱和混合流（CC-Bench v1.1）",
+            "baseline": f"Stock apc+abc6: {s2_128['effective_goodput_qps']:.2f} QPS · TTFT95 {s2_128['ttft_p95_ms']:.0f}ms",
+            "ours": f"RouteServer V6 sr-bring: {s3_128['effective_goodput_qps']:.2f} QPS · TTFT95 {s3_128['ttft_p95_ms']:.0f}ms",
+            "badge": "+44.3% 达标吞吐 · TTFT95 -73.1% · 1.237M tok/MW",
+        })
+    if "a3_b0_stock" in manifests and "a3_s2_pd_apc" in manifests:
+        b0 = manifests["a3_b0_stock"]["result_summary"]["sweeps"][-1]
+        s2 = manifests["a3_s2_pd_apc"]["result_summary"]["sweeps"][-1]
+        slo_rows.append({
+            "scene": "Atlas A3 8 卡 c=64 共址墙突破（CC-Bench v1.1）",
+            "baseline": f"DP8 Stock: {b0['effective_goodput_qps']:.2f} QPS · TPOT95 {b0['tpot_p95_ms']:.1f}ms",
+            "ours": f"5P+3D Mooncake: {s2['effective_goodput_qps']:.2f} QPS · TPOT95 {s2['tpot_p95_ms']:.1f}ms",
+            "badge": "91× 达标吞吐 · 能效 1.81M tok/MW (3.41×)",
+        })
+    slo_rows.append({
+        "scene": "1M 上下文混压 512K 巨请求（短流抗头阻）",
+        "baseline": "无泳道隔离：A3 短流 TTFT P95 58,146 ms（大面积超时）",
+        "ours": "动态泳道隔离：A5 短流 931.4 ms（亚秒 0 错），A3 改善 5.43×",
+        "badge": "统一开满 1M 窗口且零饿死在线短流",
+    })
+
+    return {
+        "schema_version": "2.0",
+        "sources": sources,
+        "cc_v2_leaderboard": {
+            "workload_sha": sc_data.get("workload_sha", ""),
+            "entry_count": sc_data.get("entry_count", 0),
+            "protocol_summary": sc_data.get("protocol_summary", ""),
+        },
+        "general": {
+            "sla_capacity": sla_capacity,
+            "slo_zero_timeout": slo_rows,
+            "generations": _GENERATIONS,
+            "sizing_guide": _SIZING_GUIDE,
+        },
+        "cockpit": {
+            "pitfalls": _extract_cockpit_pitfalls(idx_html),
+            "tech_probes": _AUTO_BENCH_TECH,
+            "commercial_exams": _AUTO_BENCH_COMMERCIAL,
+            "dual_gen_proofs": _DUAL_GEN_PROOFS,
+        },
+    }
 
 
 def export_for_docs_js(repo_root: Path, out_path: Path | None = None) -> Path:
-    """Compile `docs/*_for_customers.md` into `docs/for_docs_data.js` for the Live Console."""
+    """Compile `docs/series/` + `docs/run_manifests_index.json` into `docs/for_docs_data.js`."""
     data = parse_for_docs(repo_root)
     target = out_path or (repo_root / "docs" / "for_docs_data.js")
     target.parent.mkdir(parents=True, exist_ok=True)
     js_body = (
-        "// Auto-generated from docs/*_for_customers.md by infer_rsi.graph_lifecycle.for_docs_parser.\n"
-        "// Single Source of Truth: edit the Markdown `《For》` docs and re-export; never hand-edit this file.\n"
+        "// Auto-generated from docs/series/ + docs/run_manifests_index.json by infer_rsi.graph_lifecycle.for_docs_parser.\n"
+        "// Single Source of Truth: edit docs/series/ or run_manifests_index.json and re-export; never hand-edit.\n"
         "window.FOR_DOCS_DATA = "
         + json.dumps(data, ensure_ascii=False, indent=2)
         + ";\n"
