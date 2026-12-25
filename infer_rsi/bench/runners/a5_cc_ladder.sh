@@ -91,7 +91,11 @@ else
   PORTS=()
   for i in 0 1 2 3 4 5 6 7; do
     p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT-1000+i*10))
-    if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
+    if [ "$USE_OPT" = "0" ]; then
+      lmh=0; kvonly=0
+      if [ "$i" -lt 5 ]; then role=kv_producer; eid="p${i}"; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
+      else role=kv_consumer; eid="d$((i-5))"; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
+    elif [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
     elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
     else role=kv_consumer; eid="d$((i-6))"; lmh=1; kvonly=0; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"engine_id\":\"${RUN_ID}_${eid}\",\"kv_connector_extra_config\":{\"transfer_backend\":\"memfabric\",\"memfabric_transfer_protocol\":\"device_urma\",\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1}}}"
