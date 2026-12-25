@@ -19,14 +19,15 @@ for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port",
 PY
 )"
 
+DOCKER="${CONTAINER_CLI:-$(command -v docker || command -v nerdctl || echo docker)}"
 CNAME="${CONTAINER_PREFIX:-ccbench-a5}-${NODE_ID}-${RUN_ID}"
 HOST_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || hostname -I 2>/dev/null | awk '{print $1}' || echo 127.0.0.1)"
 [ -n "$HOST_IP" ] || HOST_IP="127.0.0.1"
 RS_PID=""
 cleanup() {
   [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }
-  docker stop -t 15 "$CNAME" >/dev/null 2>&1 || true
-  docker rm -f "$CNAME" >/dev/null 2>&1 || true
+  "$DOCKER" stop -t 15 "$CNAME" >/dev/null 2>&1 || true
+  "$DOCKER" rm -f "$CNAME" >/dev/null 2>&1 || true
   echo "CLEANED_${CNAME}_OK $(date -Is)"
 }
 trap cleanup EXIT
@@ -48,8 +49,8 @@ EXTRA_VOLS=""
 for p in /etc/ascend_driver.conf /etc/ascend_install.info /etc/ascend_mode /etc/ascend_ub_mode /etc/hccn.conf /usr/local/bin/npu-smi /usr/local/sbin/npu-smi; do
   [ -e "$p" ] && EXTRA_VOLS="$EXTRA_VOLS -v $p:$p:ro"
 done
-docker stop -t 15 "$CNAME" >/dev/null 2>&1 || true; docker rm -f "$CNAME" >/dev/null 2>&1 || true
-docker run -d --name "$CNAME" --net=host --ipc=host --privileged \
+"$DOCKER" stop -t 15 "$CNAME" >/dev/null 2>&1 || true; "$DOCKER" rm -f "$CNAME" >/dev/null 2>&1 || true
+"$DOCKER" run -d --name "$CNAME" --net=host --ipc=host --privileged \
   --device=/dev/davinci0 --device=/dev/davinci1 --device=/dev/davinci2 --device=/dev/davinci3 \
   --device=/dev/davinci4 --device=/dev/davinci5 --device=/dev/davinci6 --device=/dev/davinci7 \
   --device=/dev/davinci_manager --device=/dev/devmm_svm --device=/dev/hisi_hdc \
@@ -57,7 +58,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged \
   -v /mnt/sfs_turbo/models:/models:ro -v "$KIT":/a5_kit -v "$CACHE_DIR":/local_cache \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
-docker exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
+"$DOCKER" exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
   -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" \
   "$CNAME" bash -lc '
 set -euo pipefail
