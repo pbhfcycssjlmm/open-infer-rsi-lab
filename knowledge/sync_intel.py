@@ -58,9 +58,14 @@ def _http_get(url: str, proxy_url: str | None, gh_token: str | None = None) -> s
     if gh_token and "api.github.com" in url:
         headers["Authorization"] = f"Bearer {gh_token}"
     req = urllib.request.Request(url, headers=headers)
-    opener = _proxy_opener(proxy_url)
-    with opener.open(req, timeout=15) as resp:
-        return resp.read().decode("utf-8", "ignore")
+    try:
+        with _proxy_opener(proxy_url).open(req, timeout=15) as resp:
+            return resp.read().decode("utf-8", "ignore")
+    except (urllib.error.URLError, OSError):
+        if not proxy_url:
+            raise
+        with _proxy_opener(None).open(req, timeout=15) as resp:
+            return resp.read().decode("utf-8", "ignore")
 
 
 def _load_json(path: Path, default: dict[str, Any]) -> dict[str, Any]:
@@ -153,6 +158,9 @@ def _sync_github(src: dict[str, Any], prev: dict[str, Any], proxy: str | None, t
             issues = json.loads(_http_get(
                 f"https://api.github.com/repos/{repo}/issues?state=open&sort=updated&direction=desc&per_page=30", proxy, tok
             ))
+        prev_cursors = dict(prev.get("issue_cursors") or {})
+        new_cursors = dict(prev_cursors)
+        fetched_deltas = 0
         for p in issues:
             if "pull_request" in p:
                 continue
@@ -161,11 +169,39 @@ def _sync_github(src: dict[str, Any], prev: dict[str, Any], proxy: str | None, t
             matched = _match_kw(f"{title} {labels}", kws)
             if not matched:
                 continue
-            key = f"issue#{p['number']}@{p.get('updated_at','')[:10]}@c{p.get('comments', 0)}"
-            is_new = key not in seen
+            num_s = str(p["number"])
+            cur_c = int(p.get("comments", 0))
+            cur_upd = str(p.get("updated_at", ""))
+            old = prev_cursors.get(num_s)
+            old_c = int(old.get("comments", 0)) if isinstance(old, dict) else 0
+            old_upd = str(old.get("updated_at", "")) if isinstance(old, dict) else ""
+            delta_c = max(0, cur_c - old_c) if isinstance(old, dict) else 0
+            key = f"issue#{num_s}@{cur_upd[:10]}@c{cur_c}"
+            is_new = (key not in seen) or (delta_c > 0) or (bool(old_upd) and cur_upd > old_upd)
             seen.add(key)
+            new_cursors[num_s] = {"comments": cur_c, "updated_at": cur_upd}
             if is_new:
-                hits.append(f"[#{p['number']}]({p['html_url']}) ({','.join(matched[:3])}, c={p.get('comments', 0)}) — {title}")
+                tag = f" [+{delta_c} new comments]" if delta_c > 0 else (" [UPDATED]" if (old_upd and cur_upd > old_upd) else "")
+                line = f"[#{num_s}]({p['html_url']}) ({','.join(matched[:3])}, c={cur_c}){tag} — {title}"
+                if (delta_c > 0 or (old_upd and cur_upd > old_upd)) and fetched_deltas < 5:
+                    fetched_deltas += 1
+                    try:
+                        since_q = f"&since={urllib.parse.quote(old_upd)}" if old_upd else ""
+                        cmts = json.loads(_http_get(
+                            f"https://api.github.com/repos/{repo}/issues/{num_s}/comments?per_page=5{since_q}", proxy, tok
+                        ))
+                        snippets = []
+                        for c in cmts[-2:]:
+                            who = (c.get("user") or {}).get("login", "unknown")
+                            txt = re.sub(r"\s+", " ", str(c.get("body") or "")).strip()[:160]
+                            if txt:
+                                snippets.append(f"  - @{who}: {txt}")
+                        if snippets:
+                            line = line + "\n" + "\n".join(snippets)
+                    except Exception:
+                        pass
+                hits.append(line)
+        return hits[:12], {"seen_keys": sorted(seen)[-80:], "issue_cursors": new_cursors}
     else:
         rel = json.loads(_http_get(f"https://api.github.com/repos/{repo}/commits?per_page=8", proxy, tok))
         for c in rel:

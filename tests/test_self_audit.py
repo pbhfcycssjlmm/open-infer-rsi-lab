@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Unit tests for infer_rsi.ops.self_audit and knowledge/sync_intel RFC comment deltas."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from infer_rsi.ops.self_audit import (
+    audit_intel_digest,
+    audit_repo_hygiene,
+    audit_scorecard_payload,
+    evaluate_auto_trigger,
+    run_mechanical_audit,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestSelfAudit(unittest.TestCase):
+    def test_accuracy_veto_and_instance_continuity(self) -> None:
+        payload = {
+            "entries": [
+                {
+                    "entry_id": "arm_bad",
+                    "total_errors": 0,
+                    "confidence": "high",
+                    "mme_score": 2099.5,
+                    "instance_continuity": False,
+                    "subdatasets": [],
+                }
+            ]
+        }
+        findings = audit_scorecard_payload(payload, label="unit")
+        codes = {f["code"] for f in findings}
+        self.assertIn("ACCURACY_GATE_VETO", codes)
+        self.assertIn("INSTANCE_CONTINUITY_BROKEN", codes)
+
+    def test_protected_subset_regression_detected(self) -> None:
+        payload = {
+            "entries": [
+                {
+                    "entry_id": "leader",
+                    "total_errors": 0,
+                    "confidence": "high",
+                    "subdatasets": [{"sub_id": "adv_multimodal", "dimensions": {"sla": 82.0}}],
+                },
+                {
+                    "entry_id": "runner",
+                    "total_errors": 0,
+                    "confidence": "high",
+                    "subdatasets": [{"sub_id": "adv_multimodal", "dimensions": {"sla": 95.0}}],
+                },
+            ]
+        }
+        findings = audit_scorecard_payload(payload, label="unit")
+        self.assertTrue(any(f["code"] == "PROTECTED_SUBSET_REGRESSION" for f in findings))
+
+    def test_intel_digest_and_repo_hygiene_and_auto_trigger(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "infer_rsi" / "ops").mkdir(parents=True)
+            (root / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json").write_text("{}", encoding="utf-8")
+            (root / "launch_temp.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            hyg = audit_repo_hygiene(root)
+            self.assertTrue(any(f["code"] == "AD_HOC_SCRIPTS_FOUND" for f in hyg))
+
+            dg = root / "intel_digest_latest.md"
+            dg.write_text("- [#1805](https://example.com) (rfc, c=66) [+5 new comments] — RFC\n", encoding="utf-8")
+            _, deltas = audit_intel_digest(dg)
+            self.assertEqual(deltas, 1)
+
+            trig = evaluate_auto_trigger(hyg, stalled_rounds=3, hours_since_last_audit=50.0, rfc_delta_count=deltas)
+            self.assertTrue(trig["trigger_outer_audit"])
+            self.assertGreaterEqual(len(trig["reasons"]), 3)
+
+    def test_run_mechanical_audit_on_real_repo(self) -> None:
+        rep = run_mechanical_audit(REPO_ROOT)
+        self.assertEqual(rep["schema_version"], "1.0.0")
+        self.assertEqual(rep["summary"]["must_fix"], 0)
+
+    def test_sync_intel_rfc_comment_delta_fetch(self) -> None:
+        spec = importlib.util.spec_from_file_location("sync_intel_mod", REPO_ROOT / "knowledge" / "sync_intel.py")
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        src = {"id": "S28", "kind": "github_issue_watch", "repo": "org/repo", "keywords": ["rfc"], "issue_query": "label:rfc"}
+        prev = {"seen_keys": ["issue#10@2026-12-24@c2"], "issue_cursors": {"10": {"comments": 2, "updated_at": "2026-12-24T10:00:00Z"}}}
+        issues_resp = json.dumps({
+            "items": [{"number": 10, "title": "[RFC] Demo", "html_url": "https://example.com/10", "comments": 5, "updated_at": "2026-12-25T12:00:00Z", "labels": [{"name": "rfc"}]}]
+        })
+        cmts_resp = json.dumps([{"user": {"login": "alice"}, "body": "Add instance continuity check."}])
+        with patch.object(mod, "_http_get", side_effect=[issues_resp, cmts_resp]):
+            hits, st = mod._sync_github(src, prev, None, None)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("[+3 new comments]", hits[0])
+        self.assertIn("@alice: Add instance continuity check.", hits[0])
+        self.assertEqual(st["issue_cursors"]["10"]["comments"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

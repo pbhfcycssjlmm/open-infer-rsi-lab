@@ -9,6 +9,7 @@ import sys
 
 from infer_rsi import __version__
 from infer_rsi.cli.advise import register_advise_subparser
+from infer_rsi.cli.audit import register_audit_subparser
 from infer_rsi.cli.bench import register_bench_subparser
 from infer_rsi.cli.elastic import register_elastic_subparser
 from infer_rsi.cli.ops import register_ops_subparser
@@ -26,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     top = parser.add_subparsers(dest="domain", required=True)
 
     register_advise_subparser(top)
+    register_audit_subparser(top)
     register_bench_subparser(top)
     register_spec_subparser(top)
     register_verify_subparser(top)

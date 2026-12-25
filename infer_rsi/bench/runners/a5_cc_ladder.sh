@@ -19,7 +19,7 @@ for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port",
 PY
 )"
 
-CNAME="ccbench-a5-${NODE_ID}-${RUN_ID}"
+CNAME="${CONTAINER_PREFIX:-ccbench-a5}-${NODE_ID}-${RUN_ID}"
 HOST_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || hostname -I 2>/dev/null | awk '{print $1}' || echo 127.0.0.1)"
 [ -n "$HOST_IP" ] || HOST_IP="127.0.0.1"
 RS_PID=""
