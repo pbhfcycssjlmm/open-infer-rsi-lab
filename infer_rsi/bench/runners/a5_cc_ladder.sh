@@ -13,7 +13,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind"):
+for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind","kv_cache_layout"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -61,12 +61,13 @@ done
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 "$DOCKER" exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
-  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" \
+  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" \
   "$CNAME" bash -lc '
 set -euo pipefail
 export SOC_VERSION=ascend950dt_9582 OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024
 export ACLNN_CACHE_LIMIT=2048 MALLOC_ARENA_MAX=4 MALLOC_TRIM_THRESHOLD_=131072 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
-export TASK_QUEUE_ENABLE=1 VLLM_HOST_IP="$HOST_IP" VLLM_KV_CACHE_LAYOUT=BLHNC HCCL_IF_IP=127.0.0.1
+export TASK_QUEUE_ENABLE=1 VLLM_HOST_IP="$HOST_IP" HCCL_IF_IP=127.0.0.1
+[ -n "${KV_CACHE_LAYOUT:-}" ] && [ "${KV_CACHE_LAYOUT}" != "auto" ] && export VLLM_KV_CACHE_LAYOUT="$KV_CACHE_LAYOUT"
 export TRITON_CACHE_DIR=/local_cache/triton TORCH_EXTENSIONS_DIR=/local_cache/torch_ext
 if [ "$USE_OPT" = "1" ]; then
   tar -xzf "$VA_TAR" -C /vllm-workspace/vllm-ascend vllm_ascend
