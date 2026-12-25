@@ -90,6 +90,37 @@ class TestCCStageScore(unittest.TestCase):
         self.assertTrue(all(r.max_tokens == 512 and len(r.prompt) < 1000 for r in reqs[3:6]))
         self.assertTrue(all(r.max_tokens == 48 and len(r.prompt) > 5000 for r in reqs[6:]))
 
+    def test_stream_openai_chat_multimodal_builds_valid_png_data_uri(self) -> None:
+        import json
+
+        sub = LADDER_BY_ID["adv_multimodal"]
+        req = next(r for r in runner.build_subdataset_requests(sub, 4, seed=7) if r.has_vision_frame)
+        captured: list[dict] = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def __iter__(self):
+                yield b'data: {"choices":[{"delta":{"content":"Lane clear."}}]}\n'
+                yield b'data: {"choices":[],"usage":{"completion_tokens":3}}\n'
+                yield b"data: [DONE]\n"
+
+        def fake_urlopen(http_req, timeout=180.0):
+            captured.append(json.loads(http_req.data.decode("utf-8")))
+            return _FakeResp()
+
+        with patch.object(runner.urllib.request, "urlopen", side_effect=fake_urlopen):
+            out = runner.stream_openai_chat("http://127.0.0.1:9999", "qwen4", req)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["output_tokens"], 3)
+        parts = captured[0]["messages"][0]["content"]
+        self.assertIsInstance(parts, list)
+        self.assertTrue(parts[0]["image_url"]["url"].startswith("data:image/png;base64,"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -98,9 +98,9 @@ def stream_openai_chat(
     """Stream one OpenAI chat request, capturing exact TTFT, TPOT, usage, and text."""
     content: Any = req.prompt
     if req.has_vision_frame:
-        b64 = cc._make_deterministic_png_b64(req.vision_frame_idx)
+        uri = cc.make_deterministic_png_data_uri(frame_idx=req.vision_frame_idx)
         content = [
-            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+            {"type": "image_url", "image_url": {"url": uri}},
             {"type": "text", "text": req.prompt},
         ]
     payload = {
