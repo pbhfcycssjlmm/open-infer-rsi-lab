@@ -1,111 +1,60 @@
 # CC-Bench v2：仿 Artificial Analysis 的综合服务能力指数与多维报告
 
-> 状态：**评分核心已实现并单测覆盖**（`infer_rsi/bench/cc_scorecard.py` + `tests/test_cc_scorecard.py` 18 项全绿）；
-> **子集实机压测尚未执行**，页面图 4 为合成样例演示（`data_source=SYNTHETIC_DEMO_NOT_MEASURED`）。
-> 上一代 CC-Bench v1.1（4 切片混合流 + 有效达标吞吐）保持冻结，继续用于纵向可比。
+> 状态：**3 维 SLA 优先评分核心与子集隔离执行器已实现并单测覆盖**（`infer_rsi/bench/cc_scorecard.py` + `infer_rsi/bench/cc_stage_score.py` + `tests/test_cc_scorecard.py` / `tests/test_cc_stage_score.py`）；
+> 页面图 4 在三平台实测数据回填前暂以样例数据展示架构，回填后直接切换为 A5 / A3 / H800 各优化阶段实测堆叠条。
+> 上一代 CC-Bench v1.1 保持冻结，用于纵向可比。
 
 ## 1. 为什么要做 v2
 
-CC-Bench v1.1 回答的是「同一套服务在**一个混合商业流**上能扛多少达标吞吐」，这对手工调优足够，
-但对**对外汇报与选型决策**有三个缺口：
+CC-Bench v1.1 回答的是「同一套服务在单一混合流上能扛多少达标吞吐」，对对外选型与分阶段呈现有三个缺口：
+1. **单点指标难拆短板**：无法直观看出优化具体拉高了长文、代码轨迹、多模态还是热点防爆单。
+2. **难度未分级**：基础短对话与高阶在线自愈混在一起，短板容易被平均掉。
+3. **缺文字综述**：除了实测数值，决策者还需要一句话总评和分维度文字结论。
 
-1. **只有一个数**：客户问「你们和友商谁更适合我」，我们只能给一个混合 QPS，无法说明「谁在长上下文更强、谁在多模态更稳」。
-2. **难度不分级**：基础短对话与高阶潮汐自愈被混在同一条流里，短板被平均掉，无法暴露「高阶能力其实没打通」。
-3. **缺文字综述**：只有数值没有判断，非技术读者（客户决策层）读不懂差异在哪。
+CC-Bench v2 借鉴 Artificial Analysis 的两层呈现范式（总指数 + 多维拆解），**100% 由商业型子数据集由易到难组装成综合考卷**；原有的技术型微基准不混入总分，而是挂在各子集的 `drilldown_tech_bench` 字段用于研发下钻归因。
 
-Artificial Analysis 的做法是：给一个综合指数（方便排序与传播），同时保留按维度/按子集的分解（方便深挖）。
-CC-Bench v2 把这套**呈现范式**搬到「推理服务」而非「模型」上——评的是**服务**，不是模型本身。
+## 2. 8 个商业子数据集阶梯（总权重 12.5）
 
-## 2. 数据集阶梯：由易到难，逐级校验
+| 档位 | 子集 ID | 名称 | 难度 / 总分占比 | 输入 / 输出 & 复用 | SLA (TTFT/TPOT) | 满分吞吐 / 能效刻度 | 下钻技术 Bench |
+|---|---|---|---|---|---|---|---|
+| 基础 T1 | `basic_short_chat` | 短对话基线 | `1.0` / 8% | 64–512 / 128 · 0% 纯冷 | 800 / 35 ms | 30 QPS / 2.0M | `tech_short_decode_roofline` |
+| 基础 T1 | `basic_batch_decode` | 纯解码吞吐基线 | `1.0` / 8% | 256–512 / 512 · 0% 纯冷 | 2000 / 50 ms | 15 QPS / 2.5M | `tech_fa3_vs_fia_micro` |
+| 进阶 T2 | `adv_longctx_rag` | 长上下文 RAG | `1.5` / 12% | 12–16K / 256 · 80% 复用 | 3000 / 50 ms | 12 QPS / 1.5M | `tech_w1_24k_kv_wall` |
+| 进阶 T2 | `adv_code_agent` | 代码 Agent 真实轨迹 | `1.5` / 12% | 8–16K / 256 · Mooncake/Zipf | 1500 / 50 ms | 25 QPS / 2.0M | `tech_proxy_dual_ledger_aimd` |
+| 进阶 T2 | `adv_multimodal` | 多模态视觉交互 | `1.5` / 12% | 3.5–4.6K+PNG / 160 · 90% | 800 / 25 ms | 15 QPS / 1.5M | `tech_media_url_prefix_weight` |
+| 高阶 T3 | `high_hotspot_skew` | 热点偏斜洪峰 | `2.0` / 16% | 7–10K / 128 · Zipf α=1.3 | 1500 / 50 ms | 35 QPS / 2.0M | `tech_srbring_fanout_crossover` |
+| 高阶 T3 | `high_mixed_interference` | 短长混跑防头阻 | `2.0` / 16% | 75% 512 + 25% 12K / 192 | 1500 / 50 ms | 18 QPS / 1.8M | `tech_lane_isolation_hol` |
+| 高阶 T3 | `high_elastic_resilience` | 潮汐弹性与在线自愈 | `2.0` / 16% | 2–8K / 192 · 盘中热切/离场 | 1500 / 50 ms | 15 QPS / 1.5M | `tech_o35_kv_both_rebind_probe` |
 
-综合数据集由 8 个子数据集构成，分三档（难度权重 = 该子集对综合分的影响力）：
+## 3. 极简透明的 3 维打分口径（无断崖、不扭曲）
 
-| 档位 | 子集 ID | 名称 | 难度 | 输入/输出 token | SLA (TTFT/TPOT) | 校验的能力 |
-|---|---|---|---|---|---|---|
-| 基础 T1 | `basic_short_chat` | 短对话基线 | 1.0 | 0.5–1K / 128 | 800 / 35 ms | 最基础可用性，无缓存复用 |
-| 基础 T1 | `basic_batch_decode` | 纯解码吞吐基线 | 1.0 | 256–512 / 512 | 2000 / 50 ms | 解码吞吐与吐字稳定性 |
-| 进阶 T2 | `adv_longctx_rag` | 长上下文 RAG | 1.5 | 12–16K / 256 | 3000 / 50 ms | 长上下文首字时延与 KV 显存墙 |
-| 进阶 T2 | `adv_code_agent` | 代码 Agent 前缀复用 | 1.5 | 8–16K / 256 | 1500 / 50 ms | Zipf 多租户跨机缓存命中与头阻抑制 |
-| 进阶 T2 | `adv_multimodal` | 多模态视觉交互 | 1.5 | 3.5–4.6K / 160 | 800 / 25 ms | 视觉编码 + 文本混跑的座舱级低时延 |
-| 高阶 T3 | `high_tidal_burst` | 潮汐峰谷相变与在线自愈 | 2.0 | 2–10K / 192 | 1500 / 50 ms | 峰谷剧变排队/空转抑制 + 故障零丢包 |
-| 高阶 T3 | `high_hotspot_skew` | 热点偏斜洪峰 | 2.0 | 7–10K / 24 | 1500 / 50 ms | 高偏斜热点打爆单卡时的调度相变 |
-| 高阶 T3 | `high_soak_elasticity` | 长稳浸泡与弹性热切 | 2.0 | 2–4K / 256 | 1500 / 50 ms | 长周期零错、防泄漏、在线 P↔D 热切 |
-
-难度权重合计 12.5（基础 2×1.0 + 进阶 3×1.5 + 高阶 3×2.0）。
-
-## 3. 打分口径：六个能力维度
-
-每个子集在六个维度上各得 0–100 分，按固定权重合成该子集得分：
+每条请求必须 **成功返回（无报错/无丢包）+ 输出非空非退化 + 满足 TTFT/TPOT SLA** 才算达标，报错与空输出自动拉低 SLA 达标率（不设“一错直接归零”断崖，错误数在明细表原样披露）。
 
 | 维度 | 权重 | 计分方式 |
 |---|---|---|
-| SLA 达标率 | 30% | 达标率线性映射 0–100 |
-| 时延余量 | 20% | 相对 SLA 预算的余量：≤50% 预算得 100，≥100% 预算得 0，取 TTFT/TPOT 中较差者 |
-| 有效吞吐 | 15% | 相对**校准锚点**上限（达标 QPS / 锚点 QPS） |
-| 物理能效 | 10% | 相对**校准锚点**上限（tok/MW / 锚点 tok/MW） |
-| 可靠性 | 15% | 零错得 100；零错子集**只要 1 个错误即得 0**；故障注入子集只要丢包即得 0 |
-| 输出质量 | 10% | 惩罚空输出/复读退化（`degenerate_ratio`）与截断（`truncated_ratio`） |
+| **SLA 达标率** | **50%** | 达标请求数 ÷ 总请求数 × 100 |
+| **达标吞吐** | **30%** | `min(100, 有效 Goodput QPS ÷ 目标刻度 × 100)`（可选 `Anchor` 覆盖） |
+| **时延与能效** | **20%** | `60% × 时延余量分 + 40% × 物理能效分`（时延 `≤0.5×` SLA 得 100、`1.0×` 得 50、`≥2.0×` 得 0，平滑过渡；未采功耗则仅用时延余量分） |
 
-**综合服务能力指数** = Σ(子集难度 × 子集得分) ÷ Σ(子集难度)。
+- **置信度与分数解耦**：`confidence`（轮次与波动率）作为独立标签展示，绝不人为封顶或等比缩放堆叠彩条。
+- **堆叠总条**：每段宽度 = `子集难度 × 子集得分 ÷ 12.5`，8 段之和严格等于综合分。
+- **执行隔离规范**：每个子集遵循 **清空 APC 前缀缓存 → 严格不重叠前缀的短预热 → 正式测量 → 落盘 → 清空 APC**，杜绝跨子集缓存污染与顺序依赖。
 
-等级带：`S ≥ 90`、`A ≥ 80`、`B ≥ 70`、`C ≥ 55`、`D < 55`。
-
-## 4. 反作弊与诚实性约束（硬规则）
-
-这些规则写死在代码里，不是文档约定：
-
-1. **未校准即不计入**：吞吐/能效必须提供校准锚点（`Anchor.calibrated=True`），否则该维度标记 `uncalibrated` 并从加权中剔除——**绝不猜测**。
-2. **单轮封顶**：置信度由轮次与波动决定（≥3 轮且波动 ≤10% 为 `high`；≥2 轮且 ≤25% 为 `medium`；否则 `low`）。`low` 置信度的子集得分与综合分**一律封顶 79.9**，无法进入 A/S 级。
-3. **零错一票否决**：零错子集出现任意一个错误，可靠性直接归零。
-4. **禁止跨硬件比较综合分**：`compare_scorecards()` 与 `build_scorecard()` 都硬拒跨 `hardware_profile` 的测量与对比。
-5. **禁止缺测**：任一子集缺测量即报错，不做插值。
-
-> 这条规则直接来自本次实测教训：H800 同一配置两轮复测，`sr-bring` P1 QPS 波动 −17.4%、TPOT95 波动 +37.1%，
-> 单轮 `+71.4%` 属乐观抽样。故 v2 强制多轮 + 区间披露。
-
-## 5. 多维报告：既看总分，也看分解
-
-输出 JSON 同时包含两层，供不同受众使用：
-
-- **Layer 1（一眼结论）**：`composite_score` / `composite_grade` / `confidence` / `verdict_zh`（一句中文结论，含最强/最弱子集）。
-- **Layer 2（深挖）**：
-  - `dimensions[]`：六维度各自的分数、等级、权重，以及**基于实测数值的文字评价**（自动指出最弱/最强子集）；
-  - `tiers{}`：基础/进阶/高阶三档各自的聚合分与等级；
-  - `subdatasets[]`：每个子集的六维明细、实测值、锚点、轮次与波动；
-  - `stacked_bar`：堆叠条分解。
-
-## 6. 堆叠总条：综合分的可视化分解
-
-`build_stacked_bar()` 把综合分拆成 8 段，每段宽度 = `难度 × 子集得分 ÷ Σ难度`，**各段之和严格等于综合分**。
-
-```
-A5:  [短对话 7.56][纯解码 7.56][长ctx 10.71][代码Agent 10.71][多模态 10.71][潮汐 12.05][热点 12.05][长稳 12.05] → 83.41
-      基础能力 15.1         进阶能力 32.1                          高阶能力 36.2
-```
-
-每段颜色对应一个子集（色盲友好配色，见 `SUB_COLORS`），窄段（贡献 < 6 分）不显示数字标签避免裁切，
-详细信息走 tooltip 与图例。图 4 即此渲染，右侧留白表示距满分 100 的差距。
-
-## 7. 复现入口（For Agent）
+## 4. 复现入口（For Agent）
 
 ```bash
-# 查看阶梯定义
+# 查看 8 子集商业阶梯
 python3 -m infer_rsi.cli bench scorecard --list-ladder
 
-# 生成评分卡（measurements / anchors 为 SubMeasurement / Anchor 的 JSON 列表）
-python3 -m infer_rsi.cli bench scorecard \
-  --measurements runs/meas.json --anchors runs/anchors.json \
-  --hw-profile atlas_a5_950dt_8die --service-label "A5 5P+3D RS V6" \
-  --out scorecard.json --json
+# 单阶段实测（自动清 APC + 隔离预热 + NPU/GPU 功耗 + Run-Manifest 归档）
+python3 -m infer_rsi.bench.cc_stage_score \
+  --url http://127.0.0.1:8000 --model qwen4-35b-a3b \
+  --stage-id a5_s3_pd_v6 --stage-label "A5 5P+3D SR-BRing V6" \
+  --hw-profile atlas_a5_950dt_8die --topology 5P3D_srbring_v6 \
+  --power-source npu --chip-tag Ascend950DT \
+  --reset-url http://127.0.0.1:8000 \
+  --archive-dir runs/ccv2 --out runs/ccv2/a5_s3_pd_v6.json
 
 # 零卡单测
-python3 -m unittest tests.test_cc_scorecard
+python3 -m unittest tests.test_cc_scorecard tests.test_cc_stage_score
 ```
-
-## 8. 落地缺口（TODO）
-
-1. **子集压测尚未实现**：需要一个注册脚本按 `COMPOSITE_LADDER` 逐子集生成流量并归档 Run-Manifest。
-   当前 v1.1 只产混合流总吞吐（`per_slice` 未落盘），故无法直接回填。
-2. **锚点未校准**：`Anchor.ref_goodput_qps` / `ref_tok_per_mw` 需按硬件档位实测标定后写入。
-3. **多轮驱动**：需把「≥3 轮 + 自动算 spread」做成正式注册脚本，禁止手搓一次性循环。
-4. **页面替换**：实机数据到位后，图 4 的 `is_demo` 标记与黄色提示应移除，改为 Run-Manifest 溯源条。

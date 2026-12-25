@@ -108,6 +108,36 @@
       ],
       "sunset_condition": "Active canonical real-public-trace replay driver (Mooncake FAST'25, Apache-2.0) with mandatory Run-Manifest archive; retire only when superseded by a newer public trace with wider adoption."
     },
+    "cc_stage_score": {
+      "path": "infer_rsi/bench/cc_stage_score.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.cc_stage_score",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "url",
+        "model",
+        "stage_id",
+        "stage_label",
+        "hw_profile",
+        "topology",
+        "subsets",
+        "requests",
+        "concurrency",
+        "rounds",
+        "warmup",
+        "seed",
+        "mooncake_trace",
+        "power_source",
+        "chip_tag",
+        "npu_ids",
+        "gpu_indices",
+        "reset_url",
+        "archive_dir",
+        "out"
+      ],
+      "sunset_condition": "Active CC-Bench v2 per-stage commercial composite scorer with per-subset APC reset, disjoint warmup, NPU+GPU power sampling, and Run-Manifest archive."
+    },
     "reprofile_4regime": {
       "path": "infer_rsi/bench/reprofile_4regime.py",
       "cli_entrypoint": "infer-rsi bench reprofile",

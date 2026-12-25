@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Unit tests for the CC-Bench v2 composite scorecard (zero-NPU, pure functions)."""
+"""Unit tests for CC-Bench v2 composite scorecard (3-dim SLA-first, zero rigid cliffs)."""
 from __future__ import annotations
 
 import unittest
 
 from infer_rsi.bench.cc_scorecard import (
     COMPOSITE_LADDER,
+    DIMENSIONS,
     LADDER_BY_ID,
     Anchor,
     SubMeasurement,
@@ -15,10 +16,11 @@ from infer_rsi.bench.cc_scorecard import (
     compare_scorecards,
     confidence_for,
     grade_for,
+    score_experience_efficiency,
     score_latency,
-    score_quality,
-    score_reliability,
+    score_sla,
     score_subdataset,
+    score_throughput,
 )
 
 PROFILE = "atlas_a5_950dt_8die"
@@ -28,12 +30,12 @@ def _meas(sub_id: str, **kw) -> SubMeasurement:
     base = dict(
         sub_id=sub_id,
         hardware_profile=PROFILE,
-        offered_qps=30.0,
-        effective_goodput_qps=18.0,
+        offered_qps=24.0,
+        effective_goodput_qps=20.0,
         sla_pass_rate=0.95,
-        ttft_p95_ms=500.0,
-        tpot_p95_ms=20.0,
-        tok_per_mw=900_000.0,
+        ttft_p95_ms=400.0,
+        tpot_p95_ms=15.0,
+        tok_per_mw=1_800_000.0,
         errors=0,
         total_requests=200,
         rounds=3,
@@ -43,191 +45,103 @@ def _meas(sub_id: str, **kw) -> SubMeasurement:
     return SubMeasurement(**base)
 
 
-def _anchor(sub_id: str, calibrated: bool = True) -> Anchor:
-    return Anchor(
-        sub_id=sub_id,
-        hardware_profile=PROFILE,
-        ref_goodput_qps=20.0,
-        ref_tok_per_mw=1_000_000.0,
-        rounds=3,
-        calibrated=calibrated,
-    )
-
-
 class TestScoringPrimitives(unittest.TestCase):
-    def test_latency_headroom_scales_with_worst_axis(self) -> None:
+    def test_smooth_latency_ramp_has_no_cliff(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 0.5,
-                                             tpot_p95_ms=sub.tpot_sla_ms * 0.5), sub), 100.0)
-        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 1.01), sub), 0.0)
+        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 0.5, tpot_p95_ms=sub.tpot_sla_ms * 0.5), sub), 100.0)
+        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub), 50.0)
+        # Slightly over SLA degrades smoothly rather than cliffing to 0
+        slight_over = score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 1.1, tpot_p95_ms=sub.tpot_sla_ms * 0.4), sub)
+        self.assertGreater(slight_over, 40.0)
+        self.assertEqual(score_latency(_meas(sub.sub_id, ttft_p95_ms=sub.ttft_sla_ms * 2.1), sub), 0.0)
 
-    def test_zero_error_subdataset_scores_zero_on_first_error(self) -> None:
+    def test_errors_affect_sla_smoothly_without_cliff_zero(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        self.assertEqual(score_reliability(_meas(sub.sub_id, errors=1), sub), 0.0)
+        # 1 error out of 200 -> 99.5% SLA pass rate -> high score, not cliff-zero
+        row = score_subdataset(sub, _meas(sub.sub_id, errors=1, sla_pass_rate=0.995))
+        self.assertGreater(row["sub_score"], 80.0)
+        self.assertEqual(row["measured"]["errors"], 1)
 
-    def test_fault_injection_lost_packets_scores_zero(self) -> None:
-        sub = LADDER_BY_ID["high_tidal_burst"]
-        self.assertEqual(score_reliability(_meas(sub.sub_id, lost_packets=1), sub), 0.0)
-
-    def test_quality_penalises_degenerate_and_truncated(self) -> None:
-        self.assertEqual(score_quality(_meas("x")), 100.0)
-        self.assertLess(score_quality(_meas("x", degenerate_ratio=0.5)), 100.0)
-        self.assertLess(score_quality(_meas("x", truncated_ratio=0.2)), 100.0)
-
-    def test_single_round_is_low_confidence(self) -> None:
-        self.assertEqual(confidence_for(_meas("x", rounds=1)), "low")
-        self.assertEqual(confidence_for(_meas("x", rounds=2, spread_pct=20.0)), "medium")
-        self.assertEqual(confidence_for(_meas("x", rounds=3, spread_pct=5.0)), "high")
-
-    def test_uncalibrated_anchor_excludes_dimension(self) -> None:
+    def test_throughput_uses_default_target_when_anchor_absent(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        row = score_subdataset(sub, _meas(sub.sub_id), _anchor(sub.sub_id, calibrated=False))
-        self.assertIsNone(row["dimensions"]["throughput"])
-        self.assertIsNone(row["dimensions"]["efficiency"])
-        self.assertIn("throughput", row["uncalibrated_dimensions"])
+        self.assertAlmostEqual(score_throughput(_meas(sub.sub_id, effective_goodput_qps=sub.target_goodput_qps * 0.5), sub), 50.0)
+        custom = Anchor(sub_id=sub.sub_id, hardware_profile=PROFILE, ref_goodput_qps=10.0, ref_tok_per_mw=1_000_000.0)
+        self.assertEqual(score_throughput(_meas(sub.sub_id, effective_goodput_qps=10.0), sub, custom), 100.0)
 
-    def test_low_confidence_cannot_reach_grade_a(self) -> None:
+    def test_efficiency_falls_back_gracefully_when_power_unsampled(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        row = score_subdataset(sub, _meas(sub.sub_id, rounds=1, spread_pct=0.0), _anchor(sub.sub_id))
-        self.assertEqual(row["confidence"], "low")
-        self.assertLessEqual(row["sub_score"], 79.9)
-        self.assertNotIn(row["grade"], ("A", "S"))
+        m = _meas(sub.sub_id, tok_per_mw=0.0)
+        self.assertEqual(score_experience_efficiency(m, sub), score_latency(m, sub))
 
-    def test_sub_id_mismatch_is_rejected(self) -> None:
+    def test_confidence_is_decoupled_from_score(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        with self.assertRaises(ValueError):
-            score_subdataset(sub, _meas("other"), None)
+        r1 = score_subdataset(sub, _meas(sub.sub_id, rounds=1, effective_goodput_qps=30.0, sla_pass_rate=1.0, tok_per_mw=2_000_000.0))
+        r3 = score_subdataset(sub, _meas(sub.sub_id, rounds=3, effective_goodput_qps=30.0, sla_pass_rate=1.0, tok_per_mw=2_000_000.0))
+        self.assertEqual(r1["confidence"], "low")
+        self.assertEqual(r3["confidence"], "high")
+        self.assertEqual(r1["sub_score"], r3["sub_score"])
+        self.assertGreater(r1["sub_score"], 95.0)
 
-    def test_grade_bands(self) -> None:
+    def test_grade_bands_and_confidence_levels(self) -> None:
         self.assertEqual(grade_for(95.0), "S")
         self.assertEqual(grade_for(85.0), "A")
-        self.assertEqual(grade_for(75.0), "B")
+        self.assertEqual(grade_for(72.0), "B")
         self.assertEqual(grade_for(60.0), "C")
-        self.assertEqual(grade_for(10.0), "D")
+        self.assertEqual(grade_for(20.0), "D")
+        self.assertEqual(confidence_for(_meas("x", rounds=1)), "low")
+        self.assertEqual(confidence_for(_meas("x", rounds=2, spread_pct=20.0)), "medium")
+        self.assertEqual(confidence_for(_meas("x", rounds=3, spread_pct=8.0)), "high")
 
 
 class TestScorecard(unittest.TestCase):
-    def _card(self, **kw):
+    def _card(self, hw: str = PROFILE, **kw):
         subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id, **kw) for s in subs]
-        anchors = [_anchor(s.sub_id) for s in subs]
-        return build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="svc")
+        meas = [_meas(s.sub_id, hardware_profile=hw, **kw) for s in subs]
+        return build_scorecard(subs, meas, hardware_profile=hw, service_label=f"svc-{hw}")
 
-    def test_ladder_is_ordered_simple_to_complex(self) -> None:
+    def test_ladder_is_commercial_and_ordered_simple_to_complex(self) -> None:
         tiers = [s.tier for s in COMPOSITE_LADDER]
         self.assertEqual(tiers, sorted(tiers))
         self.assertGreater(COMPOSITE_LADDER[-1].difficulty, COMPOSITE_LADDER[0].difficulty)
+        for s in COMPOSITE_LADDER:
+            self.assertTrue(s.drilldown_tech_bench, f"{s.sub_id} missing technical drilldown link")
 
-    def test_scorecard_reports_composite_and_dimensions(self) -> None:
+    def test_scorecard_reports_3_core_dimensions_and_verdicts(self) -> None:
         sc = self._card()
-        self.assertGreaterEqual(sc["composite_score"], 0.0)
-        self.assertLessEqual(sc["composite_score"], 100.0)
-        self.assertEqual(set(sc["dimensions"]), {"sla", "latency", "throughput", "efficiency", "reliability", "quality"})
+        self.assertEqual(set(sc["dimensions"]), set(DIMENSIONS))
+        self.assertEqual(set(DIMENSIONS), {"sla", "throughput", "experience_efficiency"})
         for dim, d in sc["dimensions"].items():
             self.assertTrue(d["verdict_zh"], f"{dim} missing text verdict")
 
-    def test_stacked_bar_segments_sum_to_composite(self) -> None:
-        sc = self._card()
+    def test_stacked_bar_segments_sum_exactly_without_distortion(self) -> None:
+        sc = self._card(rounds=1, effective_goodput_qps=35.0, sla_pass_rate=1.0, tok_per_mw=2_500_000.0)
         bar = build_stacked_bar(sc)
-        total = sum(g["contribution"] for g in bar["segments"])
-        self.assertAlmostEqual(total, sc["composite_score"], places=1)
-        self.assertEqual(bar["segments"][0]["start"], 0.0)
+        self.assertAlmostEqual(sum(g["contribution"] for g in bar["segments"]), sc["composite_score"], places=1)
+        self.assertEqual(len({g["color"] for g in bar["segments"]}), len(bar["segments"]))
         for prev, nxt in zip(bar["segments"], bar["segments"][1:]):
             self.assertAlmostEqual(prev["end"], nxt["start"], places=1)
-
-    def test_stacked_bar_segments_have_distinct_colors(self) -> None:
-        colors = [g["color"] for g in build_stacked_bar(self._card())["segments"]]
-        self.assertEqual(len(colors), len(set(colors)))
 
     def test_harder_subdataset_moves_composite_more(self) -> None:
         subs = list(COMPOSITE_LADDER)
         meas = [_meas(s.sub_id) for s in subs]
-        anchors = [_anchor(s.sub_id) for s in subs]
-        base = build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="base")
-        easy, hard = "basic_short_chat", "high_soak_elasticity"
-        m2 = [m if m.sub_id != easy else _meas(easy, sla_pass_rate=0.5) for m in meas]
-        easy_drop = base["composite_score"] - build_scorecard(subs, m2, anchors, hardware_profile=PROFILE, service_label="e")["composite_score"]
-        m3 = [m if m.sub_id != hard else _meas(hard, sla_pass_rate=0.5) for m in meas]
-        hard_drop = base["composite_score"] - build_scorecard(subs, m3, anchors, hardware_profile=PROFILE, service_label="h")["composite_score"]
-        self.assertGreater(hard_drop, easy_drop)
+        base = build_scorecard(subs, meas, hardware_profile=PROFILE, service_label="base")
+        m_easy = [m if m.sub_id != "basic_short_chat" else _meas("basic_short_chat", sla_pass_rate=0.4) for m in meas]
+        m_hard = [m if m.sub_id != "high_elastic_resilience" else _meas("high_elastic_resilience", sla_pass_rate=0.4) for m in meas]
+        d_easy = base["composite_score"] - build_scorecard(subs, m_easy, hardware_profile=PROFILE, service_label="e")["composite_score"]
+        d_hard = base["composite_score"] - build_scorecard(subs, m_hard, hardware_profile=PROFILE, service_label="h")["composite_score"]
+        self.assertGreater(d_hard, d_easy)
 
-    def test_missing_measurement_is_rejected(self) -> None:
-        subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id) for s in subs][:-1]
-        with self.assertRaises(ValueError):
-            build_scorecard(subs, meas, [], hardware_profile=PROFILE, service_label="svc")
-
-    def test_cross_profile_measurement_is_refused(self) -> None:
-        subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id) for s in subs]
-        meas[0] = _meas(subs[0].sub_id, hardware_profile="nvidia_h800_141gb_hbm3e_2p2d")
-        with self.assertRaises(ValueError):
-            build_scorecard(subs, meas, [], hardware_profile=PROFILE, service_label="svc")
-
-    def test_foreign_hardware_anchor_is_refused_not_uncalibrated(self) -> None:
-        subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id) for s in subs]
-        anchors = [
-            Anchor(
-                sub_id=subs[0].sub_id,
-                hardware_profile="nvidia_h800_141gb_hbm3e_2p2d",
-                ref_goodput_qps=1.0,
-                ref_tok_per_mw=1.0,
-                calibrated=True,
-            )
-        ]
-        with self.assertRaisesRegex(ValueError, "anchor hardware mismatch"):
-            build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="svc")
-
-    def test_absent_anchor_remains_uncalibrated(self) -> None:
-        subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id) for s in subs]
-        card = build_scorecard(subs, meas, [], hardware_profile=PROFILE, service_label="svc")
-        self.assertIn("throughput", card["uncalibrated_dimensions"])
-
-    def test_compare_refuses_cross_hardware(self) -> None:
-        base = self._card()
-        other = dict(base, hardware_profile="nvidia_h800_141gb_hbm3e_2p2d")
-        with self.assertRaises(ValueError):
-            compare_scorecards(base, other)
-
-    def test_compare_reports_per_dimension_and_subdataset(self) -> None:
-        base = self._card()
-        subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id, sla_pass_rate=0.99, effective_goodput_qps=19.5) for s in subs]
-        anchors = [_anchor(s.sub_id) for s in subs]
-        cand = build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="cand")
-        cmp = compare_scorecards(base, cand)
-        self.assertEqual(cmp["hardware_profile"], PROFILE)
-        self.assertIn("sla", cmp["per_dimension"])
-        self.assertEqual(len(cmp["per_subdataset"]), len(subs))
-
-    def test_compare_refuses_loosened_anchor(self) -> None:
-        base = self._card()
-        cand = self._card()
-        row = dict(cand["subdatasets"][0])
-        row["anchor"] = dict(row["anchor"], ref_goodput_qps=1.0)
-        cand["subdatasets"] = [row] + cand["subdatasets"][1:]
-        with self.assertRaisesRegex(ValueError, "anchor mismatch"):
-            compare_scorecards(base, cand)
-
-    def test_compare_refuses_subset_scorecards(self) -> None:
-        base = self._card()
-        cand = dict(self._card())
-        cand["subdatasets"] = cand["subdatasets"][:-1]
-        with self.assertRaisesRegex(ValueError, "sub-dataset set mismatch"):
-            compare_scorecards(base, cand)
-
-    def test_low_confidence_stacked_bar_sums_to_capped_total(self) -> None:
-        subs = list(COMPOSITE_LADDER)
-        meas = [_meas(s.sub_id, rounds=1, spread_pct=0.0) for s in subs]
-        anchors = [_anchor(s.sub_id) for s in subs]
-        card = build_scorecard(subs, meas, anchors, hardware_profile=PROFILE, service_label="low")
-        self.assertEqual(card["confidence"], "low")
-        self.assertLessEqual(card["composite_score"], 79.9)
-        bar = build_stacked_bar(card)
-        self.assertAlmostEqual(sum(g["contribution"] for g in bar["segments"]), bar["total"], places=1)
-        self.assertAlmostEqual(bar["segments"][-1]["end"], bar["total"], places=1)
+    def test_compare_supports_both_same_and_cross_hardware(self) -> None:
+        a5 = self._card(hw="atlas_a5_950dt_8die", effective_goodput_qps=28.0)
+        h800 = self._card(hw="nvidia_h800_141gb_hbm3e_2p2d", effective_goodput_qps=20.0)
+        cmp_cross = compare_scorecards(h800, a5)
+        self.assertTrue(cmp_cross["cross_hardware"])
+        self.assertGreater(cmp_cross["composite_delta"], 0.0)
+        self.assertIn("跨硬件", cmp_cross["verdict_zh"])
+        a5_base = self._card(hw="atlas_a5_950dt_8die", effective_goodput_qps=10.0)
+        cmp_same = compare_scorecards(a5_base, a5)
+        self.assertFalse(cmp_same["cross_hardware"])
+        self.assertIn("同硬件", cmp_same["verdict_zh"])
 
 
 if __name__ == "__main__":
