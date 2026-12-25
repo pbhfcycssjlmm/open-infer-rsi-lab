@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import json
 import os
@@ -277,14 +278,18 @@ def _sync_my_prs(state: dict[str, Any], proxy: str | None, tok: str | None) -> t
     lines: list[str] = []
     new_ext = 0
     items = sr.get("items", [])
-    for it in items:
+
+    def _inspect_pr(it: dict[str, Any]) -> tuple[str, dict[str, Any], list[str], int]:
         repo_url = str(it.get("repository_url", ""))
         repo = repo_url.split("/repos/", 1)[-1] if "/repos/" in repo_url else ""
         num = int(it["number"])
         pr_key = f"{repo}#{num}"
+        prev_st = my_prs.get(pr_key) or {}
+        if prev_st.get("updated_at") == it.get("updated_at") and prev_st.get("html_url"):
+            head = f"[`{pr_key}`]({prev_st['html_url']}) (`draft={prev_st.get('draft')}` · `mergeable_state={prev_st.get('mergeable_state')}` · cached)"
+            return pr_key, prev_st, [f"- {head}"], 0
         pr = json.loads(_http_get(f"https://api.github.com/repos/{repo}/pulls/{num}", proxy, tok))
-        pr_st = my_prs.setdefault(pr_key, {"seen_events": []})
-        seen = set(pr_st.get("seen_events", []))
+        seen = set(prev_st.get("seen_events", []))
         evs: list[tuple[str, str, str, str]] = []
         for c in json.loads(_http_get(f"https://api.github.com/repos/{repo}/issues/{num}/comments?per_page=30", proxy, tok)):
             evs.append((f"ic:{c['id']}", (c.get("user") or {}).get("login", ""), c.get("body", ""), c.get("html_url", "")))
@@ -295,19 +300,29 @@ def _sync_my_prs(state: dict[str, Any], proxy: str | None, tok: str | None) -> t
                 continue
             evs.append((f"rv:{r['id']}", (r.get("user") or {}).get("login", ""), f"[{r.get('state','')}] {r.get('body','')}", r.get("html_url", "")))
         unseen = []
+        ext_delta = 0
         for eid, author, body, url in evs:
             if author and author != login and eid not in seen:
                 snip = re.sub(r"\s+", " ", body).strip()[:120]
                 unseen.append(f"`@{author}` {snip} ({url})")
-                new_ext += 1
+                ext_delta += 1
             seen.add(eid)
-        pr_st["seen_events"] = sorted(seen)[-100:]
-        pr_st["updated_at"] = pr.get("updated_at")
-        pr_st["mergeable_state"] = pr.get("mergeable_state")
+        new_st = {
+            "seen_events": sorted(seen)[-100:],
+            "updated_at": it.get("updated_at") or pr.get("updated_at"),
+            "mergeable_state": pr.get("mergeable_state"),
+            "draft": pr.get("draft"),
+            "html_url": pr.get("html_url"),
+        }
         head = f"[`{pr_key}`]({pr.get('html_url')}) (`draft={pr.get('draft')}` · `mergeable_state={pr.get('mergeable_state')}` · ext_events={len(evs)})"
-        lines.append(f"- {head}")
-        for u in unseen:
-            lines.append(f"  - **[ACTION REQUIRED]** {u}")
+        out_lines = [f"- {head}"] + [f"  - **[ACTION REQUIRED]** {u}" for u in unseen]
+        return pr_key, new_st, out_lines, ext_delta
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        for pr_key, new_st, out_lines, ext_delta in pool.map(_inspect_pr, items):
+            my_prs[pr_key] = new_st
+            lines.extend(out_lines)
+            new_ext += ext_delta
     return (lines or ["- (no open authored PRs)"]), len(items), new_ext
 
 
