@@ -13,7 +13,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe"):
+for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -61,7 +61,7 @@ done
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 "$DOCKER" exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
-  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" \
+  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" \
   "$CNAME" bash -lc '
 set -euo pipefail
 export SOC_VERSION=ascend950dt_9582 OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024
@@ -101,9 +101,13 @@ else
       lmh=0; kvonly=0
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
-    elif [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
-    elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
-    else role=kv_consumer; eid="d$((i-6))"; lmh=1; kvonly=0; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
+    elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt 6 ]; then
+      role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
+    elif [ "$i" -lt "$P_COUNT" ]; then
+      role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
+    else
+      role=kv_consumer; eid="d$((i-P_COUNT))"; lmh=1; kvonly=0; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
+    fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"engine_id\":\"${RUN_ID}_${eid}\",\"kv_connector_extra_config\":{\"transfer_backend\":\"memfabric\",\"memfabric_transfer_protocol\":\"device_urma\",\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1}}}"
     ASCEND_RT_VISIBLE_DEVICES=${i} VLLM_ASCEND_MTP_W8A8_LM_HEAD=${lmh} VLLM_ASCEND_PREFILL_MTP_KV_ONLY=${kvonly} VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/Qwen4-35B-A3B-w4a8-mxfp --served-model-name qwen4-35b-a3b --host 0.0.0.0 --port "$p" $COMMON \
@@ -138,6 +142,13 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
         --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25
         --prefill-affinity-max-slack 4 --prefill-backup-depth 2
         --enable-dual-ledger-prefix --enable-adaptive-prefill-cost)
+      if [ "${AUTO_REBIND:-0}" = "1" ]; then
+        SWING="127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
+        RUST_FLAGS+=(--auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
+          --auto-rebind-min-p 3 --auto-rebind-min-d 2 --auto-rebind-interval-ms 500
+          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs 6
+          --auto-rebind-p-overload-tokens 6000 --auto-rebind-d-overload-reqs 18)
+      fi
     fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
       "${RUST_FLAGS[@]}" --max-model-len 32768 --max-body-mb 64 --no-timing-log > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
