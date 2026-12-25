@@ -302,8 +302,8 @@
           </div>
         </div>
         <div class="scope-note" id="fig4-scope">
-          <strong>实机同尺子实测（<code>c72a85b</code> · 8 商业子集 × 2 轮 · 子集间清 APC + 隔离预热 · 全程 0 错）：</strong>
-          下方各条均由 <code>infer_rsi/bench/cc_scorecard.py</code> 对真机落盘 JSON 直接计算得出，以全榜最优实测为 100 分动态归一化；点击任意阶段横条可切换下方多维评价与子集数值表。Atlas A5 其余消融阶段、320 核 Atlas A3 与 NVIDIA H800 正在同套基准上并行补齐，完成后自动并入同榜。
+          <strong>实机同尺子实测（<code>26bc488</code> · <code>c=32</code> 等载 <code>4 req/die</code> · 8 商业子集 × 64 题 × 3 轮 · 子集间清 APC + 并发隔离预热 · 9,216 请求全程 0 错）：</strong>
+          下方 6 个阶段横条均由 <code>infer_rsi/bench/cc_scorecard.py</code> 对真机落盘 JSON 直接计算，完整覆盖共址基线（S1）、共址算子优化（S1b）、5P+3D PD 分离（S2）、默认推荐 5P+3D SR-BRing V6（S3，总榜第一 95.8 分）及 6P+2D（SLA 96.2% 第一）/ 4P+4D（长文与多模态单卡吞吐第一）静态 P:D 比例 Pareto 消融；点击任意横条可切换下方多维评价与子集数值表。320 核 Atlas A3 与 NVIDIA H800 正在同套等载基准上并行补齐。
         </div>
         <div class="figure-sub" id="fig4-sub"></div>
 
@@ -325,9 +325,12 @@
 
         <div class="run-id-strip" id="fig4-runs">
           <span>CC-Bench v2 实机溯源 Run-Manifest（Gate 10 机械校验）：</span>
-          <span class="run-pill" data-run-id="a5_v23_s1_stock_dp8">a5_v23_s1_stock_dp8</span>
-          <span class="run-pill" data-run-id="a5_v23_s2_pd_apc">a5_v23_s2_pd_apc</span>
-          <span class="run-pill" data-run-id="a5_v23_s3_pd_srbring_v6">a5_v23_s3_pd_srbring_v6</span>
+          <span class="run-pill" data-run-id="a5_v25_s1_stock_dp8_c32">a5_v25_s1_stock_dp8_c32</span>
+          <span class="run-pill" data-run-id="a5_v25_s1b_opt_dp8_c32">a5_v25_s1b_opt_dp8_c32</span>
+          <span class="run-pill" data-run-id="a5_v25_s2_5p3d_apc_c32">a5_v25_s2_5p3d_apc_c32</span>
+          <span class="run-pill" data-run-id="a5_v25_s3_5p3d_srbring_c32">a5_v25_s3_5p3d_srbring_c32</span>
+          <span class="run-pill" data-run-id="a5_v25_s4a_6p2d_srbring_std_c32">a5_v25_s4a_6p2d_srbring_std_c32</span>
+          <span class="run-pill" data-run-id="a5_v25_s4d_4p4d_srbring_c32">a5_v25_s4d_4p4d_srbring_c32</span>
         </div>
 
         <figcaption class="figure-cap">

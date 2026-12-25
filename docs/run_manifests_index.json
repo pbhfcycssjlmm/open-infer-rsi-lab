@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 25,
+  "run_count": 32,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -555,6 +555,858 @@
         "poisson_rebind_ok": true
       }
     },
+    "a5_v23_s1_stock_dp8": {
+      "run_id": "a5_v23_s1_stock_dp8",
+      "archived_at_utc": "2026-12-25T03:37:29Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "DP8_EP8_stock_a5",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "c72a85b",
+        "composite_score_leaderboard": 47.64,
+        "composite_grade": "D",
+        "total_requests": 768,
+        "total_errors": 0,
+        "dimensions": {
+          "sla": 55.84,
+          "throughput": 30.91,
+          "efficiency": 42.76
+        },
+        "sub_scores": {
+          "basic_short_chat": 57.93,
+          "basic_batch_decode": 81.22,
+          "adv_longctx_rag": 85.74,
+          "adv_code_agent": 30.27,
+          "adv_multimodal": 10.44,
+          "high_hotspot_skew": 28.32,
+          "high_mixed_interference": 76.87,
+          "high_tidal_phase_shift": 28.16
+        }
+      }
+    },
+    "a5_v23_s2_pd_apc": {
+      "run_id": "a5_v23_s2_pd_apc",
+      "archived_at_utc": "2026-12-25T03:37:29Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "c72a85b",
+        "composite_score_leaderboard": 85.66,
+        "composite_grade": "A",
+        "total_requests": 768,
+        "total_errors": 0,
+        "dimensions": {
+          "sla": 87.54,
+          "throughput": 80.76,
+          "efficiency": 86.27
+        },
+        "sub_scores": {
+          "basic_short_chat": 76.38,
+          "basic_batch_decode": 92.86,
+          "adv_longctx_rag": 96.12,
+          "adv_code_agent": 93.08,
+          "adv_multimodal": 81.5,
+          "high_hotspot_skew": 81.19,
+          "high_mixed_interference": 75.53,
+          "high_tidal_phase_shift": 90.98
+        }
+      }
+    },
+    "a5_v23_s3_pd_srbring_v6": {
+      "run_id": "a5_v23_s3_pd_srbring_v6",
+      "archived_at_utc": "2026-12-25T03:37:29Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "92b59f88ac",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_v6_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "c72a85b",
+        "composite_score_leaderboard": 95.05,
+        "composite_grade": "S",
+        "total_requests": 768,
+        "total_errors": 0,
+        "dimensions": {
+          "sla": 91.75,
+          "throughput": 100.0,
+          "efficiency": 100.0
+        },
+        "sub_scores": {
+          "basic_short_chat": 81.25,
+          "basic_batch_decode": 98.75,
+          "adv_longctx_rag": 98.13,
+          "adv_code_agent": 98.13,
+          "adv_multimodal": 85.0,
+          "high_hotspot_skew": 95.63,
+          "high_mixed_interference": 98.75,
+          "high_tidal_phase_shift": 98.75
+        }
+      }
+    },
+    "a5_v25_s1_stock_dp8_c32": {
+      "run_id": "a5_v25_s1_stock_dp8_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "DP8_EP8_stock_a5",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 41.47,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 0.6823,
+            "goodput_per_die": 0.671,
+            "ttft_p95_ms": 2230.76,
+            "tpot_p95_ms": 79.78,
+            "tok_per_mw": 248628.7,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 122.87,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 0.6063,
+            "ttft_p95_ms": 817.62,
+            "tpot_p95_ms": 16.71,
+            "tok_per_mw": 563416.7,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 12.47,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 0.9896,
+            "goodput_per_die": 0.7967,
+            "ttft_p95_ms": 2025.14,
+            "tpot_p95_ms": 33.45,
+            "tok_per_mw": 342023.1,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 34.0,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 0.5208,
+            "goodput_per_die": 0.4025,
+            "ttft_p95_ms": 3135.78,
+            "tpot_p95_ms": 78.75,
+            "tok_per_mw": 148688.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 179.27,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 0.3438,
+            "goodput_per_die": 0.3413,
+            "ttft_p95_ms": 1022.61,
+            "tpot_p95_ms": 39.16,
+            "tok_per_mw": 263715.7,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 114.21,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.1042,
+            "goodput_per_die": 0.0581,
+            "ttft_p95_ms": 4579.85,
+            "tpot_p95_ms": 74.21,
+            "tok_per_mw": 133216.5,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 97.33,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.5521,
+            "goodput_per_die": 0.3773,
+            "ttft_p95_ms": 2604.94,
+            "tpot_p95_ms": 47.42,
+            "tok_per_mw": 248042.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 44.93,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.3177,
+            "goodput_per_die": 0.1047,
+            "ttft_p95_ms": 5668.92,
+            "tpot_p95_ms": 123.32,
+            "tok_per_mw": 123958.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 20.8,
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "a5_v25_s1b_opt_dp8_c32": {
+      "run_id": "a5_v25_s1b_opt_dp8_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "DP8_EP8_opt_nz2_lmhead_a5",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 42.25,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 0.75,
+            "goodput_per_die": 0.7681,
+            "ttft_p95_ms": 2988.44,
+            "tpot_p95_ms": 65.93,
+            "tok_per_mw": 264137.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 133.1,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 0.6162,
+            "ttft_p95_ms": 751.81,
+            "tpot_p95_ms": 15.72,
+            "tok_per_mw": 601177.1,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 5.88,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 0.9896,
+            "goodput_per_die": 0.7448,
+            "ttft_p95_ms": 1768.11,
+            "tpot_p95_ms": 37.63,
+            "tok_per_mw": 331861.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 42.42,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 0.5104,
+            "goodput_per_die": 0.3765,
+            "ttft_p95_ms": 3798.56,
+            "tpot_p95_ms": 88.86,
+            "tok_per_mw": 147159.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 137.74,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 0.3906,
+            "goodput_per_die": 0.3675,
+            "ttft_p95_ms": 1013.16,
+            "tpot_p95_ms": 50.09,
+            "tok_per_mw": 236072.3,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 104.16,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.2656,
+            "goodput_per_die": 0.1527,
+            "ttft_p95_ms": 3932.59,
+            "tpot_p95_ms": 72.66,
+            "tok_per_mw": 139091.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 233.08,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.4531,
+            "goodput_per_die": 0.2329,
+            "ttft_p95_ms": 4036.77,
+            "tpot_p95_ms": 86.29,
+            "tok_per_mw": 187191.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 238.09,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.2969,
+            "goodput_per_die": 0.1077,
+            "ttft_p95_ms": 4959.65,
+            "tpot_p95_ms": 114.93,
+            "tok_per_mw": 137602.3,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 39.08,
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "a5_v25_s2_5p3d_apc_c32": {
+      "run_id": "a5_v25_s2_5p3d_apc_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 77.58,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 0.9323,
+            "goodput_per_die": 1.8893,
+            "ttft_p95_ms": 3075.52,
+            "tpot_p95_ms": 7.44,
+            "tok_per_mw": 503546.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 78.72,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 0.9186,
+            "ttft_p95_ms": 675.37,
+            "tpot_p95_ms": 7.45,
+            "tok_per_mw": 884223.7,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 1.49,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 1.5555,
+            "ttft_p95_ms": 1027.49,
+            "tpot_p95_ms": 8.02,
+            "tok_per_mw": 683802.8,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 7.87,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 0.9062,
+            "goodput_per_die": 1.6635,
+            "ttft_p95_ms": 1838.45,
+            "tpot_p95_ms": 7.71,
+            "tok_per_mw": 349728.1,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 53.88,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 0.9896,
+            "goodput_per_die": 2.3103,
+            "ttft_p95_ms": 678.84,
+            "tpot_p95_ms": 7.88,
+            "tok_per_mw": 565785.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 6.51,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.9062,
+            "goodput_per_die": 1.4856,
+            "ttft_p95_ms": 3218.88,
+            "tpot_p95_ms": 7.69,
+            "tok_per_mw": 371227.7,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 88.3,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.8281,
+            "goodput_per_die": 1.3886,
+            "ttft_p95_ms": 1875.91,
+            "tpot_p95_ms": 7.66,
+            "tok_per_mw": 585914.5,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 73.09,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.9479,
+            "goodput_per_die": 1.0773,
+            "ttft_p95_ms": 2527.69,
+            "tpot_p95_ms": 8.57,
+            "tok_per_mw": 410261.3,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 25.78,
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "a5_v25_s3_5p3d_srbring_c32": {
+      "run_id": "a5_v25_s3_5p3d_srbring_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_v6_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 79.19,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 2.7529,
+            "ttft_p95_ms": 586.46,
+            "tpot_p95_ms": 7.53,
+            "tok_per_mw": 651841.1,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 1.02,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 0.9231,
+            "ttft_p95_ms": 710.83,
+            "tpot_p95_ms": 7.53,
+            "tok_per_mw": 895226.9,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 2.95,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 1.5425,
+            "ttft_p95_ms": 1064.41,
+            "tpot_p95_ms": 7.98,
+            "tok_per_mw": 662902.4,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 11.56,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 0.9375,
+            "goodput_per_die": 1.8449,
+            "ttft_p95_ms": 1638.35,
+            "tpot_p95_ms": 7.84,
+            "tok_per_mw": 374905.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 31.91,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 2.3012,
+            "ttft_p95_ms": 715.99,
+            "tpot_p95_ms": 8.03,
+            "tok_per_mw": 574574.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 1.72,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.9115,
+            "goodput_per_die": 1.5849,
+            "ttft_p95_ms": 2935.19,
+            "tpot_p95_ms": 7.75,
+            "tok_per_mw": 379558.9,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 70.97,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.9323,
+            "goodput_per_die": 1.6326,
+            "ttft_p95_ms": 1604.14,
+            "tpot_p95_ms": 7.68,
+            "tok_per_mw": 609262.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 28.61,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.8958,
+            "goodput_per_die": 0.9667,
+            "ttft_p95_ms": 3304.17,
+            "tpot_p95_ms": 8.42,
+            "tok_per_mw": 372364.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 66.26,
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "a5_v25_s4a_6p2d_srbring_std_c32": {
+      "run_id": "a5_v25_s4a_6p2d_srbring_std_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "6P2D_urma_rs_v6_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 79.39,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 0.974,
+            "goodput_per_die": 1.9128,
+            "ttft_p95_ms": 592.01,
+            "tpot_p95_ms": 7.97,
+            "tok_per_mw": 493446.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 68.38,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 0.8722,
+            "ttft_p95_ms": 698.11,
+            "tpot_p95_ms": 8.22,
+            "tok_per_mw": 883356.7,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 4.96,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 1.4947,
+            "ttft_p95_ms": 1062.67,
+            "tpot_p95_ms": 8.36,
+            "tok_per_mw": 658688.3,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 7.82,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 0.9375,
+            "goodput_per_die": 1.8387,
+            "ttft_p95_ms": 1648.89,
+            "tpot_p95_ms": 8.71,
+            "tok_per_mw": 365171.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 37.22,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 2.2265,
+            "ttft_p95_ms": 691.89,
+            "tpot_p95_ms": 8.38,
+            "tok_per_mw": 545281.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 4.59,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.8698,
+            "goodput_per_die": 1.2463,
+            "ttft_p95_ms": 3182.08,
+            "tpot_p95_ms": 8.28,
+            "tok_per_mw": 335705.9,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 103.2,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.9792,
+            "goodput_per_die": 1.6437,
+            "ttft_p95_ms": 1480.81,
+            "tpot_p95_ms": 8.93,
+            "tok_per_mw": 600401.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 36.0,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.9792,
+            "goodput_per_die": 1.1075,
+            "ttft_p95_ms": 2240.1,
+            "tpot_p95_ms": 9.33,
+            "tok_per_mw": 379883.5,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 22.67,
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "a5_v25_s4b_6p2d_srbring_tight_c32": {
+      "run_id": "a5_v25_s4b_6p2d_srbring_tight_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "6P2D_urma_rs_v6_tight_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 78.76,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 2.5804,
+            "ttft_p95_ms": 612.13,
+            "tpot_p95_ms": 8.29,
+            "tok_per_mw": 638625.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 4.2,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 0.8648,
+            "ttft_p95_ms": 683.38,
+            "tpot_p95_ms": 8.33,
+            "tok_per_mw": 888969.9,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 5.6,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 1.4723,
+            "ttft_p95_ms": 1059.57,
+            "tpot_p95_ms": 8.19,
+            "tok_per_mw": 656351.3,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 7.2,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 1.8254,
+            "ttft_p95_ms": 1300.86,
+            "tpot_p95_ms": 9.24,
+            "tok_per_mw": 338301.2,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 13.93,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 2.1962,
+            "ttft_p95_ms": 706.8,
+            "tpot_p95_ms": 8.38,
+            "tok_per_mw": 578613.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 2.21,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.875,
+            "goodput_per_die": 1.2726,
+            "ttft_p95_ms": 2761.39,
+            "tpot_p95_ms": 8.39,
+            "tok_per_mw": 313836.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 89.2,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.8906,
+            "goodput_per_die": 1.3202,
+            "ttft_p95_ms": 2029.3,
+            "tpot_p95_ms": 8.85,
+            "tok_per_mw": 534109.0,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 42.47,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.9427,
+            "goodput_per_die": 1.0733,
+            "ttft_p95_ms": 2673.88,
+            "tpot_p95_ms": 9.98,
+            "tok_per_mw": 387303.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 40.76,
+            "errors": 0
+          }
+        ]
+      }
+    },
+    "a5_v25_s4d_4p4d_srbring_c32": {
+      "run_id": "a5_v25_s4d_4p4d_srbring_c32",
+      "archived_at_utc": "2026-12-25T04:32:58Z",
+      "script_id": "cc_stage_score",
+      "git_sha": "04acfaa71d",
+      "workload_sha": "26bc488",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "4P4D_urma_rs_v6_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "composite_score_standalone": 76.15,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "concurrency_per_die": 4,
+        "rounds": 3,
+        "subdatasets": [
+          {
+            "sub_id": "basic_short_chat",
+            "sla_pass_rate": 0.9427,
+            "goodput_per_die": 2.2474,
+            "ttft_p95_ms": 1850.19,
+            "tpot_p95_ms": 7.54,
+            "tok_per_mw": 572658.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 52.33,
+            "errors": 0
+          },
+          {
+            "sub_id": "basic_batch_decode",
+            "sla_pass_rate": 0.9948,
+            "goodput_per_die": 0.9542,
+            "ttft_p95_ms": 708.61,
+            "tpot_p95_ms": 7.26,
+            "tok_per_mw": 871538.1,
+            "degenerate_ratio": 0.0052,
+            "spread_pct": 3.7,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_longctx_rag",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 1.6173,
+            "ttft_p95_ms": 1039.22,
+            "tpot_p95_ms": 7.48,
+            "tok_per_mw": 701329.7,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 4.78,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_code_agent",
+            "sla_pass_rate": 0.9479,
+            "goodput_per_die": 1.7957,
+            "ttft_p95_ms": 1724.76,
+            "tpot_p95_ms": 7.98,
+            "tok_per_mw": 345081.8,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 33.74,
+            "errors": 0
+          },
+          {
+            "sub_id": "adv_multimodal",
+            "sla_pass_rate": 1.0,
+            "goodput_per_die": 2.3599,
+            "ttft_p95_ms": 736.49,
+            "tpot_p95_ms": 7.81,
+            "tok_per_mw": 583106.6,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 9.74,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_hotspot_skew",
+            "sla_pass_rate": 0.7969,
+            "goodput_per_die": 1.3791,
+            "ttft_p95_ms": 2142.93,
+            "tpot_p95_ms": 7.56,
+            "tok_per_mw": 382945.4,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 86.37,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_mixed_interference",
+            "sla_pass_rate": 0.8698,
+            "goodput_per_die": 1.3439,
+            "ttft_p95_ms": 2659.07,
+            "tpot_p95_ms": 8.46,
+            "tok_per_mw": 539554.3,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 50.45,
+            "errors": 0
+          },
+          {
+            "sub_id": "high_tidal_phase_shift",
+            "sla_pass_rate": 0.8333,
+            "goodput_per_die": 0.89,
+            "ttft_p95_ms": 3706.57,
+            "tpot_p95_ms": 8.23,
+            "tok_per_mw": 364253.3,
+            "degenerate_ratio": 0.0,
+            "spread_pct": 68.97,
+            "errors": 0
+          }
+        ]
+      }
+    },
     "h800_3r_p0_eager_arm1": {
       "run_id": "h800_3r_p0_eager_arm1",
       "archived_at_utc": "2026-12-25T01:51:34Z",
@@ -800,102 +1652,6 @@
           2.4,
           3.0
         ]
-      }
-    },
-    "a5_v23_s3_pd_srbring_v6": {
-      "run_id": "a5_v23_s3_pd_srbring_v6",
-      "archived_at_utc": "2026-12-25T03:37:29Z",
-      "script_id": "cc_stage_score",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a5_950dt_8die",
-      "image_tag": "648228eb5ba7",
-      "topology": "5P3D_urma_rs_v6_ec2g",
-      "retired_flags_clean": true,
-      "result_summary": {
-        "workload_sha": "c72a85b",
-        "composite_score_leaderboard": 95.05,
-        "composite_grade": "S",
-        "total_requests": 768,
-        "total_errors": 0,
-        "dimensions": {
-          "sla": 91.75,
-          "throughput": 100.0,
-          "efficiency": 100.0
-        },
-        "sub_scores": {
-          "basic_short_chat": 81.25,
-          "basic_batch_decode": 98.75,
-          "adv_longctx_rag": 98.13,
-          "adv_code_agent": 98.13,
-          "adv_multimodal": 85.0,
-          "high_hotspot_skew": 95.63,
-          "high_mixed_interference": 98.75,
-          "high_tidal_phase_shift": 98.75
-        }
-      }
-    },
-    "a5_v23_s2_pd_apc": {
-      "run_id": "a5_v23_s2_pd_apc",
-      "archived_at_utc": "2026-12-25T03:37:29Z",
-      "script_id": "cc_stage_score",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a5_950dt_8die",
-      "image_tag": "648228eb5ba7",
-      "topology": "5P3D_urma_rs_apc_abc6",
-      "retired_flags_clean": true,
-      "result_summary": {
-        "workload_sha": "c72a85b",
-        "composite_score_leaderboard": 85.66,
-        "composite_grade": "A",
-        "total_requests": 768,
-        "total_errors": 0,
-        "dimensions": {
-          "sla": 87.54,
-          "throughput": 80.76,
-          "efficiency": 86.27
-        },
-        "sub_scores": {
-          "basic_short_chat": 76.38,
-          "basic_batch_decode": 92.86,
-          "adv_longctx_rag": 96.12,
-          "adv_code_agent": 93.08,
-          "adv_multimodal": 81.5,
-          "high_hotspot_skew": 81.19,
-          "high_mixed_interference": 75.53,
-          "high_tidal_phase_shift": 90.98
-        }
-      }
-    },
-    "a5_v23_s1_stock_dp8": {
-      "run_id": "a5_v23_s1_stock_dp8",
-      "archived_at_utc": "2026-12-25T03:37:29Z",
-      "script_id": "cc_stage_score",
-      "git_sha": "92b59f88ac",
-      "hardware_profile": "atlas_a5_950dt_8die",
-      "image_tag": "648228eb5ba7",
-      "topology": "DP8_EP8_stock_a5",
-      "retired_flags_clean": true,
-      "result_summary": {
-        "workload_sha": "c72a85b",
-        "composite_score_leaderboard": 47.64,
-        "composite_grade": "D",
-        "total_requests": 768,
-        "total_errors": 0,
-        "dimensions": {
-          "sla": 55.84,
-          "throughput": 30.91,
-          "efficiency": 42.76
-        },
-        "sub_scores": {
-          "basic_short_chat": 57.93,
-          "basic_batch_decode": 81.22,
-          "adv_longctx_rag": 85.74,
-          "adv_code_agent": 30.27,
-          "adv_multimodal": 10.44,
-          "high_hotspot_skew": 28.32,
-          "high_mixed_interference": 76.87,
-          "high_tidal_phase_shift": 28.16
-        }
       }
     }
   }
