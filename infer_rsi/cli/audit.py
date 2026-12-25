@@ -13,12 +13,16 @@ def _cmd_audit_run(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     sc = Path(args.scorecard).resolve() if args.scorecard else None
     dg = Path(args.digest).resolve() if args.digest else None
+    sf = Path(args.state_file).resolve() if args.state_file else None
     rep = run_mechanical_audit(
         repo_root,
         scorecard_path=sc,
         digest_path=dg,
+        state_file=sf,
         stalled_rounds=args.stalled_rounds,
         hours_since_last_audit=args.hours_since_last_audit,
+        cooldown_hours=args.cooldown_hours,
+        record_outer_audit=args.record_outer_audit,
     )
     if args.out:
         Path(args.out).write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -28,7 +32,7 @@ def _cmd_audit_run(args: argparse.Namespace) -> int:
         s = rep["summary"]
         print(
             f"[SELF_AUDIT] trigger={s['trigger_outer_audit']} action={s['recommended_action']} "
-            f"must_fix={s['must_fix']} should_fix={s['should_fix']} total={len(rep['findings'])}"
+            f"cooldown={s['in_cooldown']} must_fix={s['must_fix']} should_fix={s['should_fix']} total={len(rep['findings'])}"
         )
         for f in rep["findings"]:
             print(f"  [{f['severity'].upper()}] {f['code']}: {f['title']} — {f['detail']}")
@@ -42,8 +46,11 @@ def register_audit_subparser(top: argparse._SubParsersAction) -> None:
     r.add_argument("--repo-root", default=".")
     r.add_argument("--scorecard", default=None)
     r.add_argument("--digest", default=None)
+    r.add_argument("--state-file", default=None)
     r.add_argument("--stalled-rounds", type=int, default=0)
-    r.add_argument("--hours-since-last-audit", type=float, default=0.0)
+    r.add_argument("--hours-since-last-audit", type=float, default=None)
+    r.add_argument("--cooldown-hours", type=float, default=4.0)
+    r.add_argument("--record-outer-audit", action="store_true")
     r.add_argument("--out", default=None)
     r.add_argument("--json", action="store_true")
     r.add_argument("--strict", action="store_true")

@@ -79,8 +79,19 @@ class TestSelfAudit(unittest.TestCase):
 
     def test_run_mechanical_audit_on_real_repo(self) -> None:
         rep = run_mechanical_audit(REPO_ROOT)
-        self.assertEqual(rep["schema_version"], "1.0.0")
+        self.assertEqual(rep["schema_version"], "1.1.0")
         self.assertEqual(rep["summary"]["must_fix"], 0)
+
+    def test_cooldown_prevents_oscillation_unless_new_must_fix(self) -> None:
+        old_findings = [{"severity": "must_fix", "code": "X", "title": "old", "detail": "d"}]
+        prev_keys = {"must_fix:X:old"}
+        t1 = evaluate_auto_trigger(old_findings, stalled_rounds=5, hours_since_last_audit=1.0, rfc_delta_count=2, cooldown_hours=4.0, prev_finding_keys=prev_keys)
+        self.assertFalse(t1["trigger_outer_audit"])
+        self.assertTrue(t1["in_cooldown"])
+        new_findings = old_findings + [{"severity": "must_fix", "code": "Y", "title": "brand_new", "detail": "d"}]
+        t2 = evaluate_auto_trigger(new_findings, hours_since_last_audit=1.0, cooldown_hours=4.0, prev_finding_keys=prev_keys)
+        self.assertTrue(t2["trigger_outer_audit"])
+        self.assertIn("1 NEW must_fix", t2["reasons"][0])
 
     def test_sync_intel_rfc_comment_delta_fetch(self) -> None:
         spec = importlib.util.spec_from_file_location("sync_intel_mod", REPO_ROOT / "knowledge" / "sync_intel.py")

@@ -114,25 +114,41 @@ def evaluate_auto_trigger(
     stalled_rounds: int = 0,
     hours_since_last_audit: float = 0.0,
     rfc_delta_count: int = 0,
+    cooldown_hours: float = 4.0,
+    prev_finding_keys: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Determine whether the Outer Meta-Audit Loop should trigger automatically."""
+    """Determine whether the Outer Meta-Audit Loop should trigger automatically.
+
+    Anti-footgun guards:
+      - Delta fingerprint: only NEW must_fix codes bypass cooldown.
+      - Cooldown lock (default 4h): prevents outer-loop self-oscillation on known items.
+    """
+    prev_keys = prev_finding_keys or set()
+    cur_keys = {f"{f['severity']}:{f['code']}:{f['title']}" for f in findings}
+    new_must = [f for f in findings if f["severity"] == "must_fix" and f"{f['severity']}:{f['code']}:{f['title']}" not in prev_keys]
     must_n = sum(1 for f in findings if f["severity"] == "must_fix")
     should_n = sum(1 for f in findings if f["severity"] == "should_fix")
+    in_cooldown = hours_since_last_audit > 0.0 and hours_since_last_audit < cooldown_hours
     reasons: list[str] = []
-    if must_n > 0:
+    if new_must:
+        reasons.append(f"{len(new_must)} NEW must_fix gate violation(s)")
+    elif must_n > 0 and not in_cooldown:
         reasons.append(f"{must_n} must_fix gate violation(s)")
-    if stalled_rounds >= 3:
-        reasons.append(f"inner loop stalled for {stalled_rounds} consecutive rounds (<1% Pareto gain)")
-    if hours_since_last_audit >= 48.0:
-        reasons.append(f"{hours_since_last_audit:.1f}h elapsed since last outer audit (>=48h)")
-    if rfc_delta_count > 0:
-        reasons.append(f"{rfc_delta_count} upstream RFC comment delta(s) require synthesis")
+    if not in_cooldown:
+        if stalled_rounds >= 3:
+            reasons.append(f"inner loop stalled for {stalled_rounds} consecutive rounds (<1% Pareto gain)")
+        if hours_since_last_audit >= 48.0:
+            reasons.append(f"{hours_since_last_audit:.1f}h elapsed since last outer audit (>=48h)")
+        if rfc_delta_count > 0:
+            reasons.append(f"{rfc_delta_count} upstream RFC comment delta(s) require synthesis")
     trigger = bool(reasons)
     return {
         "trigger_outer_audit": trigger,
         "recommended_action": "run_outer_audit_and_pivot" if trigger else "continue_inner_loop",
+        "in_cooldown": in_cooldown and not bool(new_must),
         "must_fix": must_n,
         "should_fix": should_n,
+        "finding_keys": sorted(cur_keys),
         "reasons": reasons,
     }
 
@@ -142,10 +158,30 @@ def run_mechanical_audit(
     *,
     scorecard_path: Path | None = None,
     digest_path: Path | None = None,
+    state_file: Path | None = None,
     stalled_rounds: int = 0,
-    hours_since_last_audit: float = 0.0,
+    hours_since_last_audit: float | None = None,
+    cooldown_hours: float = 4.0,
+    record_outer_audit: bool = False,
 ) -> dict[str, Any]:
     """Run all deterministic mechanical audit checks and return structured JSON."""
+    now_dt = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    prev_state: dict[str, Any] = {}
+    if state_file and state_file.is_file():
+        try:
+            prev_state = json.loads(state_file.read_text(encoding="utf-8"))
+        except Exception:
+            prev_state = {}
+    if hours_since_last_audit is None:
+        last_ts = prev_state.get("last_outer_audit_utc")
+        if last_ts:
+            try:
+                prev_dt = dt.datetime.fromisoformat(str(last_ts).replace("Z", "+00:00"))
+                hours_since_last_audit = max(0.0, (now_dt - prev_dt).total_seconds() / 3600.0)
+            except ValueError:
+                hours_since_last_audit = 0.0
+        else:
+            hours_since_last_audit = 0.0
     findings: list[dict[str, str]] = []
     findings.extend(audit_repo_hygiene(repo_root))
     sc_path = scorecard_path or (repo_root / "docs" / "series" / "scorecard_data.js")
@@ -154,16 +190,28 @@ def run_mechanical_audit(
     d_path = digest_path or (repo_root / ".local_private" / "intel_state" / "intel_digest_latest.md")
     intel_findings, rfc_deltas = audit_intel_digest(d_path)
     findings.extend(intel_findings)
+    prev_keys = set(prev_state.get("last_finding_keys") or [])
     trigger = evaluate_auto_trigger(
         findings,
         stalled_rounds=stalled_rounds,
         hours_since_last_audit=hours_since_last_audit,
         rfc_delta_count=rfc_deltas,
+        cooldown_hours=cooldown_hours,
+        prev_finding_keys=prev_keys,
     )
+    if state_file:
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        new_state = dict(prev_state)
+        new_state["last_mechanical_scan_utc"] = now_dt.isoformat().replace("+00:00", "Z")
+        new_state["last_finding_keys"] = trigger["finding_keys"]
+        if record_outer_audit:
+            new_state["last_outer_audit_utc"] = now_dt.isoformat().replace("+00:00", "Z")
+        state_file.write_text(json.dumps(new_state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
-        "schema_version": "1.0.0",
-        "generated_at_utc": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "schema_version": "1.1.0",
+        "generated_at_utc": now_dt.isoformat().replace("+00:00", "Z"),
         "repo_root": str(repo_root),
+        "hours_since_last_audit": round(hours_since_last_audit, 2),
         "summary": trigger,
         "findings": findings,
     }
