@@ -8,47 +8,47 @@ window.FOR_DOCS_DATA = {
     "docs/run_manifests_index.json"
   ],
   "cc_v2_leaderboard": {
-    "workload_sha": "26bc488",
+    "workload_sha": "",
     "entry_count": 4,
-    "protocol_summary": "c=32 (4 req/die) · 64 req × 3 rounds · concurrent warmup=24 · per-subset APC reset · 0 errors"
+    "protocol_summary": ""
   },
   "general": {
     "sla_capacity": [
       {
-        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + SR-BRing V6 + ECCPU",
-        "scene": "第三阶段 · 全栈智能路由与多模态融合（5P+3D + SR-BRing + 视觉缓存，默认推荐）",
+        "hw": "atlas_a5_950dt_8die · 5P+3D + Opt + SR-BRing + ECCPU",
+        "scene": "步 4 · 全栈叠加路由与视觉缓存（+ SR-BRing + ECCPU，默认推荐）",
         "ctx": "32K (CC-Bench v2)",
-        "sla": "SLA 达标 95.0% · 0 错",
-        "users": "c=32 (4 req/die) · 1536 reqs",
-        "utps": "均值 TPOT95 7.8 ms",
-        "goodput": "综合 96.2 (S) · 均 1.69 QPS/die"
+        "sla": "SLA 达标 85.9% · 0 错",
+        "users": "c=32 (4 req/die) · 4608 reqs",
+        "utps": "均值 TPOT95 10.7 ms",
+        "goodput": "综合 91.2 (S) · 均 3.68 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + apc+abc6",
-        "scene": "第二阶段 · 底座优化 × PD 分离破墙（阶段一底座 + 5P+3D URMA）",
+        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + Opt (apc+abc6)",
+        "scene": "步 3 · 叠加算子与框架层优化（阶段一底座 × 5P+3D）",
         "ctx": "32K (CC-Bench v2)",
-        "sla": "SLA 达标 93.0% · 0 错",
-        "users": "c=32 (4 req/die) · 1536 reqs",
-        "utps": "均值 TPOT95 7.8 ms",
-        "goodput": "综合 93.5 (S) · 均 1.54 QPS/die"
+        "sla": "SLA 达标 86.3% · 0 错",
+        "users": "c=32 (4 req/die) · 4608 reqs",
+        "utps": "均值 TPOT95 10.9 ms",
+        "goodput": "综合 90.0 (A) · 均 3.59 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · DP8_EP8_opt_nz2_lmhead_a5",
-        "scene": "第一阶段 · 单机算子与原生图底座（8 卡共址，受排队墙压制）",
+        "hw": "atlas_a5_950dt_8die · 5P+3D URMA Stock (use_opt=0)",
+        "scene": "步 2 · 纯原生 PD 对照：5P+3D（无算子/引擎优化）",
         "ctx": "32K (CC-Bench v2)",
-        "sla": "SLA 达标 52.9% · 0 错",
-        "users": "c=32 (4 req/die) · 1536 reqs",
-        "utps": "均值 TPOT95 66.5 ms",
-        "goodput": "综合 43.6 (D) · 均 0.42 QPS/die"
+        "sla": "SLA 达标 83.0% · 0 错",
+        "users": "c=32 (4 req/die) · 4608 reqs",
+        "utps": "均值 TPOT95 12.8 ms",
+        "goodput": "综合 83.6 (A) · 均 3.18 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · DP8_EP8_stock_a5",
-        "scene": "原生基线 · 社区默认版本（8 卡共址 Stock）",
+        "hw": "atlas_a5_950dt_8die · DP8_EP8_stock",
+        "scene": "步 1 · 原生基线：8 卡共址（DP=8 Stock）",
         "ctx": "32K (CC-Bench v2)",
-        "sla": "SLA 达标 51.3% · 0 错",
-        "users": "c=32 (4 req/die) · 1536 reqs",
-        "utps": "均值 TPOT95 61.6 ms",
-        "goodput": "综合 42.9 (D) · 均 0.42 QPS/die"
+        "sla": "SLA 达标 44.3% · 0 错",
+        "users": "c=32 (4 req/die) · 4608 reqs",
+        "utps": "均值 TPOT95 82.6 ms",
+        "goodput": "综合 38.2 (D) · 均 0.80 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · 5P3D_a3_rs_apc_abc6",

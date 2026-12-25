@@ -1653,6 +1653,103 @@
           3.0
         ]
       }
+    },
+    "a5_v25_s1_stock_dp8_c96": {
+      "run_id": "a5_v25_s1_stock_dp8_c96",
+      "archived_at_utc": "2026-12-25T06:48:00Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "stock_648228eb5ba7",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "DP8_EP8_stock",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "26bc488",
+        "concurrency": 96,
+        "concurrency_per_die": 12,
+        "total_requests": 4608,
+        "total_errors": 0,
+        "standalone_composite_score": 41.97,
+        "standalone_grade": "D"
+      }
+    },
+    "a5_v25_s2_stock_5p3d_apc_c96": {
+      "run_id": "a5_v25_s2_stock_5p3d_apc_c96",
+      "archived_at_utc": "2026-12-25T06:48:00Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "stock_648228eb5ba7",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_stock_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "26bc488",
+        "concurrency": 96,
+        "concurrency_per_die": 12,
+        "total_requests": 4608,
+        "total_errors": 0,
+        "standalone_composite_score": 77.18,
+        "standalone_grade": "B"
+      }
+    },
+    "a5_v25_s2_5p3d_apc_c96": {
+      "run_id": "a5_v25_s2_5p3d_apc_c96",
+      "archived_at_utc": "2026-12-25T06:48:00Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "04acfaa71d",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_opt_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "26bc488",
+        "concurrency": 96,
+        "concurrency_per_die": 12,
+        "total_requests": 4608,
+        "total_errors": 0,
+        "standalone_composite_score": 80.13,
+        "standalone_grade": "A"
+      }
+    },
+    "a5_v25_s3c_5p3d_srbring_noexp_c96": {
+      "run_id": "a5_v25_s3c_5p3d_srbring_noexp_c96",
+      "archived_at_utc": "2026-12-25T06:48:00Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "04acfaa71d",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_rs_v6_noexp_ec2g",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "26bc488",
+        "concurrency": 96,
+        "concurrency_per_die": 12,
+        "total_requests": 4608,
+        "total_errors": 0,
+        "standalone_composite_score": 80.26,
+        "standalone_grade": "A"
+      }
+    },
+    "a5_v25_s2_stock_5p3d_apc_c32": {
+      "run_id": "a5_v25_s2_stock_5p3d_apc_c32",
+      "archived_at_utc": "2026-12-25T06:48:00Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "stock_648228eb5ba7",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "648228eb5ba7",
+      "topology": "5P3D_urma_stock_apc_abc6",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "workload_sha": "26bc488",
+        "concurrency": 32,
+        "concurrency_per_die": 4,
+        "total_requests": 1536,
+        "total_errors": 0,
+        "standalone_composite_score": 78.92,
+        "standalone_grade": "B"
+      }
     }
-  }
+  },
+  "count": 37,
+  "updated_at_utc": "2026-12-25T06:48:00Z"
 }
