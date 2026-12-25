@@ -15,6 +15,7 @@ mod pool;
 mod prefix_ledger;
 mod proxy;
 mod sr_bring;
+mod tidal_controller;
 
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
@@ -25,6 +26,7 @@ use config::{parse_endpoints, Args, ResolvedConfig};
 use pool::{AppState, BackendPool, ElasticTelemetry};
 use prefix_ledger::ChunkPrefixLedger;
 use sr_bring::{MAX_SLOTS, NUM_SHARDS};
+use tidal_controller::{spawn_tidal_controller, TidalTelemetry};
 use std::sync::atomic::{AtomicU64, AtomicUsize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,6 +59,7 @@ async fn main() {
         p_ledger: Arc::new(ChunkPrefixLedger::new()),
         capacity: CapacityTracker::new(),
         elastic: ElasticTelemetry::default(),
+        tidal: TidalTelemetry::default(),
         long_lane_sem,
         long_lane_inflight: Arc::new(AtomicUsize::new(0)),
         long_lane_routed: AtomicU64::new(0),
@@ -81,7 +84,8 @@ async fn main() {
         .route("/v1/chat/completions", post(proxy::handle_chat))
         .route("/v1/completions", post(proxy::handle_completions))
         .layer(DefaultBodyLimit::max(max_body_bytes))
-        .with_state(st);
+        .with_state(Arc::clone(&st));
+    spawn_tidal_controller(Arc::clone(&st));
     let addr = format!("{}:{}", args.host, args.port);
     eprintln!(
         "[RSI_RS_PROXY] Listening on {} -> P={} D={} (policy={} fanout_p={} fanout_d={} max_slots={} shards={})",

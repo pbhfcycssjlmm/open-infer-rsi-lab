@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! CLI configuration parsing and endpoint normalization for `rsi-pd-router`.
 
+use crate::tidal_controller::TidalConfig;
 use clap::Parser;
 
 #[derive(Parser, Debug, Clone)]
@@ -115,6 +116,33 @@ pub struct Args {
     /// Prior art: exclusive tiered hit scoring inspired by InferTurbo/RouteServer conductor-cache-aware (Apache-2.0).
     #[arg(long, default_value_t = 0.0)]
     pub l2_hit_credit_weight: f64,
+    /// V2.18 opt-in closed-loop automatic tidal P<->D role rebind controller (default false).
+    #[arg(long, default_value_t = false)]
+    pub auto_rebind_enabled: bool,
+    /// Allow all endpoints to be swing-eligible when `--auto-rebind-swing-endpoints` is empty (kv_both-only clusters).
+    #[arg(long, default_value_t = false)]
+    pub auto_rebind_allow_all: bool,
+    /// Comma-separated `host:port` list of `kv_both`-capable swing endpoints eligible for auto P<->D rebind.
+    #[arg(long, default_value = "")]
+    pub auto_rebind_swing_endpoints: String,
+    #[arg(long, default_value_t = 2)]
+    pub auto_rebind_min_p: usize,
+    #[arg(long, default_value_t = 2)]
+    pub auto_rebind_min_d: usize,
+    #[arg(long, default_value_t = 1000)]
+    pub auto_rebind_interval_ms: u64,
+    #[arg(long, default_value_t = 15)]
+    pub auto_rebind_cooldown_secs: u64,
+    #[arg(long, default_value_t = 3)]
+    pub auto_rebind_sustain_ticks: usize,
+    #[arg(long, default_value_t = 20)]
+    pub auto_rebind_drain_timeout_secs: u64,
+    #[arg(long, default_value_t = 12000)]
+    pub auto_rebind_p_overload_tokens: i64,
+    #[arg(long, default_value_t = 20)]
+    pub auto_rebind_d_overload_reqs: i64,
+    #[arg(long, default_value_t = 0.35)]
+    pub auto_rebind_idle_ratio: f64,
 }
 
 #[derive(Clone)]
@@ -158,6 +186,7 @@ pub struct ResolvedConfig {
     pub decode_token_stall_timeout_secs: u64,
     pub link_backoff_secs: u64,
     pub l2_hit_credit_weight: f64,
+    pub tidal: TidalConfig,
 }
 
 impl ResolvedConfig {
@@ -215,8 +244,35 @@ impl ResolvedConfig {
             decode_token_stall_timeout_secs: args.decode_token_stall_timeout_secs,
             link_backoff_secs: args.link_backoff_secs,
             l2_hit_credit_weight: args.l2_hit_credit_weight.clamp(0.0, 1.0),
+            tidal: TidalConfig {
+                enabled: args.auto_rebind_enabled,
+                allow_all: args.auto_rebind_allow_all,
+                swing_endpoints: parse_optional_endpoints(&args.auto_rebind_swing_endpoints),
+                min_p: args.auto_rebind_min_p.max(1),
+                min_d: args.auto_rebind_min_d.max(1),
+                interval_ms: args.auto_rebind_interval_ms.max(200),
+                cooldown_secs: args.auto_rebind_cooldown_secs,
+                sustain_ticks: args.auto_rebind_sustain_ticks.max(1),
+                drain_timeout_secs: args.auto_rebind_drain_timeout_secs.max(1),
+                p_overload_tokens: args.auto_rebind_p_overload_tokens.max(1),
+                d_overload_reqs: args.auto_rebind_d_overload_reqs.max(1),
+                d_tpot_slo_ms: args.decode_tpot_slo_ms,
+                idle_ratio: args.auto_rebind_idle_ratio.clamp(0.05, 0.95),
+            },
         }
     }
+}
+
+pub fn parse_optional_endpoints(hp_list: &str) -> Vec<(String, u16)> {
+    let mut out = Vec::new();
+    for item in hp_list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some((h, p)) = item.rsplit_once(':') {
+            if let Ok(port) = p.parse::<u16>() {
+                out.push((h.to_owned(), port));
+            }
+        }
+    }
+    out
 }
 
 pub fn parse_endpoints(hp_list: &str, hosts: &[String], ports: &[String], fallback_port: u16) -> Vec<(String, u16)> {

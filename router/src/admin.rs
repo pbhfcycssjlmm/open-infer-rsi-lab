@@ -107,6 +107,7 @@ pub async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
             "active_d_live": d_live,
             "active_d_draining": d_draining,
         },
+        "tidal_controller": st.tidal.stats_value(&c.tidal),
         "prefix_hash_bytes": c.prefix_hash_bytes,
         "affinity_max_slack": c.affinity_max_slack,
         "p_affinity_max_slack": c.p_affinity_max_slack,
@@ -358,6 +359,7 @@ pub(crate) mod tests {
     use crate::config::{Args, ResolvedConfig};
     use crate::pool::ElasticTelemetry;
     use crate::prefix_ledger::ChunkPrefixLedger;
+    use crate::tidal_controller::TidalTelemetry;
     use clap::Parser;
     use std::sync::atomic::{AtomicU64, AtomicUsize};
 
@@ -372,6 +374,7 @@ pub(crate) mod tests {
             p_ledger: Arc::new(ChunkPrefixLedger::new()),
             capacity: CapacityTracker::new(),
             elastic: ElasticTelemetry::default(),
+            tidal: TidalTelemetry::default(),
             long_lane_sem: None,
             long_lane_inflight: Arc::new(AtomicUsize::new(0)),
             long_lane_routed: AtomicU64::new(0),

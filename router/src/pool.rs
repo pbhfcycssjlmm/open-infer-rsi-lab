@@ -5,6 +5,7 @@ use crate::capacity::{now_epoch_s, CapacityTracker};
 use crate::config::ResolvedConfig;
 use crate::prefix_ledger::ChunkPrefixLedger;
 use crate::sr_bring::{SelectOptions, SlotLifecycle, SlotMask, SrBringCore, INVALID_SLOT, MAX_SLOTS};
+use crate::tidal_controller::TidalTelemetry;
 use parking_lot::RwLock;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -317,6 +318,7 @@ pub struct AppState {
     pub p_ledger: Arc<ChunkPrefixLedger>,
     pub capacity: CapacityTracker,
     pub elastic: ElasticTelemetry,
+    pub tidal: TidalTelemetry,
     pub long_lane_sem: Option<Arc<Semaphore>>,
     pub long_lane_inflight: Arc<AtomicUsize>,
     pub long_lane_routed: AtomicU64,

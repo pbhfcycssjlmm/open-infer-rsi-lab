@@ -149,6 +149,52 @@ pub fn compute_p_lane_mask(
     Some(mask)
 }
 
+/// Serialize a Prefill request JSON body in-place without deep-cloning `messages` / `tools` / Base64 images.
+/// Temporarily overrides only the 5 small control keys and restores `obj` identically before returning.
+pub fn serialize_prefill_payload_in_place(
+    obj: &mut serde_json::Map<String, Value>,
+    reuse_prefilled_tokens: bool,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let orig_max_comp = obj.remove("max_completion_tokens");
+    let orig_stream_opts = obj.remove("stream_options");
+    let orig_max_tokens = obj.insert("max_tokens".into(), json!(1));
+    let orig_stream = obj.insert("stream".into(), json!(false));
+    let mut kvp_req = json!({
+        "do_remote_decode": true,
+        "do_remote_prefill": false,
+        "remote_engine_id": Value::Null,
+        "remote_block_ids": Value::Null,
+        "remote_host": Value::Null,
+        "remote_port": Value::Null
+    });
+    if reuse_prefilled_tokens {
+        kvp_req["reuse_prefilled_tokens"] = json!(true);
+    }
+    let orig_kvp = obj.insert("kv_transfer_params".into(), kvp_req);
+
+    let res = serde_json::to_vec(&*obj);
+
+    match orig_kvp {
+        Some(v) => { obj.insert("kv_transfer_params".into(), v); }
+        None => { obj.remove("kv_transfer_params"); }
+    }
+    match orig_stream {
+        Some(v) => { obj.insert("stream".into(), v); }
+        None => { obj.remove("stream"); }
+    }
+    match orig_max_tokens {
+        Some(v) => { obj.insert("max_tokens".into(), v); }
+        None => { obj.remove("max_tokens"); }
+    }
+    if let Some(v) = orig_stream_opts {
+        obj.insert("stream_options".into(), v);
+    }
+    if let Some(v) = orig_max_comp {
+        obj.insert("max_completion_tokens".into(), v);
+    }
+    res
+}
+
 pub async fn handle_chat(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     handle_pd_inference(st, "/v1/chat/completions", headers, body).await
 }
@@ -244,23 +290,10 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         st.cfg.min_prefix_hash_bytes,
     );
 
-    let mut p_obj = obj.clone();
-    p_obj.remove("max_completion_tokens");
-    p_obj.remove("stream_options");
-    p_obj.insert("max_tokens".into(), json!(1));
-    p_obj.insert("stream".into(), json!(false));
-    let mut kvp_req = json!({
-        "do_remote_decode": true,
-        "do_remote_prefill": false,
-        "remote_engine_id": Value::Null,
-        "remote_block_ids": Value::Null,
-        "remote_host": Value::Null,
-        "remote_port": Value::Null
-    });
-    if st.cfg.reuse_prefilled_tokens {
-        kvp_req["reuse_prefilled_tokens"] = json!(true);
-    }
-    p_obj.insert("kv_transfer_params".into(), kvp_req);
+    let p_body_bytes = match serialize_prefill_payload_in_place(obj, st.cfg.reuse_prefilled_tokens) {
+        Ok(b) => b,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "prefill_serialize_failed"}))).into_response(),
+    };
 
     let (p_chunk_hashes, p_payload_len) = if st.cfg.p_dual_ledger_prefix && use_p_aff {
         let n = weighted_prefix_bytes.len();
@@ -327,7 +360,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         .client
         .post(format!("{}{}", p_node.base_url, route))
         .header("X-Request-Id", &req_id)
-        .json(&Value::Object(p_obj))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(p_body_bytes)
         .send()
         .await
     {
@@ -626,5 +660,30 @@ mod tests {
         assert_eq!(l1_only.matched_prefix_tokens, 2000);
         assert_eq!(tiered.matched_prefix_tokens, 3000);
         assert_eq!(tiered.delta_compute_tokens, 1000);
+    }
+
+    #[test]
+    fn test_zero_clone_prefill_payload_preserves_original_map() {
+        let mut val = json!({
+            "model": "qwen4",
+            "stream": true,
+            "max_tokens": 512,
+            "max_completion_tokens": 256,
+            "stream_options": {"include_usage": true},
+            "messages": [{"role": "user", "content": "hello multimodal"}]
+        });
+        let snapshot_before = val.clone();
+        let bytes = serialize_prefill_payload_in_place(val.as_object_mut().unwrap(), true).unwrap();
+        // Original map restored bit-for-bit identically without cloning `messages`
+        assert_eq!(val, snapshot_before);
+        // Serialized prefill payload has max_tokens=1, stream=false, kv_transfer_params, and stripped stream_options
+        let p_parsed: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(p_parsed["max_tokens"], 1);
+        assert_eq!(p_parsed["stream"], false);
+        assert!(p_parsed.get("max_completion_tokens").is_none());
+        assert!(p_parsed.get("stream_options").is_none());
+        assert_eq!(p_parsed["kv_transfer_params"]["do_remote_decode"], true);
+        assert_eq!(p_parsed["kv_transfer_params"]["reuse_prefilled_tokens"], true);
+        assert_eq!(p_parsed["messages"], snapshot_before["messages"]);
     }
 }
