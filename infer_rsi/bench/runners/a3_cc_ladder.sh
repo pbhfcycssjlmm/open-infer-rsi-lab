@@ -115,7 +115,7 @@ echo "READY_A3_${RUN_ID}"
 RESET_URLS="http://127.0.0.1:${PORT}"
 if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]; then
   RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(8)))")"
-  if [ "$RS_MODE" = "rust_sr_bring" ]; then
+  if [ "$RS_MODE" = "rust_sr_bring" ] || [ "$RS_MODE" = "rust_stock" ]; then
     if [ "$MODE" = "pd_6p2d" ]; then
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
       RD="127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
@@ -126,12 +126,16 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4))"
       RD="127.0.0.1:$((BASE_PORT+5)),127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
     fi
+    if [ "$RS_MODE" = "rust_stock" ]; then
+      RUST_FLAGS=(--routing-policy least_tokens)
+    else
+      RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
+        --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25
+        --prefill-affinity-max-slack 4 --prefill-backup-depth 2
+        --enable-dual-ledger-prefix --enable-adaptive-prefill-cost)
+    fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
-      --routing-policy p_balanced --min-prefix-hash-bytes 512 \
-      --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25 \
-      --prefill-affinity-max-slack 4 --prefill-backup-depth 2 \
-      --enable-dual-ledger-prefix --enable-adaptive-prefill-cost \
-      --max-model-len 32768 --max-body-mb 64 --no-timing-log > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
+      "${RUST_FLAGS[@]}" --max-model-len 32768 --max-body-mb 64 --no-timing-log > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
     RS_PID=$!
     for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break; sleep 0.5; done
     sleep 2
