@@ -218,6 +218,36 @@ def build_subdataset_requests(
     lo_tok, hi_tok = sub.input_tokens
     reqs: list[cc.CompositeRequest] = []
 
+    if sub.data_source_type == "tidal_phase_shift":
+        # Pure black-box 3-phase workload: Prefill-dominant -> Decode-dominant -> Prefill-dominant.
+        # Ordered strictly in time (never shuffled) with zero private control-plane hooks.
+        p1_end = max(1, count // 3)
+        p2_end = max(p1_end + 1, (2 * count) // 3)
+        for i in range(count):
+            topic = _DIVERSE_TOPICS[(seed + i) % len(_DIVERSE_TOPICS)]
+            if i < p1_end or i >= p2_end:
+                # Prefill-dominant phase: 12K-16K cold input, 48-token short output
+                in_len = rng.randint(max(12288, lo_tok), hi_tok)
+                prompt = (
+                    cc._make_filler_block(f"{prefix_tag}-TIDAL-P-{i}", in_len)
+                    + f"\n[Tidal-P-{i}] Give a 2-sentence summary on {topic}."
+                )
+                out_tok = 48
+                key = f"{prefix_tag}:tidal_p:{i}"
+            else:
+                # Decode-dominant phase: 128-256 short input, 512-token long output
+                prompt = (
+                    f"[{prefix_tag}-TIDAL-D-{i}] Write a thorough, multi-section engineering guide "
+                    f"covering architecture, failure modes, and tuning for {topic}."
+                )
+                out_tok = sub.output_tokens
+                key = f"{prefix_tag}:tidal_d:{i}"
+            reqs.append(cc.CompositeRequest(
+                req_id=i, slice_id=sub.sub_id, prompt=prompt, max_tokens=out_tok,
+                shared_prefix_key=key, has_vision_frame=False, vision_frame_idx=i,
+            ))
+        return reqs
+
     if sub.data_source_type == "mooncake_trace" and mooncake_records:
         sample = [mooncake_records[(seed + i) % len(mooncake_records)] for i in range(count)]
         for i, rec in enumerate(sample):
@@ -413,6 +443,8 @@ def aggregate_rounds(
     rounds: list[dict[str, Any]],
     sub: SubDataset,
     hardware_profile: str,
+    *,
+    num_dies: int = 1,
 ) -> SubMeasurement:
     """Aggregate multi-round observations into one SubMeasurement (never average raw tails)."""
     if not rounds:
@@ -447,6 +479,7 @@ def aggregate_rounds(
         fault_leave_ms=max((f.get("elapsed_ms", 0.0) for f in faults), default=0.0),
         lost_packets=sum(r["lost_packets"] for r in rounds),
         avg_power_w=round(avg_power, 1),
+        num_dies=max(int(num_dies), 1),
     )
 
 
@@ -482,6 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stage-id", required=True)
     ap.add_argument("--stage-label", required=True)
     ap.add_argument("--hw-profile", required=True)
+    ap.add_argument("--num-dies", type=int, default=0, help="Total P+D dies/GPUs for per-die normalization (0=auto)")
     ap.add_argument("--image-tag", default="unknown")
     ap.add_argument("--git-sha", default="unknown")
     ap.add_argument("--topology", required=True)
@@ -566,7 +600,15 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
 
-    meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile) for s in subs]
+    if args.num_dies > 0:
+        num_dies = args.num_dies
+    elif "8die" in args.hw_profile or "5p3d" in args.topology.lower() or "dp8" in args.topology.lower():
+        num_dies = 8
+    elif "2p2d" in args.hw_profile.lower() or "4die" in args.hw_profile.lower() or "2p2d" in args.topology.lower():
+        num_dies = 4
+    else:
+        num_dies = 1
+    meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile, num_dies=num_dies) for s in subs]
     anchors = [Anchor(**a) for a in json.loads(Path(args.anchors).read_text())] if args.anchors else []
     card = build_scorecard(subs, meas, anchors, hardware_profile=args.hw_profile, service_label=args.stage_label)
     card["stage_id"] = args.stage_id

@@ -40,6 +40,7 @@ def _meas(sub_id: str, **kw) -> SubMeasurement:
         total_requests=200,
         rounds=3,
         spread_pct=5.0,
+        num_dies=8,
     )
     base.update(kw)
     return SubMeasurement(**base)
@@ -62,11 +63,20 @@ class TestScoringPrimitives(unittest.TestCase):
         self.assertGreater(row["sub_score"], 80.0)
         self.assertEqual(row["measured"]["errors"], 1)
 
-    def test_throughput_uses_default_target_when_anchor_absent(self) -> None:
+    def test_throughput_is_per_die_normalized_and_uncapped(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        self.assertAlmostEqual(score_throughput(_meas(sub.sub_id, effective_goodput_qps=sub.target_goodput_qps * 0.5), sub), 50.0)
-        custom = Anchor(sub_id=sub.sub_id, hardware_profile=PROFILE, ref_goodput_qps=10.0, ref_tok_per_mw=1_000_000.0)
-        self.assertEqual(score_throughput(_meas(sub.sub_id, effective_goodput_qps=10.0), sub, custom), 100.0)
+        # At ref_goodput_per_die, half-saturation scores exactly 50.0 regardless of die count
+        s4 = score_throughput(_meas(sub.sub_id, effective_goodput_qps=sub.ref_goodput_per_die * 4, num_dies=4), sub)
+        s8 = score_throughput(_meas(sub.sub_id, effective_goodput_qps=sub.ref_goodput_per_die * 8, num_dies=8), sub)
+        self.assertEqual(s4, 50.0)
+        self.assertEqual(s8, 50.0)
+        # Strictly monotonic without hard ceiling
+        s_hi = score_throughput(_meas(sub.sub_id, effective_goodput_qps=sub.ref_goodput_per_die * 32, num_dies=8), sub)
+        s_higher = score_throughput(_meas(sub.sub_id, effective_goodput_qps=sub.ref_goodput_per_die * 64, num_dies=8), sub)
+        self.assertGreater(s_higher, s_hi)
+        self.assertLess(s_higher, 100.0)
+        custom = Anchor(sub_id=sub.sub_id, hardware_profile=PROFILE, ref_goodput_qps=2.0, ref_tok_per_mw=1_000_000.0)
+        self.assertEqual(score_throughput(_meas(sub.sub_id, effective_goodput_qps=16.0, num_dies=8), sub, custom), 50.0)
 
     def test_efficiency_falls_back_gracefully_when_power_unsampled(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
@@ -75,12 +85,12 @@ class TestScoringPrimitives(unittest.TestCase):
 
     def test_confidence_is_decoupled_from_score(self) -> None:
         sub = LADDER_BY_ID["basic_short_chat"]
-        r1 = score_subdataset(sub, _meas(sub.sub_id, rounds=1, effective_goodput_qps=30.0, sla_pass_rate=1.0, tok_per_mw=2_000_000.0))
-        r3 = score_subdataset(sub, _meas(sub.sub_id, rounds=3, effective_goodput_qps=30.0, sla_pass_rate=1.0, tok_per_mw=2_000_000.0))
+        r1 = score_subdataset(sub, _meas(sub.sub_id, rounds=1, effective_goodput_qps=40.0, num_dies=8, sla_pass_rate=1.0, tok_per_mw=2_400_000.0))
+        r3 = score_subdataset(sub, _meas(sub.sub_id, rounds=3, effective_goodput_qps=40.0, num_dies=8, sla_pass_rate=1.0, tok_per_mw=2_400_000.0))
         self.assertEqual(r1["confidence"], "low")
         self.assertEqual(r3["confidence"], "high")
         self.assertEqual(r1["sub_score"], r3["sub_score"])
-        self.assertGreater(r1["sub_score"], 95.0)
+        self.assertGreater(r1["sub_score"], 85.0)
 
     def test_grade_bands_and_confidence_levels(self) -> None:
         self.assertEqual(grade_for(95.0), "S")
@@ -126,19 +136,19 @@ class TestScorecard(unittest.TestCase):
         meas = [_meas(s.sub_id) for s in subs]
         base = build_scorecard(subs, meas, hardware_profile=PROFILE, service_label="base")
         m_easy = [m if m.sub_id != "basic_short_chat" else _meas("basic_short_chat", sla_pass_rate=0.4) for m in meas]
-        m_hard = [m if m.sub_id != "high_elastic_resilience" else _meas("high_elastic_resilience", sla_pass_rate=0.4) for m in meas]
+        m_hard = [m if m.sub_id != "high_tidal_phase_shift" else _meas("high_tidal_phase_shift", sla_pass_rate=0.4) for m in meas]
         d_easy = base["composite_score"] - build_scorecard(subs, m_easy, hardware_profile=PROFILE, service_label="e")["composite_score"]
         d_hard = base["composite_score"] - build_scorecard(subs, m_hard, hardware_profile=PROFILE, service_label="h")["composite_score"]
         self.assertGreater(d_hard, d_easy)
 
     def test_compare_supports_both_same_and_cross_hardware(self) -> None:
-        a5 = self._card(hw="atlas_a5_950dt_8die", effective_goodput_qps=28.0)
-        h800 = self._card(hw="nvidia_h800_141gb_hbm3e_2p2d", effective_goodput_qps=20.0)
+        a5 = self._card(hw="atlas_a5_950dt_8die", effective_goodput_qps=32.0, num_dies=8)
+        h800 = self._card(hw="nvidia_h800_141gb_hbm3e_2p2d", effective_goodput_qps=12.0, num_dies=4)
         cmp_cross = compare_scorecards(h800, a5)
         self.assertTrue(cmp_cross["cross_hardware"])
         self.assertGreater(cmp_cross["composite_delta"], 0.0)
         self.assertIn("跨硬件", cmp_cross["verdict_zh"])
-        a5_base = self._card(hw="atlas_a5_950dt_8die", effective_goodput_qps=10.0)
+        a5_base = self._card(hw="atlas_a5_950dt_8die", effective_goodput_qps=10.0, num_dies=8)
         cmp_same = compare_scorecards(a5_base, a5)
         self.assertFalse(cmp_same["cross_hardware"])
         self.assertIn("同硬件", cmp_same["verdict_zh"])

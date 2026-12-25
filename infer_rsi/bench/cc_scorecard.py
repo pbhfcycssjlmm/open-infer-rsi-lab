@@ -12,11 +12,13 @@ side for root-cause analysis, never mixed into the commercial score):
 Scoring philosophy (transparent, intuitive, zero bureaucratic cliffs):
   * 3 core dimensions:
       - `sla` (50%): SLA pass rate. Errors, dropped packets, and empty/degenerate
-        completions automatically fail SLA (no cliff-zero reliability penalty).
-      - `throughput` (30%): SLA-passing Goodput QPS against a transparent commercial
-        scale (default per-subdataset target, overridable via optional Anchor).
+        completions automatically fail SLA.
+      - `throughput` (30%): per-die SLA-passing Goodput (`g = goodput / num_dies`)
+        mapped via uncapped half-saturation `100 * g / (g + g_ref)` — eliminates
+        card-count bias and preserves headroom for future optimization.
       - `experience_efficiency` (20%): latency headroom vs SLA (60%) + physical
-        tok/MW efficiency (40%, gracefully falls back to latency if power is unsampled).
+        `tok/MW` mapped via `100 * e / (e + e_ref)` (40%; falls back to latency if
+        power is unsampled).
   * Confidence (rounds & spread) is reported separately as metadata; it NEVER caps or
     distorts scores or stacked bar segment widths.
   * Cross-hardware comparison is supported on the same transparent commercial scale
@@ -27,7 +29,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-SCORECARD_SCHEMA_VERSION = "2.1.0"
+SCORECARD_SCHEMA_VERSION = "2.2.0"
 DATASET_ID = "cc_bench_v2_scorecard"
 
 TIER_ZH = {1: "基础能力", 2: "进阶能力", 3: "高阶能力"}
@@ -39,7 +41,7 @@ DIMENSIONS: tuple[str, ...] = (
 )
 DIM_ZH = {
     "sla": "SLA 达标率",
-    "throughput": "达标吞吐",
+    "throughput": "单卡有效吞吐",
     "experience_efficiency": "时延与能效",
 }
 DIM_WEIGHTS: dict[str, float] = {
@@ -70,8 +72,8 @@ class SubDataset:
     output_tokens: int
     ttft_sla_ms: float
     tpot_sla_ms: float
-    target_goodput_qps: float = 20.0
-    target_tok_per_mw: float = 2_000_000.0
+    ref_goodput_per_die: float = 1.0
+    ref_tok_per_mw: float = 600_000.0
     prefix_reuse: float = 0.0
     multimodal: bool = False
     fault_injection: bool = False
@@ -119,6 +121,7 @@ class SubMeasurement:
     fault_leave_ms: float = 0.0
     lost_packets: int = 0
     avg_power_w: float = 0.0
+    num_dies: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -156,18 +159,26 @@ def score_latency(m: SubMeasurement, sub: SubDataset) -> float:
     return _clamp(50.0 * (2.0 - worst))
 
 
+def _half_sat(val: float, ref: float) -> float:
+    """Smooth, uncapped, strictly monotonic 0-100 mapping: val == ref -> 50.0."""
+    if val <= 0.0 or ref <= 0.0:
+        return 0.0
+    return _clamp(100.0 * val / (val + ref))
+
+
 def score_throughput(m: SubMeasurement, sub: SubDataset, a: Anchor | None = None) -> float:
-    """SLA-passing Goodput QPS vs optional anchor override or transparent commercial target."""
-    ref = a.ref_goodput_qps if (a is not None and a.calibrated and a.ref_goodput_qps > 0) else sub.target_goodput_qps
-    return _clamp(m.effective_goodput_qps / max(ref, 1e-6) * 100.0)
+    """Per-die SLA-passing Goodput QPS via uncapped half-saturation (card-count fair)."""
+    per_die = m.effective_goodput_qps / max(int(m.num_dies), 1)
+    ref = a.ref_goodput_qps if (a is not None and a.calibrated and a.ref_goodput_qps > 0) else sub.ref_goodput_per_die
+    return _half_sat(per_die, ref)
 
 
 def score_efficiency(m: SubMeasurement, sub: SubDataset, a: Anchor | None = None) -> float | None:
-    """Physical tok/MW efficiency vs optional anchor or commercial target (None if unsampled)."""
+    """Physical tok/MW efficiency via uncapped half-saturation (None if unsampled)."""
     if m.tok_per_mw <= 0:
         return None
-    ref = a.ref_tok_per_mw if (a is not None and a.calibrated and a.ref_tok_per_mw > 0) else sub.target_tok_per_mw
-    return _clamp(m.tok_per_mw / max(ref, 1e-6) * 100.0)
+    ref = a.ref_tok_per_mw if (a is not None and a.calibrated and a.ref_tok_per_mw > 0) else sub.ref_tok_per_mw
+    return _half_sat(m.tok_per_mw, ref)
 
 
 def score_experience_efficiency(m: SubMeasurement, sub: SubDataset, a: Anchor | None = None) -> float:
@@ -390,8 +401,8 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=128,
         ttft_sla_ms=800.0,
         tpot_sla_ms=35.0,
-        target_goodput_qps=30.0,
-        target_tok_per_mw=2_000_000.0,
+        ref_goodput_per_die=1.5,
+        ref_tok_per_mw=600_000.0,
         prefix_reuse=0.0,
         data_source_type="diverse_qa",
         drilldown_tech_bench="tech_short_decode_roofline",
@@ -406,8 +417,8 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=512,
         ttft_sla_ms=2000.0,
         tpot_sla_ms=50.0,
-        target_goodput_qps=15.0,
-        target_tok_per_mw=2_500_000.0,
+        ref_goodput_per_die=0.8,
+        ref_tok_per_mw=800_000.0,
         prefix_reuse=0.0,
         data_source_type="diverse_qa",
         drilldown_tech_bench="tech_fa3_vs_fia_micro",
@@ -422,8 +433,8 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=256,
         ttft_sla_ms=3000.0,
         tpot_sla_ms=50.0,
-        target_goodput_qps=12.0,
-        target_tok_per_mw=1_500_000.0,
+        ref_goodput_per_die=0.6,
+        ref_tok_per_mw=500_000.0,
         prefix_reuse=0.8,
         data_source_type="longctx_rag",
         drilldown_tech_bench="tech_w1_24k_kv_wall",
@@ -438,8 +449,8 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=256,
         ttft_sla_ms=1500.0,
         tpot_sla_ms=50.0,
-        target_goodput_qps=25.0,
-        target_tok_per_mw=2_000_000.0,
+        ref_goodput_per_die=1.2,
+        ref_tok_per_mw=600_000.0,
         prefix_reuse=0.8,
         data_source_type="mooncake_trace",
         drilldown_tech_bench="tech_proxy_dual_ledger_aimd",
@@ -454,8 +465,8 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=160,
         ttft_sla_ms=800.0,
         tpot_sla_ms=25.0,
-        target_goodput_qps=15.0,
-        target_tok_per_mw=1_500_000.0,
+        ref_goodput_per_die=0.8,
+        ref_tok_per_mw=500_000.0,
         prefix_reuse=0.9,
         multimodal=True,
         data_source_type="multimodal_png",
@@ -471,8 +482,8 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=128,
         ttft_sla_ms=1500.0,
         tpot_sla_ms=50.0,
-        target_goodput_qps=35.0,
-        target_tok_per_mw=2_000_000.0,
+        ref_goodput_per_die=1.8,
+        ref_tok_per_mw=600_000.0,
         prefix_reuse=0.9,
         data_source_type="zipf_hotspot",
         drilldown_tech_bench="tech_srbring_fanout_crossover",
@@ -487,27 +498,27 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
         output_tokens=192,
         ttft_sla_ms=1500.0,
         tpot_sla_ms=50.0,
-        target_goodput_qps=18.0,
-        target_tok_per_mw=1_800_000.0,
+        ref_goodput_per_die=1.0,
+        ref_tok_per_mw=600_000.0,
         prefix_reuse=0.5,
         data_source_type="mixed_hol",
         drilldown_tech_bench="tech_lane_isolation_hol",
     ),
     SubDataset(
-        sub_id="high_elastic_resilience",
-        name_zh="潮汐弹性与在线自愈",
+        sub_id="high_tidal_phase_shift",
+        name_zh="潮汐相变（P↔D 轮换）",
         tier=3,
         difficulty=2.0,
-        capability_zh="在线流中触发角色热切或条件离场，校验零断流自愈与尾延恢复",
-        input_tokens=(2048, 8192),
-        output_tokens=192,
-        ttft_sla_ms=1500.0,
+        capability_zh="纯黑盒流量在 Prefill 优势战场（长冷输入/短输出）与 Decode 优势战场（短输入/长输出）间轮番切换，检验弹性适应能力",
+        input_tokens=(128, 16384),
+        output_tokens=512,
+        ttft_sla_ms=2500.0,
         tpot_sla_ms=50.0,
-        target_goodput_qps=15.0,
-        target_tok_per_mw=1_500_000.0,
-        prefix_reuse=0.5,
-        fault_injection=True,
-        data_source_type="elastic_fault",
+        ref_goodput_per_die=0.8,
+        ref_tok_per_mw=500_000.0,
+        prefix_reuse=0.0,
+        fault_injection=False,
+        data_source_type="tidal_phase_shift",
         drilldown_tech_bench="tech_o35_kv_both_rebind_probe",
     ),
 )
@@ -522,7 +533,7 @@ SUB_COLORS: dict[str, str] = {
     "adv_multimodal": "#0e7490",
     "high_hotspot_skew": "#9a5b13",
     "high_mixed_interference": "#0f766e",
-    "high_elastic_resilience": "#a82828",
+    "high_tidal_phase_shift": "#a82828",
 }
 
 

@@ -328,10 +328,10 @@
         <div class="tbl-wrap" style="margin:14px 0 8px"><table id="sc-dim-tbl"></table></div>
 
         <figcaption class="figure-cap">
-          注：<strong>总条 = 各子集贡献之和</strong>，每段颜色对应一个子数据集，段宽 = 该子集难度权重 × 自身得分 ÷ 总权重，
-          越难的子集对综合分影响越大。评分口径：<strong>SLA 达标率 50%</strong>（报错、丢包、空输出自动记为不达标，不设一票否决断崖）、
-          <strong>达标吞吐 30%</strong>（有效 Goodput QPS 对标统一业务标尺）、<strong>时延与能效 20%</strong>（TTFT/TPOT 相对 SLA 余量 + 物理能效 <code>tok/MW</code>）；
-          置信度（轮次与波动率）作为独立标签展示，绝不人为篡改或截断性能得分。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
+          本基准从三个维度评估推理服务的综合表现：<strong>SLA 达标率（50%）</strong>统计全部请求中正常返回、内容完整且满足时延要求的比例；
+          <strong>单卡有效吞吐（30%）</strong>衡量满足 SLA 前提下，每张加速卡每秒承载的有效请求数，并按无上限平滑曲线计分（避免靠堆叠卡数拉高分数，同时保留持续优化的上升空间）；
+          <strong>时延与能效（20%）</strong>评估响应速度相对 SLA 要求的富裕程度，以及单位功耗产生的有效输出（<code>tok/MW</code>）。
+          8 个商业子数据集由易到难加权汇总为综合总分（0–100 分），堆叠柱状图中的每一段均直接对应单个子集的得分贡献；置信度（轮次与波动率）单独标示，不影响性能分值。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
         </figcaption>
       </figure>
     </div>

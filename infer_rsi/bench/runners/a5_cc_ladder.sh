@@ -56,7 +56,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged \
   -v /mnt/sfs_turbo/models:/models:ro -v "$KIT":/a5_kit -v "$CACHE_DIR":/local_cache \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
-docker exec -e HOST_IP="$HOST_IP" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
+docker exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
   -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" \
   "$CNAME" bash -lc '
 set -euo pipefail

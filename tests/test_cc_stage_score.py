@@ -79,24 +79,16 @@ class TestCCStageScore(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         self.assertAlmostEqual(samples[0], 1236.0, places=1)
 
-    def test_fault_hook_fires_once_at_midpoint(self) -> None:
-        sub = LADDER_BY_ID["high_elastic_resilience"]
-        fired = {"n": 0}
-
-        def hook():
-            fired["n"] += 1
-            return {"accepted": True}
-
-        def fake_send(_url, _model, req):
-            return {"req_id": req.req_id, "ok": True, "error": "", "ttft_ms": 200.0, "tpot_ms": 15.0, "output_tokens": 32, "max_tokens": 192, "text": "Healthy response after elastic rebind."}
-
-        res = runner.run_one_subdataset(
-            "http://127.0.0.1:9999", "qwen4", sub,
-            count=6, concurrency=2, seed=9, warmup=0, fault_hook=hook, sender=fake_send,
-        )
-        self.assertEqual(fired["n"], 1)
-        self.assertTrue(res["fault_event"]["triggered"])
-        self.assertTrue(res["fault_event"]["ok"])
+    def test_tidal_phase_shift_is_ordered_blackbox_p_d_p(self) -> None:
+        sub = LADDER_BY_ID["high_tidal_phase_shift"]
+        self.assertFalse(sub.fault_injection)
+        reqs = runner.build_subdataset_requests(sub, 9, seed=11, prefix_tag="MEAS")
+        # Phase A (0..2): Prefill-dominant (long prompt, short 48-tok output)
+        # Phase B (3..5): Decode-dominant (short prompt, long 512-tok output)
+        # Phase C (6..8): Back to Prefill-dominant
+        self.assertTrue(all(r.max_tokens == 48 and len(r.prompt) > 5000 for r in reqs[:3]))
+        self.assertTrue(all(r.max_tokens == 512 and len(r.prompt) < 1000 for r in reqs[3:6]))
+        self.assertTrue(all(r.max_tokens == 48 and len(r.prompt) > 5000 for r in reqs[6:]))
 
 
 if __name__ == "__main__":
