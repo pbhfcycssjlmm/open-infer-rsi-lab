@@ -59,6 +59,25 @@ _SCHEDULER_PRESETS: dict[str, str] = {
         "        backup-depth: 2\n"
         "  remote-schedule:"
     ),
+    "sr_bring_v6_pfix": (
+        "  schedulers:\n"
+        "    - instance-role: encode\n"
+        "      scheduler-name: least-total-load\n"
+        "    - instance-role: prefill\n"
+        "      scheduler-name: sr-bring\n"
+        "      params:\n"
+        "        max-slack: 4\n"
+        "        backup-depth: 2\n"
+        "        max-token-slack: 180000\n"
+        "        auto-fanout-concentration: 0.40\n"
+        "        auto-fanout-disarm: 0.25\n"
+        "        short-prompt-max-load: 0\n"
+        "        express-lane-ratio: 0.0\n"
+        "        express-overflow-load: 0\n"
+        "    - instance-role: decode\n"
+        "      scheduler-name: abc6\n"
+        "  remote-schedule:"
+    ),
     "sr_bring_v6_no_express": (
         "  schedulers:\n"
         "    - instance-role: encode\n"
