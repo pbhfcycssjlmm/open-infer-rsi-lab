@@ -131,7 +131,7 @@ class TestScorecard(unittest.TestCase):
     def test_scorecard_reports_3_core_dimensions_and_verdicts(self) -> None:
         sc = self._card()
         self.assertEqual(set(sc["dimensions"]), set(DIMENSIONS))
-        self.assertEqual(set(DIMENSIONS), {"sla_experience", "throughput", "efficiency"})
+        self.assertEqual(set(DIMENSIONS), {"sla", "throughput", "efficiency"})
         for dim, d in sc["dimensions"].items():
             self.assertTrue(d["verdict_zh"], f"{dim} missing text verdict")
 

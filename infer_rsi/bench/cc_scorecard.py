@@ -9,17 +9,14 @@ side for root-cause analysis, never mixed into the commercial score):
   Layer 1  one composite number + overall verdict (Service Capability Index, 0-100)
   Layer 2  per-dimension & per-subdataset breakdown with BOTH text verdicts and numbers
 
-Scoring philosophy (pure business dimensions, zero arbitrary cliffs):
+Scoring philosophy (pure business dimensions, zero magic curves):
   * 3 orthogonal business dimensions:
-      - `sla_experience` (60%): SLA pass rate (80% of pillar: HTTP 200 clean finish,
-        non-empty non-degenerate output, meets TTFT & TPOT budgets) + latency headroom
-        vs SLA (20% of pillar).
+      - `sla` (60%): canonical SLA pass rate (`sla_pass_rate * 100`).
       - `throughput` (25%): per-die SLA-passing Goodput (`g = goodput / num_dies`).
         In leaderboard mode (`build_leaderboard`), scored relative to the best entry
-        per sub-dataset (`100 * g / g_max`, best = 100); in standalone mode, mapped
-        via smooth fallback `100 * g / (g + g_ref)`.
+        per sub-dataset (`100 * g / g_max`, best = 100).
       - `efficiency` (15%): physical `tok/MW`. In leaderboard mode, `100 * e / e_max`
-        (best = 100); falls back cleanly when power is unsampled.
+        (best = 100); omitted cleanly when power is unsampled.
   * Confidence (rounds & spread) is reported separately as metadata; it NEVER caps or
     distorts scores or stacked bar segment widths.
 """
@@ -28,23 +25,23 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-SCORECARD_SCHEMA_VERSION = "2.3.0"
+SCORECARD_SCHEMA_VERSION = "2.4.0"
 DATASET_ID = "cc_bench_v2_scorecard"
 
 TIER_ZH = {1: "基础能力", 2: "进阶能力", 3: "高阶能力"}
 
 DIMENSIONS: tuple[str, ...] = (
-    "sla_experience",
+    "sla",
     "throughput",
     "efficiency",
 )
 DIM_ZH = {
-    "sla_experience": "响应体验与 SLA 履约",
+    "sla": "SLA 达标率",
     "throughput": "单卡并发承载",
     "efficiency": "物理能效",
 }
 DIM_WEIGHTS: dict[str, float] = {
-    "sla_experience": 0.60,
+    "sla": 0.60,
     "throughput": 0.25,
     "efficiency": 0.15,
 }
@@ -223,7 +220,7 @@ def score_subdataset(
         raise ValueError(f"sub_id mismatch: {sub.sub_id!r} vs {m.sub_id!r}")
     eff = score_efficiency(m, sub, anchor, peer_max_tok_per_mw=peer_max_tok_per_mw)
     dims: dict[str, float | None] = {
-        "sla_experience": score_sla_experience(m, sub),
+        "sla": score_sla(m),
         "throughput": score_throughput(m, sub, anchor, peer_max_per_die=peer_max_per_die),
         "efficiency": eff,
     }
@@ -241,8 +238,6 @@ def score_subdataset(
         "data_source_type": sub.data_source_type,
         "drilldown_tech_bench": sub.drilldown_tech_bench,
         "dimensions": dims,
-        "sla_pass_score": score_sla(m),
-        "latency_headroom_score": score_latency(m, sub),
         "goodput_per_die": round(m.effective_goodput_qps / max(int(m.num_dies), 1), 4),
         "sub_score": round(weighted, 2),
         "grade": grade_for(weighted),
