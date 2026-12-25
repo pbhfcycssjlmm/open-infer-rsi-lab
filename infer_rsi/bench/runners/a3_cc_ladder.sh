@@ -12,7 +12,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_rounds","ccv2_warmup","mooncake_trace","rebind_instance","rebind_port","rebind_from","rebind_to"):
+for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","rebind_instance","rebind_port","rebind_from","rebind_to"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -46,15 +46,21 @@ EXTRA_VOLS=""
 for p in /etc/ascend_install.info /etc/hccn.conf /usr/local/sbin/npu-smi /usr/local/bin/npu-smi; do
   [ -e "$p" ] && EXTRA_VOLS="$EXTRA_VOLS -v $p:$p:ro"
 done
+VA_MOUNT=()
+VA_BASE=""
+if [ -n "${VA_TAR:-}" ] && [ -f "$VA_TAR" ]; then
+  VA_MOUNT=(-v "$(dirname "$VA_TAR")":/va_stage:ro)
+  VA_BASE="/va_stage/$(basename "$VA_TAR")"
+fi
 docker stop -t 15 "$CNAME" >/dev/null 2>&1 || true; docker rm -f "$CNAME" >/dev/null 2>&1 || true
 docker run -d --name "$CNAME" --net=host --ipc=host --privileged --shm-size=64g \
   "${DEV_ARGS[@]}" --device=/dev/davinci_manager --device=/dev/devmm_svm --device=/dev/hisi_hdc \
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro $EXTRA_VOLS \
   -v "$MODEL_DIR":/models/qwen4:ro -v "$OUT_DIR":/run_out -v "$CACHE_DIR":/local_cache \
-  -v "$LAB_ROOT":/lab_root:ro -v "$(dirname "$VA_TAR")":/va_stage:ro \
+  -v "$LAB_ROOT":/lab_root:ro "${VA_MOUNT[@]}" \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
-docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="/va_stage/$(basename "$VA_TAR")" \
+docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
@@ -81,10 +87,15 @@ else
   COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":true,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
   PORTS=()
   for i in 0 1 2 3 4 5 6 7; do
-    p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((37500+i*10)); dev="${DEV_ARR[$i]}"
-    if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
-    elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; mbt=8192; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"
-    else role=kv_consumer; eid="d$((i-6))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+    p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT+10000+i*10)); dev="${DEV_ARR[$i]}"
+    if [ "$USE_OPT" = "0" ]; then
+      if [ "$i" -lt 5 ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
+      else role=kv_consumer; eid="d$((i-5))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+    else
+      if [ "$i" -lt 3 ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
+      elif [ "$i" -lt 6 ]; then role=kv_both; eid="b$((i-3))"; mbt=8192; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"
+      else role=kv_consumer; eid="d$((i-6))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+    fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
     ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON \
