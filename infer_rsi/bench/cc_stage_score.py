@@ -538,10 +538,15 @@ def main(argv: list[str] | None = None) -> int:
                         ip=args.fault_leave_ip, port=args.fault_leave_port,
                     )
                 elif args.rebind_admin_url and args.rebind_instance:
+                    f_role, t_role = (
+                        (args.rebind_from_role, args.rebind_to_role)
+                        if r_idx % 2 == 0
+                        else (args.rebind_to_role, args.rebind_from_role)
+                    )
                     hook = cc.make_routeserver_rebind_hook(
                         args.rebind_admin_url, instance_name=args.rebind_instance,
                         ip=args.rebind_ip, port=args.rebind_port,
-                        from_role=args.rebind_from_role, to_role=args.rebind_to_role,
+                        from_role=f_role, to_role=t_role,
                     )
             res = run_one_subdataset(
                 args.url, args.model, sub, count=args.requests, concurrency=args.concurrency,

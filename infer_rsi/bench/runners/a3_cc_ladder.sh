@@ -12,7 +12,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir"):
+for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_rounds","ccv2_warmup","mooncake_trace","rebind_instance","rebind_port","rebind_from","rebind_to"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -133,11 +133,26 @@ PY
   sleep 4
 fi
 
-EXTRA_SWEEP=()
-[ "$ENABLE_SLICE_PRIORITY" = "True" ] || [ "$ENABLE_SLICE_PRIORITY" = "true" ] || [ "$ENABLE_SLICE_PRIORITY" = "1" ] && EXTRA_SWEEP+=(--enable-slice-priority)
-python3 -m infer_rsi.bench.cc_fair_sweep --url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b \
-  --tag "$RUN_ID" --hw-profile "atlas_a3_910c_8die" --image-tag "$IMG" --git-sha "$GIT_SHA" \
-  --topology "$TOPOLOGY" --chip-tag "Ascend910" --npu-ids "$NPU_IDS" --sweeps "$SWEEPS" \
-  --reset-urls "$RESET_URLS" --params-json "$(cat "$SPEC_JSON")" \
-  --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json" "${EXTRA_SWEEP[@]}"
+if [ "${BENCH_MODE:-}" = "cc_v2" ]; then
+  CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
+    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a3_910c_8die"
+    --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
+    --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-16}"
+    --rounds "${CCV2_ROUNDS:-2}" --warmup "${CCV2_WARMUP:-4}"
+    --power-source npu --chip-tag "Ascend910" --npu-ids "$NPU_IDS"
+    --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
+  IFS="," read -r -a _RU_ARR <<< "$RESET_URLS"
+  for _ru in "${_RU_ARR[@]}"; do [ -n "$_ru" ] && CCV2_ARGS+=(--reset-url "$_ru"); done
+  [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")
+  [ -n "${REBIND_INSTANCE:-}" ] && CCV2_ARGS+=(--rebind-admin-url "http://127.0.0.1:${PORT}" --rebind-instance "$REBIND_INSTANCE" --rebind-port "$REBIND_PORT" --rebind-from-role "${REBIND_FROM:-prefill}" --rebind-to-role "${REBIND_TO:-decode}")
+  python3 -m infer_rsi.bench.cc_stage_score "${CCV2_ARGS[@]}"
+else
+  EXTRA_SWEEP=()
+  [ "$ENABLE_SLICE_PRIORITY" = "True" ] || [ "$ENABLE_SLICE_PRIORITY" = "true" ] || [ "$ENABLE_SLICE_PRIORITY" = "1" ] && EXTRA_SWEEP+=(--enable-slice-priority)
+  python3 -m infer_rsi.bench.cc_fair_sweep --url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b \
+    --tag "$RUN_ID" --hw-profile "atlas_a3_910c_8die" --image-tag "$IMG" --git-sha "$GIT_SHA" \
+    --topology "$TOPOLOGY" --chip-tag "Ascend910" --npu-ids "$NPU_IDS" --sweeps "$SWEEPS" \
+    --reset-urls "$RESET_URLS" --params-json "$(cat "$SPEC_JSON")" \
+    --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json" "${EXTRA_SWEEP[@]}"
+fi
 echo "DONE_A3_${RUN_ID}_OK $(date -Is)"
