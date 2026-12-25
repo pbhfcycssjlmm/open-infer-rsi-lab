@@ -12,7 +12,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","rebind_instance","rebind_port","rebind_from","rebind_to"):
+for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","rebind_instance","rebind_port","rebind_from","rebind_to"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -136,6 +136,22 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
 fi
 
 if [ "${BENCH_MODE:-}" = "cc_v2" ]; then
+  if [ "${AUTO_SATURATION_PROBE:-0}" = "1" ] || [ "${AUTO_SATURATION_PROBE:-}" = "true" ] || [ "${AUTO_SATURATION_PROBE:-}" = "True" ]; then
+    SP_OUT="$OUT_DIR/${RUN_ID}_saturation_envelope.json"
+    python3 -m infer_rsi.bench.saturation_probe --hardware atlas_a3_910c_8die_5p3d --model qwen4_35b_a3b \
+      --workload cc_bench_v2_composite --url "http://127.0.0.1:${PORT}" --model-name qwen4-35b-a3b \
+      --output-json "$SP_OUT"
+    if [ -z "${CCV2_CONCURRENCY_PER_DIE:-}" ] || [ "${CCV2_CONCURRENCY_PER_DIE}" = "0" ]; then
+      eval "$(python3 - "$SP_OUT" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+pd = max(2, int(d.get("concurrency_per_die_recommended") or 6))
+c = pd * 8
+print(f"CCV2_CONCURRENCY_PER_DIE={pd}; CCV2_REQUESTS={max(64, c*2)}; CCV2_WARMUP={max(16, c//2)}")
+PY
+)"
+    fi
+  fi
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
     --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a3_910c_8die" --num-dies 8
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"

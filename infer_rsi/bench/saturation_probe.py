@@ -88,7 +88,7 @@ HARDWARE_PRESETS: dict[str, HardwareSpec] = {
         hbm_gb_per_die=64.0,
         hbm_bw_gbps_per_die=1600.0,
         bf16_tflops_per_die=376.0,
-        tdp_w_per_die=350.0,
+        tdp_w_per_die=175.0,  # Atlas A3 dual-die NPU module (~350W per 2-die module => 175W/die)
         prefill_dies=5,
         decode_dies=3,
         mode="disaggregated",
