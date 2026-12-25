@@ -111,7 +111,7 @@
             <tr>
               <td><strong>阶段二 · <code>CC-Bench v2</code> 8 商业子集综合评分体系（A5 / A3 / H800）</strong></td>
               <td><span class="badge badge-done">A5 实机首榜出炉</span> <span class="badge badge-wip">A3 / H800 补齐中</span></td>
-              <td>已完成纯黑盒 8 商业子集（含 P↔D 潮汐相变）+ 三支柱业务打分（SLA 60% / 单卡并发承载 25% / 物理能效 15%，同榜最优 = 100）+ 子集间清 APC 隔离执行器。Atlas A5 8 卡三阶段完整实机对比（<code>a5_v23_s1_stock_dp8</code> → <code>a5_v23_s2_pd_apc</code> → <code>a5_v23_s3_pd_srbring_v6</code>，全量 2,304 请求 0 错）已纳入 <a href="index.html#fig4-box">《初心》图 4</a> 动态榜与 Gate 10 溯源；A5 <code>S1b</code>、320 核 Atlas A3 与 NVIDIA H800 正并行实测并入同榜。</td>
+              <td>已完成纯黑盒 8 商业子集（含 P↔D 潮汐相变）+ 三支柱业务打分（SLA 60% / 单卡并发承载 25% / 物理能效 15%，同榜最优 = 100）+ 子集间清 APC 隔离执行器。Atlas A5 8 卡全审定 6 阶段等载对比（<code>c=32 / 4 req/die</code> × 3 轮，<code>a5_v25_s1_stock_dp8_c32</code> → <code>s1b</code> → <code>s2</code> → <code>s3</code> 95.8 分默认第一，并含 <code>6P+2D</code> / <code>4P+4D</code> 比例消融，全量 9,216 请求 0 错）已纳入 <a href="index.html#fig4-box">《初心》图 4</a> 动态榜与 Gate 10 溯源；A5 <code>c=64</code> 高压饱和波、320 核 Atlas A3 与 NVIDIA H800 正并行实测。</td>
             </tr>
             <tr>
               <td><strong>阶段三 · 智能座舱公开基准（Auto-Bench 1.0）</strong></td>
