@@ -19,7 +19,10 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
         for hw in HW_DELTA_OVERRIDES:
             prof = resolve_optimal_profile(hw)
             self.assertEqual(prof["engine"]["ec_cpu_bytes"], 2147483648)
-            self.assertFalse(prof["engine"]["engram_cpu_offload"])
+            if hw == "atlas_a3_910c":
+                self.assertTrue(prof["engine"]["engram_cpu_offload"])
+            else:
+                self.assertFalse(prof["engine"]["engram_cpu_offload"])
             self.assertEqual(prof["env"]["TASK_QUEUE_ENABLE"], "1")
             self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 8)
 

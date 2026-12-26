@@ -72,6 +72,7 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
         "engine": {
             "kv_backend": ProfileDelta("mooncake_hccs", "910C intra/inter-node Mooncake HCCS/RDMA transport", "CC-Bench v2.1 A3 5P+3D"),
             "enable_npugraph_ex": ProfileDelta(False, "dav-2201 uses native ACLGraph FULL_DECODE_ONLY (npugraph_ex off)", "A3 Stage B-E 4s capture"),
+            "engram_cpu_offload": ProfileDelta(True, "64GB HBM cannot hold 19.34 GiB Engram table without starving KV cache (24.46 -> 5.12 GiB)", "A3 Wave 1 KV log 2026-12-26"),
             "weight_nz_mode": ProfileDelta(0, "910C small-M W8A8_NZ can regress; keep ND unless standby/ablation verified", "open-op-wiki A3 NZ audit"),
         },
         "env": {
@@ -142,7 +143,6 @@ def audit_runner_config_parity(repo_root: Path) -> list[dict[str, str]]:
     checks: list[tuple[str, str, str]] = [
         ("ECCPUConnector", "EC_CPU_BYTES / ECCPUConnector", "Missing multimodal vision encoder cache causes ViT recomputation."),
         ("TASK_QUEUE_ENABLE=1", "TASK_QUEUE_ENABLE=1", "Missing Ascend async task queue increases host launch overhead."),
-        ('"cpu_offload":false', "Engram HBM placement (cpu_offload=false)", "Offloading Engram to CPU adds PCIe stall when HBM is sufficient."),
     ]
     for hw_name, fname in (("atlas_a3_910c", "a3_cc_ladder.sh"), ("atlas_a5_950dt", "a5_cc_ladder.sh")):
         fpath = runners_dir / fname

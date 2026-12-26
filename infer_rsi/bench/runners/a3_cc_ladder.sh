@@ -79,7 +79,7 @@ fi
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
 EC_BYTES_EFF="${EC_CPU_BYTES:-}"; [ -z "$EC_BYTES_EFF" ] && [ "$USE_OPT" = "1" ] && EC_BYTES_EFF="2147483648"
 EC_ARG=""; [ -n "$EC_BYTES_EFF" ] && [ "$EC_BYTES_EFF" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_BYTES_EFF}}}"
-ENGRAM_OFF="${ENGRAM_CPU_OFFLOAD:-}"; [ -z "$ENGRAM_OFF" ] && { [ "$USE_OPT" = "1" ] && ENGRAM_OFF="false" || ENGRAM_OFF="true"; }
+ENGRAM_OFF="${ENGRAM_CPU_OFFLOAD:-true}"
 P_MBT="${PREFILL_MBT:-}"; [ -z "$P_MBT" ] && { [ "$USE_OPT" = "1" ] && P_MBT="16384" || P_MBT="8192"; }
 D_MBT="${DECODE_MBT:-}"; [ -z "$D_MBT" ] && { [ "$USE_OPT" = "1" ] && D_MBT="8192" || D_MBT="4096"; }
 D_MNS="${DECODE_MAX_SEQS:-}"; [ -z "$D_MNS" ] && { [ "$USE_OPT" = "1" ] && D_MNS="128" || D_MNS="64"; }
