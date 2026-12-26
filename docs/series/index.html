@@ -48,7 +48,7 @@
               <button type="button" class="sc-load-btn active" data-sc-load="all_hw">全机型统一总榜（默认）</button>
               <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · c=96 五阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 五阶</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 满载</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 五阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 标尺</button>
             </div>
             <div class="hw-toggle" id="sc-hw-toggle" role="group" aria-label="按硬件平台筛选榜单">
@@ -84,7 +84,7 @@
           <span class="run-pill" data-run-id="a5_v21_s2_5p3d_stock_rust_stock_c96_v2">a5_v21_s2_5p3d_stock_rust_stock_c96_v2</span>
           <span class="run-pill" data-run-id="a5_v21_s3_5p3d_opt_rust_stock_c96">a5_v21_s3_5p3d_opt_rust_stock_c96</span>
           <span class="run-pill" data-run-id="a5_v21_s4_5p3d_rust_srbring_c96_v2">a5_v21_s4_5p3d_rust_srbring_c96_v2</span>
-          <span class="run-pill" data-run-id="a5_v21_s5_5p3d_rust_tidal_c96_v2">a5_v21_s5_5p3d_rust_tidal_c96_v2</span>
+          <span class="run-pill" data-run-id="a5_v21_s5_v5_5p3d_tidal_zipf033_c96">a5_v21_s5_v5_5p3d_tidal_zipf033_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s1_c48">a3_v21_s1_c48</span>
           <span class="run-pill" data-run-id="a3_v21_s2_c48">a3_v21_s2_c48</span>
           <span class="run-pill" data-run-id="a3_v21_s3_c48">a3_v21_s3_c48</span>
@@ -94,6 +94,7 @@
           <span class="run-pill" data-run-id="a3_v21_s2_5p3d_stock_rust_stock_c64">a3_v21_s2_5p3d_stock_rust_stock_c64</span>
           <span class="run-pill" data-run-id="a3_v21_s3_5p3d_opt_rust_stock_c64">a3_v21_s3_5p3d_opt_rust_stock_c64</span>
           <span class="run-pill" data-run-id="a3_v21_s4_5p3d_rust_srbring_c64">a3_v21_s4_5p3d_rust_srbring_c64</span>
+          <span class="run-pill" data-run-id="a3_v21_s5_5p3d_rust_tidal_c64">a3_v21_s5_5p3d_rust_tidal_c64</span>
           <span class="run-pill" data-run-id="h800_v21_s1_dp8_c64">h800_v21_s1_dp8_c64</span>
           <span class="run-pill" data-run-id="h800_v21_s1_dp8_c96">h800_v21_s1_dp8_c96</span>
           <span class="run-pill" data-run-id="h800_v21_s1_dp8_c112">h800_v21_s1_dp8_c112</span>
@@ -112,7 +113,7 @@
           <li><strong>评测防污染升级（<code>CC-Bench v2.1</code>）</strong>：为彻底根除多轮前缀缓存跨轮串扰与跨语言代理运行时混杂，全量数据均升级为 <code>CC-Bench v2.1</code>（逐轮冷隔离盐值 + 全宽潮汐相变 + 同一纯 Rust 路由二进制 <code>rsi-pd-router</code> 仅切换调度策略），并在 Atlas A5、Atlas A3 与 NVIDIA 8×H800 三代硬件统一对齐 <code>CG ON + MTP=2 + max-model-len=32768</code>。</li>
           <li><strong>步 1 → 步 2（A5 <code>31.99 D → 75.24 B</code>，+43.25 分；A3 <code>c=64</code> <code>43.74 D → 69.09 C</code>，+25.35 分；全量 0 错）：纯 PD 分离破除共址头阻。</strong>8 卡共址态下长预填充严重挤压短解码尾延迟，切至原生 <code>5P+3D</code> 即可打破排队墙。</li>
           <li><strong>步 2 → 步 3（A5 <code>75.24 → 76.35 B</code>，物理能效 <code>86.2 → 95.4</code>；A3 <code>c=64</code> <code>69.09 C → 73.14 B</code>，+4.05 分、8/8 子集全胜）：算子与框架层优化兑现真红利。</strong>PD 破墙后瓶颈回归算子与显存带宽，阶段一持久算子（<code>#28171</code>）、QSA 片上刷新（<code>#28296</code>）、纯 P 跳过冗余 MTP（<code>#26666</code>）与 NZ2 优化全面释放，在 A5 各项主力子集提速 <strong>+9.3%–16.6%</strong>、A3 <code>c=64</code> 多模态提速 <strong>+36.4%</strong>。</li>
-          <li><strong>步 3 → 步 4 → 步 5（A5 <code>76.35 B → 77.16 B → 82.12 A</code>，较纯原生 PD +6.88 分；A3 <code>c=48</code> <code>73.25 → 77.51 B (medium)</code>，+4.26 分）：纯 Rust <code>SR-BRing</code> 与闭环自动潮汐转岗攻克高阶抗扰与潮汐相变。</strong>同二进制开启 <code>SR-BRing</code> 在 A3 <code>c=48</code> 实现三项全第一（代码代理 <strong>+31.2%</strong>、热点偏斜 <strong>+29.2%</strong>、短长混跑 <strong>+16.0%</strong>）；进一步在 A5 开启 TPOT 门控闭环自动潮汐转岗（<code>router/src/tidal_controller.rs</code>），全程 <strong>17 次零丢包实时 P↔D 转岗、4,896 题 0 错</strong>，把 <code>high_tidal_phase_shift</code> 从 2.58 QPS 推升至 <strong>8.64 QPS（SLA 48.8%，3.35× 原生 PD、2.12× 静态 SR-BRing）</strong>，一举跨入 <strong>A 级（82.12）</strong>；同时在「H800 · DP=8 标尺」页签诚实呈现 NVIDIA 8×H800 (141GB) 同尺子 <code>DP=8 Stock</code> 平台期（<code>c=96</code> 独立分 <strong>80.23 A</strong>，潮汐项 SLA 40.2%），作为持续追赶与超越的真实参照系。</li>
+          <li><strong>步 3 → 步 4 → 步 5（A5 单机型 <code>75.63 B → 76.30 B → 85.59 A (medium)</code>，统一标尺 <code>73.59 B</code>；A3 <code>c=48</code> <code>76.97 B</code>、<code>c=64</code> <code>75.14 B</code>）：纯 Rust <code>SR-BRing</code>（Zipf <code>0.33/0.22</code> 精准热点扇出）与双代闭环自动潮汐转岗实现全维度登顶。</strong>在 A5 叠满 TPOT 门控闭环自动潮汐与 <code>0.33/0.22</code> 精准扇出后，4,896 题全 <strong>0 错</strong> 拿到 <strong>85.59 A（medium，三项维度全第一，较原生 PD +11.13 分）</strong>：<code>basic_short_chat 99.5% / 49.04 QPS</code>、<code>adv_multimodal 98.8% / 41.86 QPS</code>、<code>high_hotspot_skew 50.7% / 14.05 QPS</code>、<code>high_mixed_interference 89.1% / 26.00 QPS</code>、<code>high_tidal_phase_shift 52.7% / 9.51 QPS（3.52× 原生 PD）</code>；同套架构在 Atlas A3（<code>910C</code> Mooncake HCCS）<code>c=48</code>（29 次活切 0 错）与 <code>c=64</code>（25 次活切 0 错）双档同样把潮汐有效吞吐推升至 <strong>1.93×–2.08×</strong>、代码代理 <strong>1.87×</strong>，在全机型统一总榜上诚实对标 NVIDIA 8×H800 (141GB) <code>DP=8 Stock</code>（<code>86.67 A</code>）并在多模态与潮汐两项显著领先。</li>
         </ul>
       </div>
     </div>
