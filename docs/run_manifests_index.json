@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 32,
+  "run_count": 61,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -1899,6 +1899,294 @@
         "total_errors": 0,
         "standalone_composite_score": 68.35,
         "standalone_grade": "C"
+      }
+    },
+    "a5_v21_s1_dp8_stock_c96": {
+      "run_id": "a5_v21_s1_dp8_stock_c96",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "0.35rc-a5-648228eb5ba7",
+      "topology": "DP8_EP8_stock",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 34.68,
+        "composite_grade": "D",
+        "confidence": "low",
+        "total_requests": 4896,
+        "total_errors": 0
+      }
+    },
+    "a5_v21_s3_5p3d_opt_rust_stock_c96": {
+      "run_id": "a5_v21_s3_5p3d_opt_rust_stock_c96",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "0.35rc-a5-648228eb5ba7",
+      "topology": "5P+3D URMA + Opt (rust_stock)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 67.01,
+        "composite_grade": "C",
+        "confidence": "low",
+        "total_requests": 4896,
+        "total_errors": 0
+      }
+    },
+    "a5_v21_s4_5p3d_rust_srbring_c96_v2": {
+      "run_id": "a5_v21_s4_5p3d_rust_srbring_c96_v2",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "0.35rc-a5-648228eb5ba7",
+      "topology": "5P+3D URMA + Opt + Rust SR-BRing",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 67.37,
+        "composite_grade": "C",
+        "confidence": "low",
+        "total_requests": 4896,
+        "total_errors": 0
+      }
+    },
+    "a5_v21_s5_5p3d_rust_tidal_c96_v2": {
+      "run_id": "a5_v21_s5_5p3d_rust_tidal_c96_v2",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "0.35rc-a5-648228eb5ba7",
+      "topology": "5P+3D + Opt + Rust SR-BRing + Auto-Tidal",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 71.5,
+        "composite_grade": "B",
+        "confidence": "low",
+        "total_requests": 4896,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s1_c48": {
+      "run_id": "a3_v21_s1_c48",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "DP=8 Stock",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 37.7,
+        "composite_grade": "D",
+        "confidence": "low",
+        "total_requests": 2448,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s2_c48": {
+      "run_id": "a3_v21_s2_c48",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D Stock (rust_stock)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 55.62,
+        "composite_grade": "C",
+        "confidence": "medium",
+        "total_requests": 2448,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s3_c48": {
+      "run_id": "a3_v21_s3_c48",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D + Opt (rust_stock)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 55.36,
+        "composite_grade": "C",
+        "confidence": "low",
+        "total_requests": 2448,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s4_c48": {
+      "run_id": "a3_v21_s4_c48",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D + Opt + Rust SR-BRing",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 57.6,
+        "composite_grade": "C",
+        "confidence": "medium",
+        "total_requests": 2448,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s1_dp8_stock_c64": {
+      "run_id": "a3_v21_s1_dp8_stock_c64",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "DP=8 Stock",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 37.65,
+        "composite_grade": "D",
+        "confidence": "low",
+        "total_requests": 3264,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s2_5p3d_stock_rust_stock_c64": {
+      "run_id": "a3_v21_s2_5p3d_stock_rust_stock_c64",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D Stock (rust_stock)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 53.19,
+        "composite_grade": "D",
+        "confidence": "low",
+        "total_requests": 3264,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s3_5p3d_opt_rust_stock_c64": {
+      "run_id": "a3_v21_s3_5p3d_opt_rust_stock_c64",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D + Opt eager (rust_stock)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 54.78,
+        "composite_grade": "D",
+        "confidence": "medium",
+        "total_requests": 3264,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s4_5p3d_rust_srbring_c64": {
+      "run_id": "a3_v21_s4_5p3d_rust_srbring_c64",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D + Opt + Rust SR-BRing",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 55.59,
+        "composite_grade": "C",
+        "confidence": "medium",
+        "total_requests": 3264,
+        "total_errors": 0
+      }
+    },
+    "h800_v21_s1_dp8_c64": {
+      "run_id": "h800_v21_s1_dp8_c64",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "6845a27",
+      "hardware_profile": "nvidia_h800_141g_8die",
+      "image_tag": "vllm-openai-qwen4-fp8",
+      "topology": "DP8_FP8_MTP2_c64",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 72.9,
+        "composite_grade": "B",
+        "confidence": "low",
+        "total_requests": 3264,
+        "total_errors": 0
+      }
+    },
+    "h800_v21_s1_dp8_c96": {
+      "run_id": "h800_v21_s1_dp8_c96",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "6845a27",
+      "hardware_profile": "nvidia_h800_141g_8die",
+      "image_tag": "vllm-openai-qwen4-fp8",
+      "topology": "DP8_FP8_MTP2_c96",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 80.23,
+        "composite_grade": "A",
+        "confidence": "low",
+        "total_requests": 4896,
+        "total_errors": 0
+      }
+    },
+    "h800_v21_s1_dp8_c112": {
+      "run_id": "h800_v21_s1_dp8_c112",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "gpu_fair_sweep",
+      "git_sha": "6845a27",
+      "hardware_profile": "nvidia_h800_141g_8die",
+      "image_tag": "vllm-openai-qwen4-fp8",
+      "topology": "DP8_FP8_MTP2_c112",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 80.27,
+        "composite_grade": "A",
+        "confidence": "low",
+        "total_requests": 5712,
+        "total_errors": 0
+      }
+    },
+    "a5_v21_s2_5p3d_stock_rust_stock_c96_v2": {
+      "run_id": "a5_v21_s2_5p3d_stock_rust_stock_c96_v2",
+      "archived_at_utc": "2026-12-26T00:26:17Z",
+      "script_id": "a5_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "image_tag": "0.35rc-a5-648228eb5ba7",
+      "topology": "5P+3D URMA Stock (rust_stock)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 67.29,
+        "composite_grade": "C",
+        "confidence": "medium",
+        "total_requests": 4896,
+        "total_errors": 0
       }
     }
   },
