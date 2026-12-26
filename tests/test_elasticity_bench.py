@@ -12,13 +12,20 @@ from infer_rsi.bench.elasticity_bench import (
     build_scenario_waves,
     evaluate_elasticity_results,
     extract_rebind_total,
+    parse_standby_endpoints,
 )
 
 
 class TestElasticityBench(unittest.TestCase):
-    def test_extract_rebind_total_parses_router_stats(self) -> None:
+    def test_extract_rebind_total_and_standby_parser(self) -> None:
         self.assertEqual(extract_rebind_total({}), 0)
         self.assertEqual(extract_rebind_total({"tidal_controller": {"p_to_d_rebinds": 3, "d_to_p_rebinds": 2}}), 5)
+        self.assertEqual(
+            parse_standby_endpoints("prefill=127.0.0.1:24804, decode=127.0.0.1:24807"),
+            [("prefill", "127.0.0.1", 24804), ("decode", "127.0.0.1", 24807)],
+        )
+        with self.assertRaises(ValueError):
+            parse_standby_endpoints("badrole=127.0.0.1:8000")
     def test_all_scenarios_generate_valid_waves(self) -> None:
         for sc in SCENARIOS:
             waves = build_scenario_waves(sc, base_concurrency=24, surge_multiplier=2.5)

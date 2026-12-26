@@ -61,7 +61,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged --shm-size=64g 
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
-  -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" "$CNAME" bash -lc '
+  -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e STANDBY_SLEEP_MODE="${STANDBY_SLEEP_MODE:-0}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
 export OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024 HCCL_IF_IP=127.0.0.1
@@ -100,9 +100,13 @@ else
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; kvonly=1; mbt=8192; extra="--enforce-eager --additional-config $ADD"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
     fi
+    SLEEP_ENV=""; SLEEP_FLAG=""
+    if [ "${STANDBY_SLEEP_MODE:-0}" = "1" ] && { [ "$i" -eq 4 ] || [ "$i" -eq 7 ]; }; then
+      SLEEP_ENV="VLLM_SERVER_DEV_MODE=1"; SLEEP_FLAG="--enable-sleep-mode"
+    fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
-    ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="${kvonly}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
-    vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON \
+    env ${SLEEP_ENV} ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="${kvonly}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+    vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON $SLEEP_FLAG \
       --max-num-seqs 64 --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.90 $extra --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
   done
 fi
@@ -126,6 +130,18 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
     else
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4))"
       RD="127.0.0.1:$((BASE_PORT+5)),127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
+    fi
+    STANDBY_ARGS=()
+    if [ "${STANDBY_SLEEP_MODE:-0}" = "1" ] && [ "$MODE" = "pd_5p3d" ]; then
+      echo "=== STANDBY_SLEEP_INIT p4=$((BASE_PORT+4)) d1=$((BASE_PORT+7)) $(date -Is) ==="
+      curl -sf -X POST "http://127.0.0.1:$((BASE_PORT+4))/sleep?level=1" >/dev/null
+      curl -sf -X POST "http://127.0.0.1:$((BASE_PORT+7))/sleep?level=1" >/dev/null
+      RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3))"
+      RD="127.0.0.1:$((BASE_PORT+5)),127.0.0.1:$((BASE_PORT+6))"
+      STANDBY_ARGS=(--standby-endpoints "prefill=127.0.0.1:$((BASE_PORT+4)),decode=127.0.0.1:$((BASE_PORT+7))"
+        --scaleout-trigger-p-tokens "${SCALEOUT_TRIGGER_P_TOKENS:-4000}"
+        --scaleout-trigger-d-reqs "${SCALEOUT_TRIGGER_D_REQS:-10}"
+        --scaleout-trigger-tpot-ms "${SCALEOUT_TRIGGER_TPOT_MS:-24.0}")
     fi
     if [ "$RS_MODE" = "rust_stock" ]; then
       RUST_FLAGS=(--routing-policy least_tokens --link-backoff-secs 15)
@@ -186,6 +202,8 @@ if [ "${BENCH_MODE:-}" = "elasticity" ]; then
     python3 -m infer_rsi.bench.elasticity_bench --scenario "$sc" --url "http://127.0.0.1:${PORT}" \
       --model qwen4-35b-a3b --base-concurrency "${ELASTICITY_BASE_C:-32}" \
       --surge-multiplier "${ELASTICITY_SURGE_MULT:-2.0}" \
+      --ttft-sla-ms "${ELASTICITY_TTFT_SLA:-1500}" --tpot-sla-ms "${ELASTICITY_TPOT_SLA:-35}" \
+      "${STANDBY_ARGS[@]}" \
       --out "$OUT_DIR/${RUN_ID}_${sc}.json" || true
   done
 elif [ "${BENCH_MODE:-}" = "cc_v2" ]; then

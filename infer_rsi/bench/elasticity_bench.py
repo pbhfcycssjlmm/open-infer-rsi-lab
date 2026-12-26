@@ -229,6 +229,69 @@ def extract_rebind_total(stats: dict[str, Any]) -> int:
     return int(tc.get("p_to_d_rebinds", 0)) + int(tc.get("d_to_p_rebinds", 0))
 
 
+def parse_standby_endpoints(spec: str) -> list[tuple[str, str, int]]:
+    """Parse comma-separated `role=host:port` standby endpoints for `dual_surge_scaleout`."""
+    out: list[tuple[str, str, int]] = []
+    for raw in (spec or "").split(","):
+        item = raw.strip()
+        if not item:
+            continue
+        if "=" not in item:
+            raise ValueError(f"Invalid standby endpoint {item!r} (expected role=host:port)")
+        role, hp = item.split("=", 1)
+        role = role.strip().lower()
+        if role not in ("prefill", "decode"):
+            raise ValueError(f"Unsupported standby role {role!r} (expected prefill|decode)")
+        host, port_s = hp.rsplit(":", 1)
+        out.append((role, host.strip(), int(port_s)))
+    return out
+
+
+def _post_json(url: str, body: dict[str, Any] | None = None, timeout_s: float = 30.0) -> tuple[int, str]:
+    data = b"" if body is None else json.dumps(body).encode("utf-8")
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        return getattr(resp, "status", 200), resp.read().decode("utf-8", errors="replace")
+
+
+def _pool_pressure_from_stats(stats: dict[str, Any]) -> tuple[float, float, float]:
+    """Return `(p_mean_tokens, d_mean_reqs, d_mean_tpot_ms)` from router `/stats`."""
+    ps = [x for x in (stats.get("prefillers") or []) if x.get("state") == "live"]
+    ds = [x for x in (stats.get("decoders") or []) if x.get("state") == "live"]
+    p_tok = sum(max(0.0, float(x.get("active_tokens", 0))) for x in ps) / max(1, len(ps))
+    d_req = sum(max(0.0, float(x.get("active_reqs", 0))) for x in ds) / max(1, len(ds))
+    tpots = [float(x.get("ewma_tpot_ms", 0.0)) for x in ds if float(x.get("ewma_tpot_ms", 0.0)) > 0.0]
+    d_tpot = sum(tpots) / len(tpots) if tpots else 0.0
+    return p_tok, d_req, d_tpot
+
+
+def _wakeup_prewarm_and_join_one(
+    router_url: str, model: str, role: str, host: str, port: int
+) -> dict[str, Any]:
+    """Wake a sleeping vLLM engine, run a 1-token prewarm probe, and join it into the router pool."""
+    t0 = time.monotonic()
+    _post_json(f"http://{host}:{port}/wake_up", None, timeout_s=30.0)
+    t_wake = time.monotonic()
+    _post_json(
+        f"http://{host}:{port}/v1/chat/completions",
+        {"model": model, "messages": [{"role": "user", "content": "warmup"}], "max_tokens": 1, "temperature": 0.0},
+        timeout_s=30.0,
+    )
+    t_warm = time.monotonic()
+    _post_json(f"{router_url.rstrip('/')}/instances/add", {"role": role, "host": host, "port": port}, timeout_s=10.0)
+    t_join = time.monotonic()
+    return {
+        "role": role,
+        "host": host,
+        "port": port,
+        "wakeup_s": round(t_wake - t0, 3),
+        "prewarm_s": round(t_warm - t_wake, 3),
+        "join_s": round(t_join - t_warm, 3),
+        "total_s": round(t_join - t0, 3),
+    }
+
+
 async def run_scenario_live(
     url: str,
     model: str,
@@ -238,6 +301,10 @@ async def run_scenario_live(
     surge_multiplier: float = 2.0,
     ttft_sla_ms: float = 1500.0,
     tpot_sla_ms: float = 35.0,
+    standby_endpoints: list[tuple[str, str, int]] | None = None,
+    scaleout_trigger_p_tokens: float = 4000.0,
+    scaleout_trigger_d_reqs: float = 10.0,
+    scaleout_trigger_tpot_ms: float = 24.0,
 ) -> dict[str, Any]:
     waves = build_scenario_waves(scenario, base_concurrency=base_concurrency, surge_multiplier=surge_multiplier)
     stats_before = await asyncio.to_thread(_fetch_router_stats, url)
@@ -245,6 +312,37 @@ async def run_scenario_live(
     shed_before = int((stats_before.get("admission_control") or {}).get("bulk_shed_429", 0))
     t0 = time.monotonic()
     samples: list[ReqSample] = []
+    scaleout_meta: dict[str, Any] = {"triggered": False, "recovery_s": None, "steps": []}
+    stop_monitor = asyncio.Event()
+
+    async def _scaleout_watchdog() -> None:
+        if scenario != "dual_surge_scaleout" or not standby_endpoints:
+            return
+        while not stop_monitor.is_set():
+            await asyncio.sleep(0.25)
+            st = await asyncio.to_thread(_fetch_router_stats, url)
+            p_tok, d_req, d_tpot = _pool_pressure_from_stats(st)
+            dual_hot = p_tok >= scaleout_trigger_p_tokens and (
+                d_req >= scaleout_trigger_d_reqs or d_tpot >= scaleout_trigger_tpot_ms
+            )
+            if dual_hot:
+                t_trig = time.monotonic()
+                scaleout_meta["triggered"] = True
+                scaleout_meta["trigger_s"] = round(t_trig - t0, 3)
+                scaleout_meta["trigger_pressure"] = {
+                    "p_mean_tokens": round(p_tok, 1),
+                    "d_mean_reqs": round(d_req, 2),
+                    "d_mean_tpot_ms": round(d_tpot, 2),
+                }
+                steps = await asyncio.gather(
+                    *[
+                        asyncio.to_thread(_wakeup_prewarm_and_join_one, url, model, role, host, port)
+                        for role, host, port in standby_endpoints
+                    ]
+                )
+                scaleout_meta["steps"] = list(steps)
+                scaleout_meta["recovery_s"] = round(time.monotonic() - t_trig, 3)
+                return
 
     async def _run_wave(w: WaveSpec) -> None:
         delay = w.start_s - (time.monotonic() - t0)
@@ -262,7 +360,10 @@ async def run_scenario_live(
 
         await asyncio.gather(*[_worker(i) for i in range(w.concurrency)])
 
+    mon_task = asyncio.create_task(_scaleout_watchdog())
     await asyncio.gather(*[_run_wave(w) for w in waves])
+    stop_monitor.set()
+    await mon_task
     stats_after = await asyncio.to_thread(_fetch_router_stats, url)
     rebind_delta = max(0, extract_rebind_total(stats_after) - rebinds_before)
     shed_after = int((stats_after.get("admission_control") or {}).get("bulk_shed_429", 0))
@@ -270,10 +371,13 @@ async def run_scenario_live(
         scenario,
         samples,
         rebind_count_delta=rebind_delta,
+        scaleout_recovery_s=scaleout_meta["recovery_s"],
         ttft_sla_ms=ttft_sla_ms,
         tpot_sla_ms=tpot_sla_ms,
     )
     res["router_shed_429_delta"] = max(0, shed_after - shed_before)
+    if standby_endpoints:
+        res["scaleout_telemetry"] = scaleout_meta
     res["waves"] = [asdict(w) for w in waves]
     return res
 
@@ -287,6 +391,10 @@ def _cli() -> int:
     ap.add_argument("--surge-multiplier", type=float, default=2.0)
     ap.add_argument("--ttft-sla-ms", type=float, default=1500.0)
     ap.add_argument("--tpot-sla-ms", type=float, default=35.0)
+    ap.add_argument("--standby-endpoints", default="", help="Comma-separated role=host:port for dual_surge_scaleout")
+    ap.add_argument("--scaleout-trigger-p-tokens", type=float, default=4000.0)
+    ap.add_argument("--scaleout-trigger-d-reqs", type=float, default=10.0)
+    ap.add_argument("--scaleout-trigger-tpot-ms", type=float, default=24.0)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -305,6 +413,10 @@ def _cli() -> int:
             surge_multiplier=args.surge_multiplier,
             ttft_sla_ms=args.ttft_sla_ms,
             tpot_sla_ms=args.tpot_sla_ms,
+            standby_endpoints=parse_standby_endpoints(args.standby_endpoints),
+            scaleout_trigger_p_tokens=args.scaleout_trigger_p_tokens,
+            scaleout_trigger_d_reqs=args.scaleout_trigger_d_reqs,
+            scaleout_trigger_tpot_ms=args.scaleout_trigger_tpot_ms,
         )
     )
     text = json.dumps(result, indent=2, ensure_ascii=False)
