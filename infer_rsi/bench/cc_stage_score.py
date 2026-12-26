@@ -498,6 +498,7 @@ def aggregate_rounds(
     hardware_profile: str,
     *,
     num_dies: int = 1,
+    model_family: str = "",
 ) -> SubMeasurement:
     """Aggregate multi-round observations into one SubMeasurement (never average raw tails)."""
     if not rounds:
@@ -535,6 +536,7 @@ def aggregate_rounds(
         tpot_p95_ms=tpot_p95,
         avg_p_dies=avg_p_dies,
         avg_d_dies=avg_d_dies,
+        model_family=model_family,
     )
     return SubMeasurement(
         sub_id=sub.sub_id,
@@ -659,6 +661,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Run CC-Bench v2 per-stage commercial composite scoring")
     ap.add_argument("--url", required=True)
     ap.add_argument("--model", default="qwen4-35b-a3b")
+    ap.add_argument("--model-family", default="", help="Optional roofline model key (e.g. qwen4_35b_a3b, deepseek_v41_flash)")
     ap.add_argument("--stage-id", required=True)
     ap.add_argument("--stage-label", required=True)
     ap.add_argument("--hw-profile", required=True)
@@ -728,7 +731,8 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
 
-    meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile, num_dies=num_dies) for s in subs]
+    mfam = args.model_family or ("deepseek_v41_flash" if "dsv41" in args.model.lower() or "v4.1" in args.model.lower() else "qwen4_35b_a3b")
+    meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile, num_dies=num_dies, model_family=mfam) for s in subs]
     anchors = [Anchor(**a) for a in json.loads(Path(args.anchors).read_text())] if args.anchors else []
     card = build_scorecard(subs, meas, anchors, hardware_profile=args.hw_profile, service_label=args.stage_label)
     card["stage_id"] = args.stage_id

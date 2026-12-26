@@ -117,6 +117,7 @@
       "args_schema": [
         "url",
         "model",
+        "model_family",
         "stage_id",
         "stage_label",
         "hw_profile",
@@ -169,6 +170,17 @@
         "spec_json"
       ],
       "sunset_condition": "Active parameterized Atlas A5 CC-Bench v2/v1.1 runner with auto saturation-probe driven strictly by archived JSON Run-Specs."
+    },
+    "a5_dsv41_cc_ladder": {
+      "path": "infer_rsi/bench/runners/a5_dsv41_cc_ladder.sh",
+      "cli_entrypoint": "bash infer_rsi/bench/runners/a5_dsv41_cc_ladder.sh <spec.json>",
+      "category": "experiment_runner",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "spec_json"
+      ],
+      "sunset_condition": "Active parameterized Atlas A5 DeepSeek-V4.1-Flash-1214 DP8 & 1P1D PD CC-Bench v2.1 runner driven strictly by archived JSON Run-Specs."
     },
     "a3_cc_ladder": {
       "path": "infer_rsi/bench/runners/a3_cc_ladder.sh",

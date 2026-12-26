@@ -58,7 +58,14 @@ DEFAULT_HW_RELATIVE_COST: dict[str, float] = {
 HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
     "atlas_a3_910c_8die": (376.0, 1.60, 45.0),
     "atlas_a5_950dt_8die": (640.0, 2.40, 50.0),
+    "atlas_a5_950dt_16die": (640.0, 2.40, 50.0),
     "nvidia_h800_141g_8die": (989.0, 3.35, 55.0),
+}
+
+# Per-model active parameter & active weight specs: (prefill_active_b, decode_active_b, active_weight_gb)
+MODEL_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
+    "qwen4_35b_a3b": (3.0, 3.0, 1.8),
+    "deepseek_v41_flash": (8.0, 16.0, 9.5),
 }
 
 
@@ -73,7 +80,9 @@ def compute_mfu_mbu(
     avg_p_dies: float = 0.0,
     avg_d_dies: float = 0.0,
     active_params_b: float = 3.0,
+    decode_active_params_b: float | None = None,
     active_weight_gb: float = 1.8,
+    model_family: str = "",
 ) -> dict[str, float]:
     """Compute Effective & Physical GEMM MFU (%), Decode HBM MBU (%), and roofline headroom (%).
 
@@ -84,6 +93,12 @@ def compute_mfu_mbu(
       - `pool_prefill_mfu_pct`: Prefill-pool physical MFU normalized by time-integrated `avg_p_dies`,
       - `decode_mbu_pct`: Decode HBM bandwidth utilization normalized per active decode die.
     """
+    if model_family and model_family in MODEL_ROOFLINE_SPEC:
+        p_b, d_b, w_gb = MODEL_ROOFLINE_SPEC[model_family]
+        active_params_b = p_b
+        decode_active_params_b = d_b
+        active_weight_gb = w_gb
+    d_active_b = active_params_b if decode_active_params_b is None else decode_active_params_b
     tflops_die, bw_tb_s_die, target_mfu = HW_ROOFLINE_SPEC.get(hardware_profile, (0.0, 0.0, 45.0))
     dies = max(int(num_dies), 1)
     if tflops_die <= 0.0:
@@ -98,13 +113,14 @@ def compute_mfu_mbu(
     o_tok_s = max(0.0, float(output_tok_s))
     c_tok_s = min(p_tok_s, max(0.0, float(cached_prompt_tok_s)))
     uncached_p_tok_s = max(0.0, p_tok_s - c_tok_s)
-    flops_per_tok = 2.0 * active_params_b * 1e9
-    eff_tflops = (p_tok_s + o_tok_s) * flops_per_tok / 1e12
-    phys_tflops = (uncached_p_tok_s + o_tok_s) * flops_per_tok / 1e12
+    p_flops_per_tok = 2.0 * active_params_b * 1e9
+    d_flops_per_tok = 2.0 * d_active_b * 1e9
+    eff_tflops = (p_tok_s * p_flops_per_tok + o_tok_s * d_flops_per_tok) / 1e12
+    phys_tflops = (uncached_p_tok_s * p_flops_per_tok + o_tok_s * d_flops_per_tok) / 1e12
     mfu_pct = round(min(100.0, 100.0 * eff_tflops / (dies * tflops_die)), 2)
     phys_mfu_pct = round(min(100.0, 100.0 * phys_tflops / (dies * tflops_die)), 2)
     p_denom = float(avg_p_dies) if avg_p_dies > 0.1 else float(dies)
-    pool_p_tflops = uncached_p_tok_s * flops_per_tok / 1e12
+    pool_p_tflops = uncached_p_tok_s * p_flops_per_tok / 1e12
     pool_p_mfu = round(min(100.0, 100.0 * pool_p_tflops / (p_denom * tflops_die)), 2)
     # Decode HBM bandwidth: per-die step rate * active weight read + per-die KV read traffic
     step_hz = (1000.0 / tpot_p95_ms) if tpot_p95_ms > 0.5 else 0.0
