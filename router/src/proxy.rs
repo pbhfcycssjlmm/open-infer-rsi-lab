@@ -195,6 +195,26 @@ pub fn serialize_prefill_payload_in_place(
     res
 }
 
+/// Reject parameters incompatible with PD KV handoff before wasting Prefill compute (prior art: ai-dynamo/dynamo#18914).
+pub fn validate_pd_request_constraints(obj: &serde_json::Map<String, Value>) -> Result<(), (&'static str, String)> {
+    if let Some(n) = obj.get("n").and_then(|v| v.as_u64()) {
+        if n > 1 {
+            return Err((
+                "unsupported_n_parameter",
+                format!("Parameter n={n} is not supported in PD disaggregated mode (requires n=1)."),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Build an exclusion mask removing a failed Prefill slot for one-shot connect-error failover.
+pub fn mask_excluding_slot(live: SlotMask, failed_slot: usize) -> Option<SlotMask> {
+    let mut m = live;
+    m.clear(failed_slot);
+    if m.any() { Some(m) } else { None }
+}
+
 pub async fn handle_chat(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     handle_pd_inference(st, "/v1/chat/completions", headers, body).await
 }
@@ -218,6 +238,13 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     let Some(obj) = orig.as_object_mut() else {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "body_must_be_object"}))).into_response();
     };
+    if let Err((code, msg)) = validate_pd_request_constraints(obj) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": {"message": msg, "type": "invalid_request_error", "code": code}})),
+        )
+            .into_response();
+    }
 
     let is_stream = obj.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
     let est_tokens = estimate_prompt_tokens_excluding_media(obj);
@@ -291,7 +318,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
     );
 
     let p_body_bytes = match serialize_prefill_payload_in_place(obj, st.cfg.reuse_prefilled_tokens) {
-        Ok(b) => b,
+        Ok(b) => Bytes::from(b),
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "prefill_serialize_failed"}))).into_response(),
     };
 
@@ -350,11 +377,11 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         let p_mask = st.p_pool.healthy_mask(p_lane_mask, st.cfg.link_backoff_secs > 0);
         st.p_pool.select_least_tokens_masked(p_est_tokens, est_tokens, p_mask)
     };
-    let Some((p_node, _p_guard)) = p_sel else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_prefill"}))).into_response();
+    let (mut p_node, mut _p_guard) = match p_sel {
+        Some(x) => x,
+        None => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_prefill"}))).into_response(),
     };
 
-    let p_port = p_node.port;
     let lane_tag = if is_long_lane { "long" } else { "short" };
     let t_p = Instant::now();
     let p_resp = match st
@@ -362,19 +389,47 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         .post(format!("{}{}", p_node.base_url, route))
         .header("X-Request-Id", &req_id)
         .header(header::CONTENT_TYPE, "application/json")
-        .body(p_body_bytes)
+        .body(p_body_bytes.clone())
         .send()
         .await
     {
         Ok(r) => r,
         Err(_) => {
-            st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs);
-            if st.cfg.timing_log {
-                eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={}", t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+            let failed_slot = p_node.slot_id;
+            st.p_pool.mark_link_backoff(failed_slot, st.cfg.link_backoff_secs.max(5));
+            drop(_p_guard);
+            let live_base = st.p_pool.healthy_mask(p_lane_mask, true).unwrap_or_else(|| st.p_pool.core.snapshot_live_mask());
+            let retry_sel = mask_excluding_slot(live_base, failed_slot as usize)
+                .and_then(|m| st.p_pool.select_least_tokens_masked(est_tokens, est_tokens, Some(m)));
+            let Some((retry_node, retry_guard)) = retry_sel else {
+                if st.cfg.timing_log {
+                    eprintln!("[RSI_RS_PROXY] id={req_id} p_port={} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={failed_slot}", p_node.port, t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0);
+                }
+                return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
+            };
+            p_node = retry_node;
+            _p_guard = retry_guard;
+            match st
+                .client
+                .post(format!("{}{}", p_node.base_url, route))
+                .header("X-Request-Id", &req_id)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(p_body_bytes)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs.max(5));
+                    if st.cfg.timing_log {
+                        eprintln!("[RSI_RS_PROXY] id={req_id} p_port={} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={} retry_failed=true", p_node.port, t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+                    }
+                    return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
+                }
             }
-            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
         }
     };
+    let p_port = p_node.port;
     let p_status = StatusCode::from_u16(p_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let p_bytes = match p_resp.bytes().await {
         Ok(b) => b,
@@ -690,5 +745,23 @@ mod tests {
         assert_eq!(p_parsed["kv_transfer_params"]["do_remote_decode"], true);
         assert_eq!(p_parsed["kv_transfer_params"]["reuse_prefilled_tokens"], true);
         assert_eq!(p_parsed["messages"], snapshot_before["messages"]);
+    }
+
+    #[test]
+    fn test_pd_n_gt_1_rejection_and_retry_slot_mask() {
+        let ok_req = json!({"model": "qwen4", "n": 1});
+        assert!(validate_pd_request_constraints(ok_req.as_object().unwrap()).is_ok());
+        let ok_default = json!({"model": "qwen4"});
+        assert!(validate_pd_request_constraints(ok_default.as_object().unwrap()).is_ok());
+        let bad_req = json!({"model": "qwen4", "n": 4});
+        let err = validate_pd_request_constraints(bad_req.as_object().unwrap()).unwrap_err();
+        assert_eq!(err.0, "unsupported_n_parameter");
+
+        let mut live = SlotMask::empty();
+        live.set(0);
+        live.set(2);
+        let fallback = mask_excluding_slot(live, 0).expect("slot 2 must remain");
+        assert!(!fallback.test(0) && fallback.test(2));
+        assert!(mask_excluding_slot(fallback, 2).is_none());
     }
 }
