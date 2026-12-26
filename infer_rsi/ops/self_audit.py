@@ -19,6 +19,12 @@ from typing import Any
 
 MME_HARD_GATE = 2120.64  # <= 3.0% drop vs frozen G0 Pure Stock mean 2186.23
 PROTECTED_SLA_REGRESSION_PTS = 5.0
+HW_PEAK_BF16_TFLOPS: dict[str, float] = {
+    "atlas_a3_910c_8die": 376.0,
+    "atlas_a5_950dt_8die": 640.0,
+    "nvidia_h800_141g_8die": 989.0,
+}
+CROSS_HW_EFFICIENCY_ANOMALY_RATIO = 2.0
 
 
 def _finding(severity: str, code: str, title: str, detail: str) -> dict[str, str]:
@@ -77,6 +83,35 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                         f"Board '{bkey}' leader regresses '{sid}' SLA by -{r_sla - l_sla:.1f} pts",
                         f"{leader.get('entry_id')} ({l_sla:.1f}%) vs {runner.get('entry_id')} ({r_sla:.1f}%): investigate before claiming Pareto dominance (InferRSI#1888).",
                     ))
+        # Cross-hardware TFLOPS-normalized efficiency anomaly detector: catches missing
+        # non-operator knobs (e.g. ECCPUConnector / TASK_QUEUE_ENABLE) on Day 1!
+        if bkey == "all_hw" and len(entries) >= 2:
+            sub_ids = [s.get("sub_id") for s in entries[0].get("subdatasets", []) if isinstance(s, dict) and s.get("sub_id")]
+            for sid in sub_ids:
+                norm_list: list[tuple[float, str, str, float]] = []
+                for e in entries:
+                    hw = str(e.get("hardware_profile") or "")
+                    tflops = HW_PEAK_BF16_TFLOPS.get(hw)
+                    if not tflops:
+                        continue
+                    sub = next((x for x in e.get("subdatasets", []) if isinstance(x, dict) and x.get("sub_id") == sid), None)
+                    if not sub:
+                        continue
+                    gp = float((sub.get("measured") or {}).get("effective_goodput_qps") or 0.0)
+                    dies = max(int((sub.get("measured") or {}).get("num_dies") or 1), 1)
+                    if gp > 0:
+                        norm_list.append((gp / (dies * tflops), str(e.get("entry_id") or hw), hw, gp))
+                if len(norm_list) >= 2:
+                    norm_list.sort(reverse=True)
+                    best_n, best_id, best_hw, best_gp = norm_list[0]
+                    for cur_n, cur_id, cur_hw, cur_gp in norm_list[1:]:
+                        gap = best_n / max(cur_n, 1e-12)
+                        if gap > CROSS_HW_EFFICIENCY_ANOMALY_RATIO:
+                            findings.append(_finding(
+                                "should_fix", "HW_EFFICIENCY_ANOMALY",
+                                f"{cur_hw} '{sid}' trails {best_hw} by {gap:.2f}x after TFLOPS normalization",
+                                f"{cur_id} ({cur_gp:.2f} QPS) vs {best_id} ({best_gp:.2f} QPS): unexplained >{CROSS_HW_EFFICIENCY_ANOMALY_RATIO:.1f}x gap indicates missing config/runtime knob (check optimal_profiles.py).",
+                            ))
     return findings
 
 
@@ -184,6 +219,8 @@ def run_mechanical_audit(
             hours_since_last_audit = 0.0
     findings: list[dict[str, str]] = []
     findings.extend(audit_repo_hygiene(repo_root))
+    from infer_rsi.ops.optimal_profiles import audit_runner_config_parity
+    findings.extend(audit_runner_config_parity(repo_root))
     sc_path = scorecard_path or (repo_root / "docs" / "series" / "scorecard_data.js")
     if sc_path.is_file():
         findings.extend(audit_scorecard_payload(_load_scorecard_js(sc_path), label=sc_path.stem))

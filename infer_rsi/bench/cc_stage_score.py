@@ -35,6 +35,7 @@ from infer_rsi.bench.cc_scorecard import (
     SubMeasurement,
     build_scorecard,
     build_stacked_bar,
+    compute_mfu_mbu,
 )
 from infer_rsi.bench.mooncake_trace_adapter import load_mooncake_trace_jsonl
 from infer_rsi.bench.proofs import audit_output_quality, is_degenerate_output
@@ -490,10 +491,19 @@ def aggregate_rounds(
     mean_qps = sum(qps_values) / len(qps_values)
     spread = (max(qps_values) - min(qps_values)) / mean_qps * 100.0 if mean_qps > 0 else 0.0
     out_tok_s = sum(o["output_tokens"] for o in ok) / max(duration, 1e-6)
+    prompt_tok_s = sum(o.get("prompt_tokens", 0) for o in ok) / max(duration, 1e-6)
     avg_power = sum(r["avg_power_w"] * r["duration_s"] for r in rounds) / max(duration, 1e-6)
     quality = audit_output_quality([o.get("text") or "" for o in ok])
     truncated = sum(1 for o in ok if o["output_tokens"] >= o["max_tokens"])
     faults = [r["fault_event"] for r in rounds if r["fault_event"].get("triggered")]
+    tpot_p95 = percentile_or_zero([o["tpot_ms"] for o in ok if o["output_tokens"] > 1], 0.95)
+    roof = compute_mfu_mbu(
+        hardware_profile,
+        num_dies=max(int(num_dies), 1),
+        prompt_tok_s=prompt_tok_s,
+        output_tok_s=out_tok_s,
+        tpot_p95_ms=tpot_p95,
+    )
     return SubMeasurement(
         sub_id=sub.sub_id,
         hardware_profile=hardware_profile,
@@ -501,7 +511,7 @@ def aggregate_rounds(
         effective_goodput_qps=round(passed / max(duration, 1e-6), 4),
         sla_pass_rate=round(passed / max(len(obs), 1), 4),
         ttft_p95_ms=percentile_or_zero([o["ttft_ms"] for o in ok], 0.95),
-        tpot_p95_ms=percentile_or_zero([o["tpot_ms"] for o in ok if o["output_tokens"] > 1], 0.95),
+        tpot_p95_ms=tpot_p95,
         tok_per_mw=round(out_tok_s / (avg_power / 1e6), 1) if avg_power > 0 else 0.0,
         errors=len(obs) - len(ok),
         total_requests=len(obs),
@@ -513,6 +523,11 @@ def aggregate_rounds(
         lost_packets=sum(r["lost_packets"] for r in rounds),
         avg_power_w=round(avg_power, 1),
         num_dies=max(int(num_dies), 1),
+        prompt_tok_s=round(prompt_tok_s, 2),
+        output_tok_s=round(out_tok_s, 2),
+        prefill_mfu_pct=roof["prefill_mfu_pct"],
+        decode_mbu_pct=roof["decode_mbu_pct"],
+        mfu_headroom_pct=roof["mfu_headroom_pct"],
     )
 
 

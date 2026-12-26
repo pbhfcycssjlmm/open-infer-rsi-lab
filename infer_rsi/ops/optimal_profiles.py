@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Single-Source-of-Truth Optimal Engine & Router Profile + Cross-HW Parity Guard.
+
+Architecture rule:
+  1. Maintain ONE universal `COMMON_OPTIMAL_PROFILE` shared across all hardware platforms.
+  2. Per-hardware overrides live ONLY in `HW_DELTA_OVERRIDES`, and EVERY delta MUST carry
+     an explicit `reason` + `evidence` string so legacy workarounds never silently linger.
+  3. `audit_runner_config_parity()` mechanically checks registered hardware runners so a
+     proven optimization (e.g. ECCPUConnector, TASK_QUEUE_ENABLE=1, HBM Engram) can NEVER
+     be applied to one platform and forgotten on another.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ProfileDelta:
+    value: Any
+    reason: str
+    evidence: str
+
+
+COMMON_OPTIMAL_PROFILE: dict[str, Any] = {
+    "engine": {
+        "enable_chunked_prefill": True,
+        "enable_prefix_caching": True,
+        "enable_mamba_shared_prefix_checkpoint": True,
+        "mamba_ssm_cache_dtype": "bfloat16",
+        "kv_cache_layout": "BLHNC",
+        "engram_cpu_offload": False,
+        "ec_cpu_bytes": 2147483648,
+        "scheduling_policy": "priority",
+        "speculative_method": "mtp",
+        "num_speculative_tokens": 2,
+        "prefill_max_num_batched_tokens": 16384,
+        "decode_max_num_batched_tokens": 8192,
+        "decode_max_num_seqs": 128,
+        "multistream_overlap_shared_expert": True,
+    },
+    "env": {
+        "OMP_NUM_THREADS": "4",
+        "GBSA_PAGE_SIZE": "128",
+        "ASCEND_ENABLE_USE_FABRIC_MEM": "1",
+        "HCCL_BUFFSIZE": "1024",
+        "TASK_QUEUE_ENABLE": "1",
+        "ACLNN_CACHE_LIMIT": "2048",
+        "VLLM_KV_CACHE_LAYOUT": "BLHNC",
+        "VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE": "1",
+        "VLLM_ASCEND_MOONCAKE_KV_BOTH": "1",
+        "VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH": "1",
+    },
+    "router": {
+        "routing_policy": "p_balanced",
+        "min_prefix_hash_bytes": 512,
+        "auto_fanout_concentration": 0.33,
+        "auto_fanout_disarm": 0.22,
+        "prefill_backup_depth": 2,
+        "enable_dual_ledger_prefix": True,
+        "enable_adaptive_prefill_cost": True,
+        "link_backoff_secs": 15,
+        "auto_rebind_sustain_ticks": 8,
+        "auto_rebind_drain_cooldown_mult": 0.0,
+    },
+}
+
+HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
+    "atlas_a3_910c": {
+        "engine": {
+            "kv_backend": ProfileDelta("mooncake_hccs", "910C intra/inter-node Mooncake HCCS/RDMA transport", "CC-Bench v2.1 A3 5P+3D"),
+            "enable_npugraph_ex": ProfileDelta(False, "dav-2201 uses native ACLGraph FULL_DECODE_ONLY (npugraph_ex off)", "A3 Stage B-E 4s capture"),
+            "weight_nz_mode": ProfileDelta(0, "910C small-M W8A8_NZ can regress; keep ND unless standby/ablation verified", "open-op-wiki A3 NZ audit"),
+        },
+        "env": {
+            "VLLM_ASCEND_QSA_META_TRITON": ProfileDelta("1", "Eliminates QSA metadata host sync on 910C", "A3 Stage C"),
+            "VLLM_ASCEND_MTP_BUF_OUTSIDE_COMPILE": ProfileDelta("1", "Prevents ACLGraph recapture on MTP buffers", "A3 Stage B"),
+            "VLLM_ASCEND_MTP_W8A8_LM_HEAD": ProfileDelta("1", "Quantized MTP lm_head saves 910C HBM BW", "vllm-ascend#27990"),
+        },
+        "router": {
+            "prefill_affinity_max_slack": ProfileDelta(5, "Moderate concurrency (6-8 req/die) benefits from queue-cap overflow", "A3 c=48 78.66B & c=64 74.74B medium"),
+            "auto_rebind_cooldown_secs": ProfileDelta(10, "Matches 910C drain latency", "A3 v5 12 rebinds 0 err"),
+            "auto_rebind_d_overload_reqs": ProfileDelta(24, "Scaled to A3 c=64 3D saturation (~21 req/D steady)", "A3 c=64 v5"),
+            "decode_tpot_slo_ms": ProfileDelta(35.0, "A3 910C decode TPOT SLA guardrail", "A3 CC-Bench v2.1"),
+        },
+    },
+    "atlas_a5_950dt": {
+        "engine": {
+            "kv_backend": ProfileDelta("memfabric_device_urma", "950DT native MemFabric DEVICE_URMA KV transfer", "A5 CC-Bench v2.1"),
+            "enable_npugraph_ex": ProfileDelta(True, "dav-3510 supports npugraph_ex for decode graph fusion", "A5 Stage F"),
+            "weight_nz_mode": ProfileDelta(2, "950DT FRACTAL_NZ accelerates GEMM (set 0 only on /sleep standby)", "A5 MME+CCv2.1"),
+        },
+        "env": {
+            "VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT": ProfileDelta("1", "950DT persistent TextGR 2D-burst kernel (2.87x)", "vllm-ascend#28171"),
+            "VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS": ProfileDelta("1024", "Optimal 950DT TextGR row threshold", "vllm-ascend#28171"),
+            "VLLM_ASCEND_MTP_W8A8_LM_HEAD": ProfileDelta("1", "Quantized MTP lm_head on Decode", "A5 5P+3D"),
+        },
+        "router": {
+            "prefill_affinity_max_slack": ProfileDelta(0, "High concurrency (12 req/die) Zipf prefers smooth cost-anchored + 0.33 fanout", "A5 v5 85.59A vs v10 82.91A"),
+            "auto_rebind_cooldown_secs": ProfileDelta(8, "Tracks fast 11-15s A5 tidal waves", "A5 v5 19 rebinds 9.51 QPS"),
+            "auto_rebind_d_overload_reqs": ProfileDelta(36, "Scaled to A5 c=96 3D saturation", "A5 v5 85.59A"),
+            "decode_tpot_slo_ms": ProfileDelta(25.0, "A5 950DT decode TPOT SLA guardrail", "A5 CC-Bench v2.1"),
+        },
+    },
+    "nvidia_h800_141g": {
+        "engine": {
+            "kv_backend": ProfileDelta("nixl_nvlink", "H800 NVLink/RDMA NIXL PD KV transfer", "H800 PD roadmap"),
+            "quantization": ProfileDelta("fp8", "Native H800 FP8 TensorCore weights", "H800 CC-Bench v2.1"),
+        },
+        "env": {},
+        "router": {
+            "prefill_affinity_max_slack": ProfileDelta(0, "High concurrency smooth cost-anchored routing", "H800 c=96/112"),
+            "auto_rebind_cooldown_secs": ProfileDelta(8, "Fast tidal response", "Pending H800 5P+3D proof"),
+            "auto_rebind_d_overload_reqs": ProfileDelta(36, "High-concurrency decode threshold", "Pending H800 5P+3D proof"),
+            "decode_tpot_slo_ms": ProfileDelta(25.0, "Standard online TPOT guardrail", "H800 CC-Bench v2.1"),
+        },
+    },
+}
+
+
+def resolve_optimal_profile(hw_key: str) -> dict[str, Any]:
+    """Return merged optimal profile (COMMON_OPTIMAL_PROFILE + audited HW_DELTA_OVERRIDES)."""
+    if hw_key not in HW_DELTA_OVERRIDES:
+        raise ValueError(f"Unknown hardware profile {hw_key!r}; expected one of {sorted(HW_DELTA_OVERRIDES)}")
+    merged = copy.deepcopy(COMMON_OPTIMAL_PROFILE)
+    deltas = HW_DELTA_OVERRIDES[hw_key]
+    for section, mapping in deltas.items():
+        merged.setdefault(section, {})
+        for k, delta in mapping.items():
+            if not delta.reason.strip() or not delta.evidence.strip():
+                raise ValueError(f"HW delta {hw_key}.{section}.{k} missing mandatory reason/evidence")
+            merged[section][k] = delta.value
+    return merged
+
+
+def audit_runner_config_parity(repo_root: Path) -> list[dict[str, str]]:
+    """Mechanically detect missing common optimal capabilities in registered hardware runners."""
+    findings: list[dict[str, str]] = []
+    runners_dir = repo_root / "infer_rsi" / "bench" / "runners"
+    checks: list[tuple[str, str, str]] = [
+        ("ECCPUConnector", "EC_CPU_BYTES / ECCPUConnector", "Missing multimodal vision encoder cache causes ViT recomputation."),
+        ("TASK_QUEUE_ENABLE=1", "TASK_QUEUE_ENABLE=1", "Missing Ascend async task queue increases host launch overhead."),
+        ('"cpu_offload":false', "Engram HBM placement (cpu_offload=false)", "Offloading Engram to CPU adds PCIe stall when HBM is sufficient."),
+    ]
+    for hw_name, fname in (("atlas_a3_910c", "a3_cc_ladder.sh"), ("atlas_a5_950dt", "a5_cc_ladder.sh")):
+        fpath = runners_dir / fname
+        if not fpath.is_file():
+            continue
+        txt = fpath.read_text(encoding="utf-8", errors="ignore")
+        for needle, label, impact in checks:
+            if needle not in txt and needle.replace('"', '\\"') not in txt:
+                findings.append({
+                    "severity": "should_fix",
+                    "code": "RUNNER_CONFIG_PARITY_DRIFT",
+                    "title": f"{fname} ({hw_name}) missing common optimal knob: {label}",
+                    "detail": f"{impact} Align {fname} with COMMON_OPTIMAL_PROFILE in infer_rsi/ops/optimal_profiles.py.",
+                })
+    return findings

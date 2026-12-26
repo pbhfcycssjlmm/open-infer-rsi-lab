@@ -54,6 +54,41 @@ DEFAULT_HW_RELATIVE_COST: dict[str, float] = {
     "atlas_a3_910c_8die": 0.35,
 }
 
+# Physical per-die roofline specs: (bf16_tflops_per_die, hbm_bw_tb_s_per_die, target_prefill_mfu_pct)
+HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
+    "atlas_a3_910c_8die": (376.0, 1.60, 45.0),
+    "atlas_a5_950dt_8die": (640.0, 2.40, 50.0),
+    "nvidia_h800_141g_8die": (989.0, 3.35, 55.0),
+}
+
+
+def compute_mfu_mbu(
+    hardware_profile: str,
+    *,
+    num_dies: int,
+    prompt_tok_s: float,
+    output_tok_s: float,
+    tpot_p95_ms: float = 0.0,
+    active_params_b: float = 3.0,
+    active_weight_gb: float = 1.8,
+) -> dict[str, float]:
+    """Compute realized GEMM MFU (%), Decode HBM MBU (%), and MFU roofline headroom (%)."""
+    tflops_die, bw_tb_s_die, target_mfu = HW_ROOFLINE_SPEC.get(hardware_profile, (0.0, 0.0, 45.0))
+    dies = max(int(num_dies), 1)
+    if tflops_die <= 0.0:
+        return {"prefill_mfu_pct": 0.0, "decode_mbu_pct": 0.0, "mfu_headroom_pct": 0.0}
+    total_tok_s = max(0.0, float(prompt_tok_s)) + max(0.0, float(output_tok_s))
+    realized_tflops = total_tok_s * (2.0 * active_params_b * 1e9) / 1e12
+    mfu_pct = round(min(100.0, 100.0 * realized_tflops / (dies * tflops_die)), 2)
+    # Estimate effective Decode HBM bandwidth utilization from step rate (1000/tpot) * weight read + KV read
+    step_hz = (1000.0 / tpot_p95_ms) if tpot_p95_ms > 0.5 else 0.0
+    # Active weight read per step (~active_weight_gb) across decode dies (~3/8 for PD, 1/1 for DP)
+    mbu_gb_s = step_hz * active_weight_gb + max(0.0, float(output_tok_s)) * 0.002
+    peak_bw_gb_s = bw_tb_s_die * 1000.0
+    mbu_pct = round(min(100.0, 100.0 * mbu_gb_s / max(peak_bw_gb_s, 1e-6)), 2) if step_hz > 0 else 0.0
+    headroom = round(max(0.0, target_mfu - mfu_pct), 2)
+    return {"prefill_mfu_pct": mfu_pct, "decode_mbu_pct": mbu_pct, "mfu_headroom_pct": headroom}
+
 # Three unified, hardware-agnostic commercial SLA evaluation profiles:
 #   - `standard`: frozen CC-Bench v2.1 per-request measured SLA & 60/25/15 weights.
 #   - `ultra_low_latency`: tight 15ms TPOT P95 cockpit/voice tier via continuous factor min(1, (15/tpot_p95)^2).
@@ -148,6 +183,11 @@ class SubMeasurement:
     lost_packets: int = 0
     avg_power_w: float = 0.0
     num_dies: int = 1
+    prompt_tok_s: float = 0.0
+    output_tok_s: float = 0.0
+    prefill_mfu_pct: float = 0.0
+    decode_mbu_pct: float = 0.0
+    mfu_headroom_pct: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
