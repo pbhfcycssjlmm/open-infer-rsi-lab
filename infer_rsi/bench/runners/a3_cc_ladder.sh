@@ -144,6 +144,10 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
           --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-8}"
           --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-24}")
       fi
+      if [ "${ADMISSION_BULK_MAX_P_TOKENS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_D_REQS:-0}" != "0" ]; then
+        RUST_FLAGS+=(--admission-bulk-max-p-tokens "${ADMISSION_BULK_MAX_P_TOKENS:-0}"
+          --admission-bulk-max-d-reqs "${ADMISSION_BULK_MAX_D_REQS:-0}")
+      fi
     fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
       "${RUST_FLAGS[@]}" --max-model-len 32768 --max-body-mb 64 --no-timing-log > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
@@ -175,7 +179,15 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
   fi
 fi
 
-if [ "${BENCH_MODE:-}" = "cc_v2" ]; then
+if [ "${BENCH_MODE:-}" = "elasticity" ]; then
+  for sc in ${ELASTICITY_SCENARIOS:-fast_jitter_anti_thrash overload_qos_shedding}; do
+    echo "=== ELASTICITY_START ${sc} $(date -Is) ==="
+    python3 -m infer_rsi.bench.elasticity_bench --scenario "$sc" --url "http://127.0.0.1:${PORT}" \
+      --model qwen4-35b-a3b --base-concurrency "${ELASTICITY_BASE_C:-32}" \
+      --surge-multiplier "${ELASTICITY_SURGE_MULT:-2.0}" \
+      --out "$OUT_DIR/${RUN_ID}_${sc}.json" || true
+  done
+elif [ "${BENCH_MODE:-}" = "cc_v2" ]; then
   if [ "${AUTO_SATURATION_PROBE:-0}" = "1" ] || [ "${AUTO_SATURATION_PROBE:-}" = "true" ] || [ "${AUTO_SATURATION_PROBE:-}" = "True" ]; then
     SP_OUT="$OUT_DIR/${RUN_ID}_saturation_envelope.json"
     SP_HW="atlas_a3_910c_8die_5p3d"; [ "$MODE" = "dp8" ] && SP_HW="atlas_a3_910c_8die_dp8"
