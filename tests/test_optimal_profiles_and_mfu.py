@@ -43,6 +43,20 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
         self.assertLess(r["prefill_mfu_pct"], 30.0)
         self.assertGreater(r["decode_mbu_pct"], 5.0)
         self.assertGreater(r["mfu_headroom_pct"], 15.0)
+        # Tidal-accurate dynamic N_P / N_D + APC prefix-cache split
+        r_tidal = compute_mfu_mbu(
+            "atlas_a3_910c_8die",
+            num_dies=8,
+            prompt_tok_s=100_000.0,
+            cached_prompt_tok_s=60_000.0,
+            output_tok_s=3_000.0,
+            tpot_p95_ms=20.0,
+            avg_p_dies=4.2,
+            avg_d_dies=3.8,
+        )
+        self.assertEqual(r_tidal["prefill_mfu_pct"], r["prefill_mfu_pct"])
+        self.assertLess(r_tidal["physical_mfu_pct"], r_tidal["prefill_mfu_pct"])
+        self.assertGreater(r_tidal["pool_prefill_mfu_pct"], r_tidal["physical_mfu_pct"])
 
     def test_cross_hw_efficiency_anomaly_catches_unexplained_gap(self) -> None:
         payload = {

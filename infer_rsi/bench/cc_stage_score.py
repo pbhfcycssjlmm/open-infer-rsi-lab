@@ -126,6 +126,8 @@ def stream_openai_chat(
     first_tok_t: float | None = None
     chunks = 0
     usage_out: int | None = None
+    usage_prompt: int | None = None
+    usage_cached: int | None = None
     text_parts: list[str] = []
     try:
         with urllib.request.urlopen(http_req, timeout=timeout_s) as resp:
@@ -138,8 +140,14 @@ def stream_openai_chat(
                     break
                 obj = json.loads(data)
                 u = obj.get("usage")
-                if isinstance(u, dict) and u.get("completion_tokens") is not None:
-                    usage_out = int(u["completion_tokens"])
+                if isinstance(u, dict):
+                    if u.get("completion_tokens") is not None:
+                        usage_out = int(u["completion_tokens"])
+                    if u.get("prompt_tokens") is not None:
+                        usage_prompt = int(u["prompt_tokens"])
+                    details = u.get("prompt_tokens_details")
+                    if isinstance(details, dict) and details.get("cached_tokens") is not None:
+                        usage_cached = int(details["cached_tokens"])
                 choices = obj.get("choices") or []
                 if choices:
                     delta = choices[0].get("delta") or {}
@@ -151,6 +159,9 @@ def stream_openai_chat(
                         text_parts.append(str(tok))
         t1 = time.perf_counter()
         out_toks = usage_out if usage_out is not None else chunks
+        est_prompt = max(1, len(req.prompt) // 4 + (1024 if req.has_vision_frame else 0))
+        prompt_toks = usage_prompt if (usage_prompt is not None and usage_prompt > 0) else est_prompt
+        cached_toks = max(0, min(prompt_toks, usage_cached)) if usage_cached is not None else 0
         ttft_ms = ((first_tok_t - t0) * 1000.0) if first_tok_t is not None else ((t1 - t0) * 1000.0)
         gen_ms = ((t1 - first_tok_t) * 1000.0) if first_tok_t is not None else 0.0
         tpot_ms = (gen_ms / max(out_toks - 1, 1)) if out_toks > 1 else 0.0
@@ -160,6 +171,8 @@ def stream_openai_chat(
             "error": "",
             "ttft_ms": round(ttft_ms, 2),
             "tpot_ms": round(tpot_ms, 2),
+            "prompt_tokens": prompt_toks,
+            "cached_prompt_tokens": cached_toks,
             "output_tokens": out_toks,
             "max_tokens": req.max_tokens,
             "text": "".join(text_parts),
@@ -171,6 +184,8 @@ def stream_openai_chat(
             "error": str(exc)[:180],
             "ttft_ms": 0.0,
             "tpot_ms": 0.0,
+            "prompt_tokens": 0,
+            "cached_prompt_tokens": 0,
             "output_tokens": 0,
             "max_tokens": req.max_tokens,
             "text": "",
@@ -429,9 +444,14 @@ def run_one_subdataset(
     t0 = time.perf_counter()
     if power_sampler is not None:
         power_sampler.start()
+    stats_sampler = _RouterStatsSampler(base_url) if sender is None else None
+    if stats_sampler is not None:
+        stats_sampler.start()
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
         rows = list(pool.map(one, reqs))
     wall = max(time.perf_counter() - t0, 1e-6)
+    if stats_sampler is not None:
+        stats_sampler.stop()
     if power_sampler is not None:
         power_sampler.stop()
     if reset_urls:
@@ -448,6 +468,7 @@ def run_one_subdataset(
     ]
     avg_power = sum(samples) / len(samples) if samples else 0.0
     out_tok_s = sum(r["output_tokens"] for r in ok) / wall
+    pool_tel = stats_sampler.summary() if stats_sampler is not None else {}
     return {
         "sub_id": sub.sub_id,
         "total_requests": len(rows),
@@ -466,6 +487,7 @@ def run_one_subdataset(
         "apc_reset_post": apc_reset_post,
         "fault_event": fault_event,
         "lost_packets": 0 if fault_event.get("ok", True) else len(rows) - len(ok),
+        "router_pool_telemetry": pool_tel,
         "raw_observations": rows,
     }
 
@@ -492,6 +514,13 @@ def aggregate_rounds(
     spread = (max(qps_values) - min(qps_values)) / mean_qps * 100.0 if mean_qps > 0 else 0.0
     out_tok_s = sum(o["output_tokens"] for o in ok) / max(duration, 1e-6)
     prompt_tok_s = sum(o.get("prompt_tokens", 0) for o in ok) / max(duration, 1e-6)
+    cached_obs_tok = sum(o.get("cached_prompt_tokens", 0) for o in ok)
+    cached_router_tok = sum((r.get("router_pool_telemetry") or {}).get("delta_cached_tokens", 0) for r in rounds)
+    cached_prompt_tok_s = max(cached_obs_tok, cached_router_tok) / max(duration, 1e-6)
+    p_weighted = sum((r.get("router_pool_telemetry") or {}).get("avg_p_live", 0.0) * r["duration_s"] for r in rounds)
+    d_weighted = sum((r.get("router_pool_telemetry") or {}).get("avg_d_live", 0.0) * r["duration_s"] for r in rounds)
+    avg_p_dies = round(p_weighted / max(duration, 1e-6), 2) if p_weighted > 0 else 0.0
+    avg_d_dies = round(d_weighted / max(duration, 1e-6), 2) if d_weighted > 0 else 0.0
     avg_power = sum(r["avg_power_w"] * r["duration_s"] for r in rounds) / max(duration, 1e-6)
     quality = audit_output_quality([o.get("text") or "" for o in ok])
     truncated = sum(1 for o in ok if o["output_tokens"] >= o["max_tokens"])
@@ -501,8 +530,11 @@ def aggregate_rounds(
         hardware_profile,
         num_dies=max(int(num_dies), 1),
         prompt_tok_s=prompt_tok_s,
+        cached_prompt_tok_s=cached_prompt_tok_s,
         output_tok_s=out_tok_s,
         tpot_p95_ms=tpot_p95,
+        avg_p_dies=avg_p_dies,
+        avg_d_dies=avg_d_dies,
     )
     return SubMeasurement(
         sub_id=sub.sub_id,
@@ -524,11 +556,78 @@ def aggregate_rounds(
         avg_power_w=round(avg_power, 1),
         num_dies=max(int(num_dies), 1),
         prompt_tok_s=round(prompt_tok_s, 2),
+        cached_prompt_tok_s=round(cached_prompt_tok_s, 2),
         output_tok_s=round(out_tok_s, 2),
+        avg_p_dies=avg_p_dies,
+        avg_d_dies=avg_d_dies,
         prefill_mfu_pct=roof["prefill_mfu_pct"],
+        physical_mfu_pct=roof["physical_mfu_pct"],
+        pool_prefill_mfu_pct=roof["pool_prefill_mfu_pct"],
         decode_mbu_pct=roof["decode_mbu_pct"],
         mfu_headroom_pct=roof["mfu_headroom_pct"],
     )
+
+
+class _RouterStatsSampler:
+    """1s sampler of router `/stats` for tidal-accurate time-integrated N_P(t), N_D(t) and APC cache hits."""
+
+    def __init__(self, base_url: str) -> None:
+        self._url = base_url.rstrip("/") + "/stats"
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._p_samples: list[float] = []
+        self._d_samples: list[float] = []
+        self._cached_first: int | None = None
+        self._cached_last: int = 0
+        self._rebind_first: int | None = None
+        self._rebind_last: int = 0
+
+    def _poll_once(self) -> None:
+        try:
+            with urllib.request.urlopen(self._url, timeout=1.5) as resp:
+                obj = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            el = obj.get("elastic_lifecycle") or {}
+            p_live = float(el.get("active_p_live", 0))
+            d_live = float(el.get("active_d_live", 0))
+            if p_live > 0 or d_live > 0:
+                self._p_samples.append(p_live)
+                self._d_samples.append(d_live)
+            dl = obj.get("p_dual_ledger") or {}
+            ct = int(dl.get("engine_cached_tokens", 0) or 0)
+            if self._cached_first is None:
+                self._cached_first = ct
+            self._cached_last = ct
+            rb = int(el.get("rebind_ok", 0) or 0)
+            if self._rebind_first is None:
+                self._rebind_first = rb
+            self._rebind_last = rb
+        except Exception:
+            pass
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self._poll_once()
+            self._stop.wait(1.0)
+
+    def start(self) -> None:
+        self._poll_once()
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=2)
+        self._poll_once()
+
+    def summary(self) -> dict[str, Any]:
+        if not self._p_samples:
+            return {}
+        return {
+            "samples": len(self._p_samples),
+            "avg_p_live": round(sum(self._p_samples) / len(self._p_samples), 2),
+            "avg_d_live": round(sum(self._d_samples) / len(self._d_samples), 2),
+            "delta_cached_tokens": max(0, self._cached_last - (self._cached_first or 0)),
+            "delta_rebinds": max(0, self._rebind_last - (self._rebind_first or 0)),
+        }
 
 
 class _DevicePowerSampler:

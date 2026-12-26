@@ -1003,6 +1003,42 @@
       "last_synced_utc": "2026-12-24T07:25:15Z",
       "last_useful_hit_utc": null,
       "superseded_by": null
+    },
+    {
+      "id": "S34",
+      "name": "DeepSeek Official Inference Engine (deepseek-ai/DeepInfer)",
+      "tier": "S",
+      "kind": "github_repo_watch",
+      "url": "https://github.com/deepseek-ai/DeepInfer",
+      "repo": "deepseek-ai/DeepInfer",
+      "keywords": [
+        "ascend",
+        "npu",
+        "910c",
+        "950dt",
+        "a3",
+        "a5",
+        "v4.1",
+        "flash",
+        "engram",
+        "mla",
+        "pd",
+        "task_queue",
+        "async",
+        "mtp",
+        "fp8",
+        "w4a8"
+      ],
+      "status": "active",
+      "ttl_days": 60,
+      "poll_interval_hours": 6,
+      "consecutive_empty_polls": 0,
+      "poll_count": 0,
+      "hit_count": 0,
+      "useful_hit_count": 0,
+      "last_synced_utc": null,
+      "last_useful_hit_utc": null,
+      "superseded_by": null
     }
   ]
 }

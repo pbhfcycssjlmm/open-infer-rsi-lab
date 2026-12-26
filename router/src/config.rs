@@ -155,6 +155,10 @@ pub struct Args {
     /// Opt-in hardware-agnostic QoS shedding for `X-Priority: bulk|low` when live Decode EWMA TPOT exceeds cap in ms (0 = off).
     #[arg(long, default_value_t = 0.0)]
     pub admission_bulk_max_tpot_ms: f64,
+    /// Opt-in automatic SJF (Shortest-Job-First) vLLM `priority` injection based on estimated prompt length (default false).
+    /// Injects `-20` (short <=512 tok), `-10` (medium <=2048 tok), or `0` (long >2048 tok) only if caller omitted `priority`.
+    #[arg(long, default_value_t = false)]
+    pub auto_sjf_priority: bool,
 }
 
 #[derive(Clone)]
@@ -201,6 +205,7 @@ pub struct ResolvedConfig {
     pub admission_bulk_max_p_tokens: i64,
     pub admission_bulk_max_d_reqs: i64,
     pub admission_bulk_max_tpot_ms: f64,
+    pub auto_sjf_priority: bool,
     pub tidal: TidalConfig,
 }
 
@@ -262,6 +267,7 @@ impl ResolvedConfig {
             admission_bulk_max_p_tokens: args.admission_bulk_max_p_tokens.max(0),
             admission_bulk_max_d_reqs: args.admission_bulk_max_d_reqs.max(0),
             admission_bulk_max_tpot_ms: args.admission_bulk_max_tpot_ms.max(0.0),
+            auto_sjf_priority: args.auto_sjf_priority,
             tidal: TidalConfig {
                 enabled: args.auto_rebind_enabled,
                 allow_all: args.auto_rebind_allow_all,

@@ -65,11 +65,13 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e STANDBY_SLEEP_MODE="${STANDBY_SLEEP_MODE:-0}" \
   -e EC_CPU_BYTES="${EC_CPU_BYTES:-}" -e ENGRAM_CPU_OFFLOAD="${ENGRAM_CPU_OFFLOAD:-}" \
   -e PREFILL_MBT="${PREFILL_MBT:-}" -e DECODE_MBT="${DECODE_MBT:-}" -e DECODE_MAX_SEQS="${DECODE_MAX_SEQS:-}" \
+  -e TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}" \
   -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
 export OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024 HCCL_IF_IP=127.0.0.1
-export TASK_QUEUE_ENABLE=1 ACLNN_CACHE_LIMIT=2048 MALLOC_ARENA_MAX=4 MALLOC_TRIM_THRESHOLD_=131072 VLLM_KV_CACHE_LAYOUT=BLHNC
+if [ "${TASK_QUEUE_ENABLE:-1}" = "0" ]; then export TASK_QUEUE_ENABLE=0; else export TASK_QUEUE_ENABLE=1; fi
+export ACLNN_CACHE_LIMIT=2048 MALLOC_ARENA_MAX=4 MALLOC_TRIM_THRESHOLD_=131072 VLLM_KV_CACHE_LAYOUT=BLHNC
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TRITON_CACHE_DIR=/local_cache/triton VLLM_CACHE_ROOT=/local_cache/vllm
 if [ "$USE_OPT" = "1" ]; then
   tar -xzf "$VA_TAR" -C /vllm-workspace/vllm-ascend vllm_ascend
@@ -212,6 +214,9 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
           --auto-rebind-sustain-ticks "${AUTO_REBIND_SUSTAIN_TICKS:-8}" --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-10}"
           --auto-rebind-drain-cooldown-mult "${AUTO_REBIND_DRAIN_COOLDOWN_MULT:-0}"
           --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-32}")
+      fi
+      if [ "${AUTO_SJF_PRIORITY:-0}" = "1" ]; then
+        RUST_FLAGS+=(--auto-sjf-priority)
       fi
       if [ "${ADMISSION_BULK_MAX_P_TOKENS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_D_REQS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_TPOT_MS:-0}" != "0" ]; then
         RUST_FLAGS+=(--admission-bulk-max-p-tokens "${ADMISSION_BULK_MAX_P_TOKENS:-0}"

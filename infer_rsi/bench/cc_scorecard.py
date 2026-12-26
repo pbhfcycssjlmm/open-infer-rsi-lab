@@ -69,25 +69,57 @@ def compute_mfu_mbu(
     prompt_tok_s: float,
     output_tok_s: float,
     tpot_p95_ms: float = 0.0,
+    cached_prompt_tok_s: float = 0.0,
+    avg_p_dies: float = 0.0,
+    avg_d_dies: float = 0.0,
     active_params_b: float = 3.0,
     active_weight_gb: float = 1.8,
 ) -> dict[str, float]:
-    """Compute realized GEMM MFU (%), Decode HBM MBU (%), and MFU roofline headroom (%)."""
+    """Compute Effective & Physical GEMM MFU (%), Decode HBM MBU (%), and roofline headroom (%).
+
+    Under tidal P<->D rebinding, callers may supply 1s time-integrated `avg_p_dies` / `avg_d_dies`
+    from router `/stats` and `cached_prompt_tok_s` from engine usage so both:
+      - `prefill_mfu_pct`: whole-cluster effective Goodput-MFU (prompt + output tok/s across `num_dies`),
+      - `physical_mfu_pct`: uncached silicon compute MFU (excluding APC prefix-cache hits),
+      - `pool_prefill_mfu_pct`: Prefill-pool physical MFU normalized by time-integrated `avg_p_dies`,
+      - `decode_mbu_pct`: Decode HBM bandwidth utilization normalized per active decode die.
+    """
     tflops_die, bw_tb_s_die, target_mfu = HW_ROOFLINE_SPEC.get(hardware_profile, (0.0, 0.0, 45.0))
     dies = max(int(num_dies), 1)
     if tflops_die <= 0.0:
-        return {"prefill_mfu_pct": 0.0, "decode_mbu_pct": 0.0, "mfu_headroom_pct": 0.0}
-    total_tok_s = max(0.0, float(prompt_tok_s)) + max(0.0, float(output_tok_s))
-    realized_tflops = total_tok_s * (2.0 * active_params_b * 1e9) / 1e12
-    mfu_pct = round(min(100.0, 100.0 * realized_tflops / (dies * tflops_die)), 2)
-    # Estimate effective Decode HBM bandwidth utilization from step rate (1000/tpot) * weight read + KV read
+        return {
+            "prefill_mfu_pct": 0.0,
+            "physical_mfu_pct": 0.0,
+            "pool_prefill_mfu_pct": 0.0,
+            "decode_mbu_pct": 0.0,
+            "mfu_headroom_pct": 0.0,
+        }
+    p_tok_s = max(0.0, float(prompt_tok_s))
+    o_tok_s = max(0.0, float(output_tok_s))
+    c_tok_s = min(p_tok_s, max(0.0, float(cached_prompt_tok_s)))
+    uncached_p_tok_s = max(0.0, p_tok_s - c_tok_s)
+    flops_per_tok = 2.0 * active_params_b * 1e9
+    eff_tflops = (p_tok_s + o_tok_s) * flops_per_tok / 1e12
+    phys_tflops = (uncached_p_tok_s + o_tok_s) * flops_per_tok / 1e12
+    mfu_pct = round(min(100.0, 100.0 * eff_tflops / (dies * tflops_die)), 2)
+    phys_mfu_pct = round(min(100.0, 100.0 * phys_tflops / (dies * tflops_die)), 2)
+    p_denom = float(avg_p_dies) if avg_p_dies > 0.1 else float(dies)
+    pool_p_tflops = uncached_p_tok_s * flops_per_tok / 1e12
+    pool_p_mfu = round(min(100.0, 100.0 * pool_p_tflops / (p_denom * tflops_die)), 2)
+    # Decode HBM bandwidth: per-die step rate * active weight read + per-die KV read traffic
     step_hz = (1000.0 / tpot_p95_ms) if tpot_p95_ms > 0.5 else 0.0
-    # Active weight read per step (~active_weight_gb) across decode dies (~3/8 for PD, 1/1 for DP)
-    mbu_gb_s = step_hz * active_weight_gb + max(0.0, float(output_tok_s)) * 0.002
+    d_denom = float(avg_d_dies) if avg_d_dies > 0.1 else max(1.0, float(dies) * 0.5)
+    mbu_gb_s = step_hz * active_weight_gb + (o_tok_s / d_denom) * 0.004
     peak_bw_gb_s = bw_tb_s_die * 1000.0
     mbu_pct = round(min(100.0, 100.0 * mbu_gb_s / max(peak_bw_gb_s, 1e-6)), 2) if step_hz > 0 else 0.0
-    headroom = round(max(0.0, target_mfu - mfu_pct), 2)
-    return {"prefill_mfu_pct": mfu_pct, "decode_mbu_pct": mbu_pct, "mfu_headroom_pct": headroom}
+    headroom = round(max(0.0, target_mfu - phys_mfu_pct), 2)
+    return {
+        "prefill_mfu_pct": mfu_pct,
+        "physical_mfu_pct": phys_mfu_pct,
+        "pool_prefill_mfu_pct": pool_p_mfu,
+        "decode_mbu_pct": mbu_pct,
+        "mfu_headroom_pct": headroom,
+    }
 
 # Three unified, hardware-agnostic commercial SLA evaluation profiles:
 #   - `standard`: frozen CC-Bench v2.1 per-request measured SLA & 60/25/15 weights.
@@ -184,8 +216,13 @@ class SubMeasurement:
     avg_power_w: float = 0.0
     num_dies: int = 1
     prompt_tok_s: float = 0.0
+    cached_prompt_tok_s: float = 0.0
     output_tok_s: float = 0.0
+    avg_p_dies: float = 0.0
+    avg_d_dies: float = 0.0
     prefill_mfu_pct: float = 0.0
+    physical_mfu_pct: float = 0.0
+    pool_prefill_mfu_pct: float = 0.0
     decode_mbu_pct: float = 0.0
     mfu_headroom_pct: float = 0.0
 

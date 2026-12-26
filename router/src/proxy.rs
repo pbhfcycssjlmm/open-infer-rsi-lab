@@ -195,6 +195,17 @@ pub fn serialize_prefill_payload_in_place(
     res
 }
 
+/// Compute vLLM `--scheduling-policy priority` tier (lower integer = higher priority) for SJF anti-HoL.
+pub fn compute_auto_sjf_priority(est_tokens: i64) -> i64 {
+    if est_tokens <= 512 {
+        -20
+    } else if est_tokens <= 2048 {
+        -10
+    } else {
+        0
+    }
+}
+
 /// Reject parameters incompatible with PD KV handoff before wasting Prefill compute (prior art: ai-dynamo/dynamo#18914).
 pub fn validate_pd_request_constraints(obj: &serde_json::Map<String, Value>) -> Result<(), (&'static str, String)> {
     if let Some(n) = obj.get("n").and_then(|v| v.as_u64()) {
@@ -319,6 +330,9 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
 
     let is_stream = obj.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
     let est_tokens = estimate_prompt_tokens_excluding_media(obj);
+    if st.cfg.auto_sjf_priority && !obj.contains_key("priority") {
+        obj.insert("priority".into(), json!(compute_auto_sjf_priority(est_tokens)));
+    }
     if st.cfg.max_model_len > 0 && (est_tokens as usize) > st.cfg.max_model_len {
         st.context_rejected_400.fetch_add(1, Ordering::Relaxed);
         return (
@@ -844,5 +858,10 @@ mod tests {
         assert!(should_shed_bulk_request(&h_bulk, 1000.0, 10.0, 29.0, 8000, 32, 28.0));
         assert!(!should_shed_bulk_request(&h_high, 9000.0, 40.0, 34.0, 8000, 32, 28.0));
         assert!(!should_shed_bulk_request(&h_bulk, 4000.0, 10.0, 20.0, 8000, 32, 28.0));
+        assert_eq!(compute_auto_sjf_priority(128), -20);
+        assert_eq!(compute_auto_sjf_priority(512), -20);
+        assert_eq!(compute_auto_sjf_priority(1024), -10);
+        assert_eq!(compute_auto_sjf_priority(2048), -10);
+        assert_eq!(compute_auto_sjf_priority(12288), 0);
     }
 }
