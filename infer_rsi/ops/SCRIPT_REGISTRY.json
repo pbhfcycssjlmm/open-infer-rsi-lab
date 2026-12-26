@@ -229,6 +229,25 @@
         "emit_shell"
       ],
       "sunset_condition": "Active cross-platform NVIDIA/Ascend device-visibility auto-binder, foreign-var cleaner, and host-RAM OOM boot guard."
+    },
+    "daily_image_lifecycle": {
+      "path": "infer_rsi/ops/image_lifecycle.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.image_lifecycle",
+      "category": "ops_lifecycle",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "action",
+        "repo",
+        "tags",
+        "catalog",
+        "keep_verified",
+        "keep_failed",
+        "max_age_days",
+        "active_images",
+        "runtime"
+      ],
+      "sunset_condition": "Active daily upstream image discovery, smoke-status tracking, and 4-guardrail stale-image pruning planner."
     }
   }
 }
