@@ -65,7 +65,7 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e STANDBY_SLEEP_MODE="${STANDBY_SLEEP_MODE:-0}" \
   -e EC_CPU_BYTES="${EC_CPU_BYTES:-}" -e ENGRAM_CPU_OFFLOAD="${ENGRAM_CPU_OFFLOAD:-}" \
   -e PREFILL_MBT="${PREFILL_MBT:-}" -e DECODE_MBT="${DECODE_MBT:-}" -e DECODE_MAX_SEQS="${DECODE_MAX_SEQS:-}" \
-  -e TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}" \
+  -e TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}" -e KV_CACHE_DTYPE="${KV_CACHE_DTYPE:-}" \
   -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
@@ -99,7 +99,8 @@ if [ "$MODE" = "dp8" ]; then
 else
   IFS="," read -r -a DEV_ARR <<< "$DEVS"
   MTP_ARG=""; [ "${MTP_TOKENS:-2}" != "0" ] && MTP_ARG="--speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_TOKENS:-2}}"
-  COMMON_BASE="--trust-remote-code --quantization ascend --dtype bfloat16 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":${ENGRAM_OFF},\"dp_shared_memory\":false} $MTP_ARG $POL $EC_ARG"
+  KVD_ARG=""; [ -n "${KV_CACHE_DTYPE:-}" ] && KVD_ARG="--kv-cache-dtype ${KV_CACHE_DTYPE}"
+  COMMON_BASE="--trust-remote-code --quantization ascend --dtype bfloat16 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":${ENGRAM_OFF},\"dp_shared_memory\":false} $MTP_ARG $KVD_ARG $POL $EC_ARG"
   PORTS=()
   if [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
     NP_INST=2; [ "$MODE" = "pd_3tp2p_2d" ] && NP_INST=3
@@ -136,7 +137,7 @@ else
     p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT+10000+i*10)); dev="${DEV_ARR[$i]}"; kvonly=0; mns="$D_MNS"
     if [ "$USE_OPT" = "0" ]; then
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mbt=8192; mns=64; extra="--enforce-eager --additional-config $ADD"
-      else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; mns=64; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+      else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; mns=64; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
     elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
       role=kv_both; eid="b$((i-3))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]}"
     else
