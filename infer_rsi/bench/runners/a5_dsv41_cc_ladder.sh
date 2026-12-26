@@ -39,14 +39,16 @@ cp -f "$SPEC_JSON" "$OUT_DIR/${RUN_ID}_spec.json"
 "$NERDCTL" rm -f "$CNAME" >/dev/null 2>&1 || true
 
 # Start 8-die 950DT container with 256 GiB /dev/shm for shared 189 GiB Engram host table
+DEV_ARGS=()
+for d in /dev/davinci0 /dev/davinci1 /dev/davinci2 /dev/davinci3 /dev/davinci4 /dev/davinci5 /dev/davinci6 /dev/davinci7 /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc /dev/svm0 /dev/ummu /dev/uburma /dev/ubcore /dev/ubmempfd /dev/ubagg; do
+  [ -e "$d" ] && DEV_ARGS+=(--device="$d")
+done
+VOL_ARGS=()
+for p in /usr/local/Ascend/driver /usr/local/Ascend/firmware /usr/local/dcmi /usr/local/sbin/npu-smi /usr/local/bin/npu-smi /etc/ascend_driver.conf /etc/ascend_install.info /etc/ascend_mode /etc/ascend_ub_mode /etc/hccn.conf; do
+  [ -e "$p" ] && VOL_ARGS+=(-v "$p:$p:ro")
+done
 "$NERDCTL" run -d --name "$CNAME" --net=host --ipc=host --privileged --shm-size=256g \
-  --device=/dev/davinci0 --device=/dev/davinci1 --device=/dev/davinci2 --device=/dev/davinci3 \
-  --device=/dev/davinci4 --device=/dev/davinci5 --device=/dev/davinci6 --device=/dev/davinci7 \
-  --device=/dev/davinci_manager --device=/dev/hisi_hdc --device=/dev/ummu --device=/dev/uburma \
-  --device=/dev/ubcore --device=/dev/ubmempfd --device=/dev/ubagg \
-  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
-  -v /usr/local/dcmi:/usr/local/dcmi:ro -v /usr/local/sbin/npu-smi:/usr/local/sbin/npu-smi:ro \
-  -v /etc/ascend_install.info:/etc/ascend_install.info:ro -v /etc/hccn.conf:/etc/hccn.conf:ro \
+  "${DEV_ARGS[@]}" "${VOL_ARGS[@]}" \
   -v "$MODEL_DIR":/models/dsv41:ro -v "$OUT_DIR":/run_out -v "$CACHE_DIR":/local_cache \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
