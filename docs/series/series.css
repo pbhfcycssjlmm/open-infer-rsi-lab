@@ -57,7 +57,7 @@ body {
 .site-nav a.active { background: var(--navy); color: #ffffff; }
 
 .page { max-width: 1080px; margin: 0 auto; padding: 48px 24px 88px; }
-.prose { max-width: 720px; margin: 0 auto; }
+.prose { max-width: 1032px; margin: 0 auto; }
 .wide { max-width: 1032px; margin: 32px auto; }
 
 h1.doc-title {
