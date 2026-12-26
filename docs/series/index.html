@@ -45,7 +45,8 @@
           <div class="figure-title">图 1 · 全景总览：CC-Bench v2.1 综合服务能力动态榜（纯 Rust 同二进制零混杂三硬件实测）</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
-              <button type="button" class="sc-load-btn active" data-sc-load="c96">A5 · c=96 五阶（默认）</button>
+              <button type="button" class="sc-load-btn active" data-sc-load="all_hw">全机型统一总榜（默认）</button>
+              <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · c=96 五阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 拐点</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 满载</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 标尺</button>
@@ -620,9 +621,11 @@
   document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; curHw = 'all'; renderList(); }));
   document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.addEventListener('click', () => {
     curHw = b.dataset.scHw;
-    if (curHw === 'atlas_a3_910c_8die' && !curLoad.startsWith('a3_')) curLoad = 'a3_c48';
-    else if (curHw === 'atlas_a5_950dt_8die' && curLoad !== 'c96') curLoad = 'c96';
-    else if (curHw === 'nvidia_h800_141g_8die' && !curLoad.startsWith('h800_')) curLoad = 'h800_dp8';
+    if (curLoad !== 'all_hw') {
+      if (curHw === 'atlas_a3_910c_8die' && !curLoad.startsWith('a3_')) curLoad = 'a3_c48';
+      else if (curHw === 'atlas_a5_950dt_8die' && curLoad !== 'c96') curLoad = 'c96';
+      else if (curHw === 'nvidia_h800_141g_8die' && !curLoad.startsWith('h800_')) curLoad = 'h800_dp8';
+    }
     renderList();
   }));
   renderList();
