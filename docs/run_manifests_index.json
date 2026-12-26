@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 66,
+  "run_count": 67,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -1903,7 +1903,7 @@
     },
     "a5_v21_s1_dp8_stock_c96": {
       "run_id": "a5_v21_s1_dp8_stock_c96",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a5_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a5_950dt_8die",
@@ -1921,7 +1921,7 @@
     },
     "a5_v21_s3_5p3d_opt_rust_stock_c96": {
       "run_id": "a5_v21_s3_5p3d_opt_rust_stock_c96",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a5_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a5_950dt_8die",
@@ -1939,7 +1939,7 @@
     },
     "a5_v21_s4_5p3d_rust_srbring_c96_v2": {
       "run_id": "a5_v21_s4_5p3d_rust_srbring_c96_v2",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a5_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a5_950dt_8die",
@@ -1975,7 +1975,7 @@
     },
     "a3_v21_s1_c48": {
       "run_id": "a3_v21_s1_c48",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -1993,7 +1993,7 @@
     },
     "a3_v21_s2_c48": {
       "run_id": "a3_v21_s2_c48",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2011,7 +2011,7 @@
     },
     "a3_v21_s3_c48": {
       "run_id": "a3_v21_s3_c48",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2029,7 +2029,7 @@
     },
     "a3_v21_s4_c48": {
       "run_id": "a3_v21_s4_c48",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2047,7 +2047,7 @@
     },
     "a3_v21_s1_dp8_stock_c64": {
       "run_id": "a3_v21_s1_dp8_stock_c64",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2065,7 +2065,7 @@
     },
     "a3_v21_s2_5p3d_stock_rust_stock_c64": {
       "run_id": "a3_v21_s2_5p3d_stock_rust_stock_c64",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2083,7 +2083,7 @@
     },
     "a3_v21_s3_5p3d_opt_rust_stock_c64": {
       "run_id": "a3_v21_s3_5p3d_opt_rust_stock_c64",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2101,7 +2101,7 @@
     },
     "a3_v21_s4_5p3d_rust_srbring_c64": {
       "run_id": "a3_v21_s4_5p3d_rust_srbring_c64",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2119,7 +2119,7 @@
     },
     "h800_v21_s1_dp8_c64": {
       "run_id": "h800_v21_s1_dp8_c64",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "gpu_fair_sweep",
       "git_sha": "6845a27",
       "hardware_profile": "nvidia_h800_141g_8die",
@@ -2137,7 +2137,7 @@
     },
     "h800_v21_s1_dp8_c96": {
       "run_id": "h800_v21_s1_dp8_c96",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "gpu_fair_sweep",
       "git_sha": "6845a27",
       "hardware_profile": "nvidia_h800_141g_8die",
@@ -2155,7 +2155,7 @@
     },
     "h800_v21_s1_dp8_c112": {
       "run_id": "h800_v21_s1_dp8_c112",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "gpu_fair_sweep",
       "git_sha": "6845a27",
       "hardware_profile": "nvidia_h800_141g_8die",
@@ -2173,7 +2173,7 @@
     },
     "a5_v21_s2_5p3d_stock_rust_stock_c96_v2": {
       "run_id": "a5_v21_s2_5p3d_stock_rust_stock_c96_v2",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a5_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a5_950dt_8die",
@@ -2209,7 +2209,7 @@
     },
     "a5_v21_s5_v5_5p3d_tidal_zipf033_c96": {
       "run_id": "a5_v21_s5_v5_5p3d_tidal_zipf033_c96",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a5_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a5_950dt_8die",
@@ -2263,7 +2263,7 @@
     },
     "a3_v21_s5_v5_c48_adaptive_rev": {
       "run_id": "a3_v21_s5_v5_c48_adaptive_rev",
-      "archived_at_utc": "2026-12-26T09:24:20Z",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
       "script_id": "a3_cc_ladder",
       "git_sha": "6845a27",
       "hardware_profile": "atlas_a3_910c_8die",
@@ -2276,6 +2276,24 @@
         "composite_grade": "C",
         "confidence": "low",
         "total_requests": 2448,
+        "total_errors": 0
+      }
+    },
+    "a3_v21_s5_v5_c64_slack5_sustain8": {
+      "run_id": "a3_v21_s5_v5_c64_slack5_sustain8",
+      "archived_at_utc": "2026-12-26T12:06:48Z",
+      "script_id": "a3_cc_ladder",
+      "git_sha": "6845a27",
+      "hardware_profile": "atlas_a3_910c_8die",
+      "image_tag": "d773baee928a",
+      "topology": "5P+3D + Opt + Rust SR-BRing(slack5) + Auto-Tidal(3phase)",
+      "retired_flags_clean": true,
+      "result_summary": {
+        "bench_version": "2.1",
+        "composite_score": 57.58,
+        "composite_grade": "C",
+        "confidence": "medium",
+        "total_requests": 3264,
         "total_errors": 0
       }
     }
