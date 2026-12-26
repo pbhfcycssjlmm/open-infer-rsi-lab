@@ -152,13 +152,13 @@ impl TidalController {
         self.cfg.cooldown_secs.max(dyn_cd)
     }
 
-    /// Anti-ping-pong hysteresis: a single genuine phase shift (e.g. P->D followed by D->P)
-    /// uses normal `effective_cooldown_secs()`, while repeated back-and-forth reversals
-    /// (`reversal_streak >= 1`) escalate exponentially (`2x`, min 24s) to kill fast-jitter ping-pong.
+    /// Anti-ping-pong hysteresis: a genuine 3-phase tidal wave (e.g. D->P -> P->D -> D->P)
+    /// uses normal `effective_cooldown_secs()`, while sustained rapid back-and-forth chatter
+    /// (`reversal_streak >= 2` within <=15s windows) escalates (`2x`, min 24s) to kill ping-pong.
     pub fn effective_cooldown_for_dir(&self, next_dir: &'static str) -> u64 {
         let base = self.effective_cooldown_secs();
         match self.last_rebind_dir {
-            Some(prev) if prev != next_dir && self.reversal_streak >= 1 => base.saturating_mul(2).max(24),
+            Some(prev) if prev != next_dir && self.reversal_streak >= 2 => base.saturating_mul(2).max(24),
             _ => base,
         }
     }
@@ -197,7 +197,7 @@ impl TidalController {
                 };
                 let new_dir = if target.to_role == "prefill" { "d_to_p" } else { "p_to_d" };
                 let since_last = now_s.saturating_sub(self.last_rebind_epoch_s);
-                if matches!(self.last_rebind_dir, Some(prev) if prev != new_dir) && since_last <= 30 {
+                if matches!(self.last_rebind_dir, Some(prev) if prev != new_dir) && since_last <= 15 {
                     self.reversal_streak = self.reversal_streak.saturating_add(1).min(4);
                 } else {
                     self.reversal_streak = 0;
@@ -487,15 +487,18 @@ mod tests {
             prefillers: vec![slot(22110, 0, 100, 0.0), slot(22111, 0, 100, 0.0), slot(22112, 0, 100, 0.0)],
             decoders: vec![slot(22210, 28, 500, 26.0), slot(22211, 28, 500, 26.0)],
         };
-        // 1st shift: D->P at t=101
+        // 1st shift: D->P at t=101 (Phase 1)
         assert!(matches!(ctrl.evaluate_tick(&p_heavy, 100), TidalAction::StartDrain { .. }));
         assert!(matches!(ctrl.evaluate_tick(&p_heavy, 101), TidalAction::CompleteRebind { .. }));
-        // 1st genuine phase shift (P->D) is allowed at t=115 (>= 12s), incrementing reversal_streak=1
-        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 115), TidalAction::StartDrain { .. }));
-        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 116), TidalAction::CompleteRebind { .. }));
-        // 2nd rapid bounce-back (D->P) at t=130 (< 116 + 24s) MUST be blocked as ping-pong!
-        assert_eq!(ctrl.evaluate_tick(&p_heavy, 130), TidalAction::Noop("reverse_cooldown"));
-        // After 24s escalated cooldown (t=141), allowed again.
-        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 141), TidalAction::StartDrain { .. }));
+        // 1st reversal (P->D, Phase 2) at t=112 (since_last=11<=15 -> streak=1)
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 111), TidalAction::StartDrain { .. }));
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 112), TidalAction::CompleteRebind { .. }));
+        // 2nd reversal (D->P, Phase 3) at t=123 (since_last=11<=15 -> streak=2) is allowed so 3-phase tidal waves complete
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 122), TidalAction::StartDrain { .. }));
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 123), TidalAction::CompleteRebind { .. }));
+        // 3rd rapid bounce-back (P->D) at t=135 (< 123 + 24s) MUST be blocked as ping-pong!
+        assert_eq!(ctrl.evaluate_tick(&d_heavy, 135), TidalAction::Noop("reverse_cooldown"));
+        // After 24s escalated cooldown (t=148), allowed again.
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 148), TidalAction::StartDrain { .. }));
     }
 }
