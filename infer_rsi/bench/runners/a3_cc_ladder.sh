@@ -150,7 +150,7 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
     else
       RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
         --auto-fanout-concentration "${AUTO_FANOUT_CONC:-0.40}" --auto-fanout-disarm "${AUTO_FANOUT_DISARM:-0.25}"
-        --prefill-affinity-max-slack 4 --prefill-backup-depth 2
+        --prefill-affinity-max-slack "${PREFILL_AFFINITY_MAX_SLACK:-4}" --prefill-backup-depth 2
         --enable-dual-ledger-prefix --enable-adaptive-prefill-cost
         --link-backoff-secs 15)
       if [ "${AUTO_REBIND:-0}" = "1" ]; then
@@ -160,6 +160,7 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
           --auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
           --auto-rebind-min-p "${AUTO_REBIND_MIN_P:-4}" --auto-rebind-min-d "${AUTO_REBIND_MIN_D:-2}" --auto-rebind-interval-ms 500
           --auto-rebind-sustain-ticks "${AUTO_REBIND_SUSTAIN_TICKS:-8}" --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-10}"
+          --auto-rebind-drain-cooldown-mult "${AUTO_REBIND_DRAIN_COOLDOWN_MULT:-0}"
           --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-32}")
       fi
       if [ "${ADMISSION_BULK_MAX_P_TOKENS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_D_REQS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_TPOT_MS:-0}" != "0" ]; then
