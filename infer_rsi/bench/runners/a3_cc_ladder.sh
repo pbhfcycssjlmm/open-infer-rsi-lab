@@ -12,7 +12,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","rebind_instance","rebind_port","rebind_from","rebind_to"):
+for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind","rebind_instance","rebind_port","rebind_from","rebind_to"):
     v = s.get(k, "")
     print(f"{k.upper()}={shlex.quote(str(v))}")
 PY
@@ -61,7 +61,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged --shm-size=64g 
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
-  -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" "$CNAME" bash -lc '
+  -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
 export OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024 HCCL_IF_IP=127.0.0.1
@@ -94,6 +94,8 @@ else
     if [ "$USE_OPT" = "0" ]; then
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mbt=8192; extra="--enforce-eager --additional-config $ADD"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
+    elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
+      role=kv_both; eid="b$((i-3))"; kvonly=0; mbt=8192; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"
     else
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; kvonly=1; mbt=8192; extra="--enforce-eager --additional-config $ADD"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
@@ -126,12 +128,22 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
       RD="127.0.0.1:$((BASE_PORT+5)),127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
     fi
     if [ "$RS_MODE" = "rust_stock" ]; then
-      RUST_FLAGS=(--routing-policy least_tokens)
+      RUST_FLAGS=(--routing-policy least_tokens --link-backoff-secs 15)
     else
       RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
-        --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25
+        --auto-fanout-concentration "${AUTO_FANOUT_CONC:-0.40}" --auto-fanout-disarm "${AUTO_FANOUT_DISARM:-0.25}"
         --prefill-affinity-max-slack 4 --prefill-backup-depth 2
-        --enable-dual-ledger-prefix --enable-adaptive-prefill-cost)
+        --enable-dual-ledger-prefix --enable-adaptive-prefill-cost
+        --link-backoff-secs 15)
+      if [ "${AUTO_REBIND:-0}" = "1" ]; then
+        SWING_N="${SWING_COUNT:-3}"
+        SWING="$(python3 -c "b=int('$BASE_PORT'); n=int('$SWING_N'); print(','.join(f'127.0.0.1:{b+3+i}' for i in range(n)))")"
+        RUST_FLAGS+=(--decode-tpot-slo-ms "${AUTO_REBIND_TPOT_SLO:-35.0}"
+          --auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
+          --auto-rebind-min-p "${AUTO_REBIND_MIN_P:-4}" --auto-rebind-min-d "${AUTO_REBIND_MIN_D:-2}" --auto-rebind-interval-ms 500
+          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-8}"
+          --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-24}")
+      fi
     fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
       "${RUST_FLAGS[@]}" --max-model-len 32768 --max-body-mb 64 --no-timing-log > "$OUT_DIR/${RUN_ID}_rs.log" 2>&1 &
