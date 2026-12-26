@@ -728,17 +728,16 @@ impl SrBringCore {
                 }
             }
 
-            if best_is_shadow {
-                self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
-                self.warm_shadow_hits.fetch_add(1, Ordering::Relaxed);
-                return self.admit_slot(best_warm, warm_delta, RoutePath::WarmShadowHit, true);
-            }
-
-            // Otherwise compare Home's warm cost against lightest non-home cold slot.
+            // Compute lightest non-warm alternative slot so both cost-anchored AND max_slack
+            // queue-depth overflow prevent secondary Zipf/agent tenants from piling > max_slack
+            // requests onto a single warm P-die while other P-dies sit idle.
             let mut best_alt = INVALID_SLOT;
             let mut min_alt_tok = i64::MAX;
             let mut min_alt_req = i64::MAX;
             live.without(home as usize).for_each_set(|s| {
+                if warm_mask.test(s) {
+                    return;
+                }
                 let m = &self.slots[s];
                 let t = m.active_tokens.load(Ordering::Relaxed).max(0);
                 let r = m.active_reqs.load(Ordering::Relaxed);
@@ -748,12 +747,21 @@ impl SrBringCore {
                     best_alt = s as u16;
                 }
             });
-            if best_alt == INVALID_SLOT || home_cost <= min_alt_tok.saturating_add(cold_delta) {
+            let queue_overflow = opt.max_slack > 0
+                && best_alt != INVALID_SLOT
+                && best_warm_req.saturating_sub(min_alt_req) >= opt.max_slack;
+
+            if !queue_overflow && best_is_shadow {
+                self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
+                self.warm_shadow_hits.fetch_add(1, Ordering::Relaxed);
+                return self.admit_slot(best_warm, warm_delta, RoutePath::WarmShadowHit, true);
+            }
+            if !queue_overflow && (best_alt == INVALID_SLOT || home_cost <= min_alt_tok.saturating_add(cold_delta)) {
                 self.affinity_hits.fetch_add(1, Ordering::Relaxed);
                 return self.admit_slot(home, warm_delta, RoutePath::HomeHit, true);
             }
-            // Genuine burst overflow: if cold under balanced mode, realign Home so R2 hits
-            // the exact slot that actually materialized KV/L2; otherwise pin a warm shadow.
+            // Genuine cost or queue-depth overflow: if cold under balanced mode, realign Home so
+            // R2 hits the exact slot that actually materialized KV/L2; otherwise pin a warm shadow.
             self.affinity_overflows.fetch_add(1, Ordering::Relaxed);
             if opt.balanced && warm_delta >= cold_delta {
                 self.rebind_balanced_home(prefix_hash, home, best_alt);
@@ -1628,6 +1636,31 @@ mod tests {
         let s1 = core.select_prefix_affinity(p_short, 384, &short_opt);
         assert_ne!(s1.slot, s0.slot);
         assert_eq!(s1.path, RoutePath::CascadeBackupHit);
+
+        // Regime 2: Secondary Zipf/Agent hotspot with high KV hit (warm=400 << cold=8000)
+        // must STILL overflow once home_reqs - min_alt_reqs >= max_slack instead of piling 20 reqs!
+        let core2 = SrBringCore::new();
+        for s in 0..4u16 {
+            core2.activate_slot(s);
+        }
+        let cap_opt = SelectOptions {
+            balanced: true,
+            cost_anchored_prefill: true,
+            cold_est_tokens: 8000,
+            max_slack: 3,
+            backup_depth: 2,
+            ..Default::default()
+        };
+        let p_hot2 = splitmix64(202);
+        let h0 = core2.select_prefix_affinity(p_hot2, 400, &cap_opt);
+        let h1 = core2.select_prefix_affinity(p_hot2, 400, &cap_opt);
+        let h2 = core2.select_prefix_affinity(p_hot2, 400, &cap_opt);
+        assert_eq!(h0.slot, h1.slot);
+        assert_eq!(h1.slot, h2.slot);
+        // 4th concurrent req sees home_req(3) - min_alt_req(0) >= max_slack(3) -> overflows to idle slot!
+        let h3 = core2.select_prefix_affinity(p_hot2, 400, &cap_opt);
+        assert_ne!(h3.slot, h0.slot);
+        assert_eq!(h3.path, RoutePath::CascadeBackupHit);
         assert_eq!(s1.admitted_tokens, 512);
         core.release_inflight(s0.slot, s0.admitted_tokens);
         core.release_inflight(s1.slot, s1.admitted_tokens);
