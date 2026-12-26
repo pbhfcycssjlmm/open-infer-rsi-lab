@@ -146,6 +146,11 @@ pub struct Args {
     pub auto_rebind_d_overload_reqs: i64,
     #[arg(long, default_value_t = 0.35)]
     pub auto_rebind_idle_ratio: f64,
+    /// Opt-in TPOT-headroom donor ratio in (0, 0.85] (0.0 = off): when P is overloaded and live
+    /// Decode EWMA TPOT <= ratio * decode_tpot_slo_ms with projected post-donation D load <= 0.85 * d_overload_reqs,
+    /// allow Decode to donate a swing die to Prefill even above `idle_ratio`.
+    #[arg(long, default_value_t = 0.0)]
+    pub auto_rebind_tpot_donor_ratio: f64,
     /// Opt-in QoS admission shedding for `X-Priority: bulk|low` when mean active Prefill tokens exceed cap (0 = off).
     #[arg(long, default_value_t = 0)]
     pub admission_bulk_max_p_tokens: i64,
@@ -283,6 +288,7 @@ impl ResolvedConfig {
                 d_overload_reqs: args.auto_rebind_d_overload_reqs.max(1),
                 d_tpot_slo_ms: args.decode_tpot_slo_ms,
                 idle_ratio: args.auto_rebind_idle_ratio.clamp(0.05, 0.95),
+                tpot_donor_ratio: args.auto_rebind_tpot_donor_ratio.clamp(0.0, 0.85),
             },
         }
     }

@@ -34,6 +34,7 @@ pub struct TidalConfig {
     pub d_overload_reqs: i64,
     pub d_tpot_slo_ms: f64,
     pub idle_ratio: f64,
+    pub tpot_donor_ratio: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -242,10 +243,18 @@ impl TidalController {
         let p_over = p_mean_tok >= self.cfg.p_overload_tokens.max(1) as f64;
         let p_idle = p_mean_tok <= (self.cfg.p_overload_tokens.max(1) as f64) * self.cfg.idle_ratio;
         let d_tpot_over = self.cfg.d_tpot_slo_ms > 0.0 && d_mean_tpot >= self.cfg.d_tpot_slo_ms * 0.90;
-        let d_over = d_mean_reqs >= self.cfg.d_overload_reqs.max(1) as f64 || d_tpot_over;
-        let d_idle = d_mean_reqs <= (self.cfg.d_overload_reqs.max(1) as f64) * self.cfg.idle_ratio && !d_tpot_over;
+        let d_overload = self.cfg.d_overload_reqs.max(1) as f64;
+        let d_over = d_mean_reqs >= d_overload || d_tpot_over;
+        let d_idle = d_mean_reqs <= d_overload * self.cfg.idle_ratio && !d_tpot_over;
+        let d_tpot_headroom = self.cfg.tpot_donor_ratio > 0.0
+            && self.cfg.d_tpot_slo_ms > 0.0
+            && d_mean_tpot > 0.0
+            && d_mean_tpot <= self.cfg.d_tpot_slo_ms * self.cfg.tpot_donor_ratio
+            && d_live.len() > self.cfg.min_d
+            && (d_mean_reqs * (d_live.len() as f64) / ((d_live.len() - 1) as f64)) <= d_overload * 0.85;
+        let d_can_donate = d_idle || (d_tpot_headroom && !d_over);
 
-        if p_over && d_idle && d_live.len() > self.cfg.min_d {
+        if p_over && d_can_donate && d_live.len() > self.cfg.min_d {
             if self.last_rebind_epoch_s > 0
                 && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_for_dir("d_to_p"))
             {
@@ -390,6 +399,7 @@ mod tests {
             d_overload_reqs: 20,
             d_tpot_slo_ms: 25.0,
             idle_ratio: 0.35,
+            tpot_donor_ratio: 0.0,
         }
     }
 
@@ -500,5 +510,36 @@ mod tests {
         assert_eq!(ctrl.evaluate_tick(&d_heavy, 135), TidalAction::Noop("reverse_cooldown"));
         // After 24s escalated cooldown (t=148), allowed again.
         assert!(matches!(ctrl.evaluate_tick(&d_heavy, 148), TidalAction::StartDrain { .. }));
+    }
+
+    #[test]
+    fn test_tpot_headroom_donor_rebinds_safely_without_overloading_decode() {
+        let mut cfg = mk_cfg();
+        cfg.sustain_ticks = 1;
+        cfg.d_overload_reqs = 24;
+        cfg.d_tpot_slo_ms = 35.0;
+        cfg.tpot_donor_ratio = 0.72;
+        let mut ctrl = TidalController::new(cfg);
+        // Decode at 10 reqs/die (> idle_ratio 8.4) but TPOT=20ms (<= 25.2ms) -> projected 10*4/3=13.3 <= 20.4 -> donate!
+        let snap_ok = PoolSnapshot {
+            prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
+            decoders: vec![
+                slot(22210, 10, 100, 20.0), slot(22211, 10, 100, 20.0),
+                slot(22212, 10, 100, 20.0), slot(22213, 10, 100, 20.0),
+            ],
+        };
+        assert!(matches!(ctrl.evaluate_tick(&snap_ok, 100), TidalAction::StartDrain { from_role: "decode", to_role: "prefill", .. }));
+        // If TPOT is high (28ms > 25.2ms) OR projected load too high (18*3/2=27 > 20.4), must NOT donate!
+        let mut ctrl2 = TidalController::new(TidalConfig { tpot_donor_ratio: 0.72, d_overload_reqs: 24, d_tpot_slo_ms: 35.0, sustain_ticks: 1, ..mk_cfg() });
+        let snap_hot_tpot = PoolSnapshot {
+            prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
+            decoders: vec![slot(22210, 10, 100, 28.0), slot(22211, 10, 100, 28.0), slot(22212, 10, 100, 28.0)],
+        };
+        assert_eq!(ctrl2.evaluate_tick(&snap_hot_tpot, 100), TidalAction::Noop("balanced_or_both_busy"));
+        let snap_proj_over = PoolSnapshot {
+            prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
+            decoders: vec![slot(22210, 18, 100, 20.0), slot(22211, 18, 100, 20.0), slot(22212, 18, 100, 20.0)],
+        };
+        assert_eq!(ctrl2.evaluate_tick(&snap_proj_over, 101), TidalAction::Noop("balanced_or_both_busy"));
     }
 }
