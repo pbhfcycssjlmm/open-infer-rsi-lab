@@ -29,6 +29,7 @@ pub struct TidalConfig {
     pub cooldown_secs: u64,
     pub sustain_ticks: usize,
     pub drain_timeout_secs: u64,
+    pub drain_cooldown_mult: f64,
     pub p_overload_tokens: i64,
     pub d_overload_reqs: i64,
     pub d_tpot_slo_ms: f64,
@@ -141,9 +142,13 @@ impl TidalController {
         }
     }
 
-    /// Physical control-theory lower bound: effective cooldown >= max(configured, 4 * EMA(T_drain)).
+    /// Optional drain-time dynamic cooldown multiplier (`max(cooldown, mult * EMA(T_drain))`; 0.0 = honor configured cooldown).
     pub fn effective_cooldown_secs(&self) -> u64 {
-        let dyn_cd = (4.0 * self.ema_drain_secs).ceil() as u64;
+        let dyn_cd = if self.cfg.drain_cooldown_mult > 0.0 {
+            (self.cfg.drain_cooldown_mult * self.ema_drain_secs).ceil() as u64
+        } else {
+            0
+        };
         self.cfg.cooldown_secs.max(dyn_cd)
     }
 
@@ -380,6 +385,7 @@ mod tests {
             cooldown_secs: 15,
             sustain_ticks: 2,
             drain_timeout_secs: 20,
+            drain_cooldown_mult: 0.0,
             p_overload_tokens: 10_000,
             d_overload_reqs: 20,
             d_tpot_slo_ms: 25.0,

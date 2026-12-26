@@ -137,6 +137,9 @@ pub struct Args {
     pub auto_rebind_sustain_ticks: usize,
     #[arg(long, default_value_t = 20)]
     pub auto_rebind_drain_timeout_secs: u64,
+    /// Optional multiplier for drain-aware dynamic cooldown `max(cooldown, mult * EMA(T_drain))` (0.0 = off).
+    #[arg(long, default_value_t = 0.0)]
+    pub auto_rebind_drain_cooldown_mult: f64,
     #[arg(long, default_value_t = 12000)]
     pub auto_rebind_p_overload_tokens: i64,
     #[arg(long, default_value_t = 20)]
@@ -269,6 +272,7 @@ impl ResolvedConfig {
                 cooldown_secs: args.auto_rebind_cooldown_secs,
                 sustain_ticks: args.auto_rebind_sustain_ticks.max(1),
                 drain_timeout_secs: args.auto_rebind_drain_timeout_secs.max(1),
+                drain_cooldown_mult: args.auto_rebind_drain_cooldown_mult.max(0.0),
                 p_overload_tokens: args.auto_rebind_p_overload_tokens.max(1),
                 d_overload_reqs: args.auto_rebind_d_overload_reqs.max(1),
                 d_tpot_slo_ms: args.decode_tpot_slo_ms,
