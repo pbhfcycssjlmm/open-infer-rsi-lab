@@ -120,13 +120,20 @@ pub struct TidalController {
     cfg: TidalConfig,
     draining: Option<DrainingTarget>,
     last_rebind_epoch_s: u64,
+    ema_drain_secs: f64,
     need_p_ticks: usize,
     need_d_ticks: usize,
 }
 
 impl TidalController {
     pub fn new(cfg: TidalConfig) -> Self {
-        Self { cfg, draining: None, last_rebind_epoch_s: 0, need_p_ticks: 0, need_d_ticks: 0 }
+        Self { cfg, draining: None, last_rebind_epoch_s: 0, ema_drain_secs: 0.0, need_p_ticks: 0, need_d_ticks: 0 }
+    }
+
+    /// Physical control-theory lower bound: effective cooldown >= max(configured, 4 * EMA(T_drain)).
+    pub fn effective_cooldown_secs(&self) -> u64 {
+        let dyn_cd = (4.0 * self.ema_drain_secs).ceil() as u64;
+        self.cfg.cooldown_secs.max(dyn_cd)
     }
 
     fn is_swing_eligible(&self, host: &str, port: u16) -> bool {
@@ -155,6 +162,12 @@ impl TidalController {
                 return TidalAction::Noop("target_gone");
             };
             if slot.active_reqs <= 0 {
+                let drain_s = now_s.saturating_sub(target.started_epoch_s) as f64;
+                self.ema_drain_secs = if self.ema_drain_secs <= 0.0 {
+                    drain_s
+                } else {
+                    0.5 * self.ema_drain_secs + 0.5 * drain_s
+                };
                 self.draining = None;
                 self.last_rebind_epoch_s = now_s;
                 self.need_p_ticks = 0;
@@ -174,7 +187,7 @@ impl TidalController {
             }
             return TidalAction::Noop("draining_wait");
         }
-        if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(self.cfg.cooldown_secs) {
+        if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_secs()) {
             self.need_p_ticks = 0;
             self.need_d_ticks = 0;
             return TidalAction::Noop("cooldown");

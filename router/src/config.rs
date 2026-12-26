@@ -143,6 +143,12 @@ pub struct Args {
     pub auto_rebind_d_overload_reqs: i64,
     #[arg(long, default_value_t = 0.35)]
     pub auto_rebind_idle_ratio: f64,
+    /// Opt-in QoS admission shedding for `X-Priority: bulk|low` when mean active Prefill tokens exceed cap (0 = off).
+    #[arg(long, default_value_t = 0)]
+    pub admission_bulk_max_p_tokens: i64,
+    /// Opt-in QoS admission shedding for `X-Priority: bulk|low` when mean active Decode reqs exceed cap (0 = off).
+    #[arg(long, default_value_t = 0)]
+    pub admission_bulk_max_d_reqs: i64,
 }
 
 #[derive(Clone)]
@@ -186,6 +192,8 @@ pub struct ResolvedConfig {
     pub decode_token_stall_timeout_secs: u64,
     pub link_backoff_secs: u64,
     pub l2_hit_credit_weight: f64,
+    pub admission_bulk_max_p_tokens: i64,
+    pub admission_bulk_max_d_reqs: i64,
     pub tidal: TidalConfig,
 }
 
@@ -244,6 +252,8 @@ impl ResolvedConfig {
             decode_token_stall_timeout_secs: args.decode_token_stall_timeout_secs,
             link_backoff_secs: args.link_backoff_secs,
             l2_hit_credit_weight: args.l2_hit_credit_weight.clamp(0.0, 1.0),
+            admission_bulk_max_p_tokens: args.admission_bulk_max_p_tokens.max(0),
+            admission_bulk_max_d_reqs: args.admission_bulk_max_d_reqs.max(0),
             tidal: TidalConfig {
                 enabled: args.auto_rebind_enabled,
                 allow_all: args.auto_rebind_allow_all,

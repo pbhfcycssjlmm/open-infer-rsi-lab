@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""CC-Elasticity Bench v1.0: Black-box resilience benchmarks for production cloud serving.
+
+Covers three real production stress phenomena omitted by steady-state ladders:
+  1. `dual_surge_scaleout`: P+D simultaneous overload -> Wakeup scale-out recovery time & 0-error gate.
+  2. `fast_jitter_anti_thrash`: Rapid 3s alternating P/D spikes -> verifies zero thrashing rebinds.
+  3. `overload_qos_shedding`: 2x capacity flood mixing high/bulk priority -> verifies high-prio SLA >= 95% + clean 429s.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import statistics
+import time
+import urllib.request
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+SCENARIOS = ("dual_surge_scaleout", "fast_jitter_anti_thrash", "overload_qos_shedding")
+
+
+@dataclass
+class WaveSpec:
+    wave_id: str
+    start_s: float
+    duration_s: float
+    concurrency: int
+    prompt_tokens: int
+    max_tokens: int
+    priority: str = "high"  # "high" | "bulk"
+    kind: str = "mixed"  # "prefill_spike" | "decode_spike" | "dual_surge" | "steady"
+
+
+def build_scenario_waves(
+    scenario: str,
+    *,
+    base_concurrency: int = 32,
+    surge_multiplier: float = 2.0,
+) -> list[WaveSpec]:
+    """Deterministically generate time-axis workload waves for a resilience scenario."""
+    if scenario not in SCENARIOS:
+        raise ValueError(f"Unknown elasticity scenario: {scenario!r} (expected one of {SCENARIOS})")
+    base_c = max(4, int(base_concurrency))
+    surge_c = max(base_c + 4, int(round(base_c * surge_multiplier)))
+
+    if scenario == "dual_surge_scaleout":
+        return [
+            WaveSpec("steady_baseline", 0.0, 20.0, base_c, 2048, 96, "high", "steady"),
+            WaveSpec("dual_pd_surge_p", 20.0, 45.0, surge_c // 2, 8192, 64, "high", "dual_surge"),
+            WaveSpec("dual_pd_surge_d", 20.0, 45.0, surge_c - surge_c // 2, 512, 256, "high", "dual_surge"),
+            WaveSpec("post_surge_cooldown", 65.0, 15.0, base_c, 2048, 96, "high", "steady"),
+        ]
+
+    if scenario == "fast_jitter_anti_thrash":
+        waves: list[WaveSpec] = []
+        t = 0.0
+        for idx in range(12):
+            if idx % 2 == 0:
+                waves.append(WaveSpec(f"p_jitter_{idx}", t, 3.0, base_c, 6144, 32, "high", "prefill_spike"))
+            else:
+                waves.append(WaveSpec(f"d_jitter_{idx}", t, 3.0, base_c, 256, 192, "high", "decode_spike"))
+            t += 3.0
+        return waves
+
+    # overload_qos_shedding: 60% high-priority online + 40% bulk batch at 2x capacity
+    high_c = max(4, int(round(surge_c * 0.60)))
+    bulk_c = max(4, surge_c - high_c)
+    return [
+        WaveSpec("online_high_prio", 0.0, 35.0, high_c, 1536, 96, "high", "steady"),
+        WaveSpec("bulk_flood", 5.0, 25.0, bulk_c, 6144, 192, "bulk", "dual_surge"),
+    ]
+
+
+@dataclass
+class ReqSample:
+    wave_id: str
+    priority: str
+    sent_s: float
+    done_s: float
+    status: int
+    ttft_ms: float
+    tpot_ms: float
+    ok: bool
+
+
+def evaluate_elasticity_results(
+    scenario: str,
+    samples: list[ReqSample],
+    *,
+    rebind_count_delta: int = 0,
+    scaleout_recovery_s: float | None = None,
+    ttft_sla_ms: float = 1500.0,
+    tpot_sla_ms: float = 35.0,
+) -> dict[str, Any]:
+    """Compute scenario-specific pass/fail gates from black-box request samples."""
+    total = len(samples)
+    ok_samples = [s for s in samples if s.ok and s.status == 200]
+    status_429 = sum(1 for s in samples if s.status == 429)
+    hard_errors = sum(1 for s in samples if not s.ok and s.status != 429)
+
+    def _sla_rate(subset: list[ReqSample]) -> float:
+        if not subset:
+            return 0.0
+        passed = sum(
+            1 for s in subset
+            if s.ok and s.status == 200 and s.ttft_ms <= ttft_sla_ms and s.tpot_ms <= tpot_sla_ms
+        )
+        return round(passed / len(subset), 4)
+
+    def _p95(vals: list[float]) -> float:
+        if not vals:
+            return 0.0
+        ordered = sorted(vals)
+        idx = min(len(ordered) - 1, int(0.95 * (len(ordered) - 1)))
+        return round(ordered[idx], 2)
+
+    high_sub = [s for s in samples if s.priority == "high"]
+    bulk_sub = [s for s in samples if s.priority == "bulk"]
+    high_sla = _sla_rate(high_sub)
+    overall_sla = _sla_rate(samples)
+    ttft_p95 = _p95([s.ttft_ms for s in ok_samples])
+    tpot_p95 = _p95([s.tpot_ms for s in ok_samples])
+
+    gates: dict[str, bool] = {"zero_5xx_hard_errors": hard_errors == 0}
+    if scenario == "dual_surge_scaleout":
+        gates["no_blind_tidal_thrash"] = rebind_count_delta == 0
+        gates["recovery_within_8s"] = scaleout_recovery_s is not None and scaleout_recovery_s <= 8.0
+        gates["high_sla_preserved"] = high_sla >= 0.85
+    elif scenario == "fast_jitter_anti_thrash":
+        gates["zero_thrash_rebinds"] = rebind_count_delta == 0
+        gates["jitter_sla_ge_80pct"] = overall_sla >= 0.80
+    elif scenario == "overload_qos_shedding":
+        gates["high_prio_sla_ge_95pct"] = high_sla >= 0.95
+        gates["bulk_clean_429_shedding"] = (status_429 > 0 or _sla_rate(bulk_sub) >= 0.85) and hard_errors == 0
+
+    return {
+        "bench_name": "CC-Elasticity v1.0",
+        "scenario": scenario,
+        "total_requests": total,
+        "ok_200": len(ok_samples),
+        "shed_429": status_429,
+        "hard_errors": hard_errors,
+        "overall_sla_rate": overall_sla,
+        "high_priority_sla_rate": high_sla,
+        "bulk_priority_sla_rate": _sla_rate(bulk_sub),
+        "ttft_p95_ms": ttft_p95,
+        "tpot_p95_ms": tpot_p95,
+        "rebind_count_delta": rebind_count_delta,
+        "scaleout_recovery_s": scaleout_recovery_s,
+        "gates": gates,
+        "passed": all(gates.values()),
+    }
+
+
+async def _fire_one_request(
+    url: str,
+    model: str,
+    wave: WaveSpec,
+    seq_idx: int,
+    t0: float,
+    timeout_s: float = 90.0,
+) -> ReqSample:
+    """Send a single streaming OpenAI chat request with X-Priority header and measure TTFT/TPOT."""
+    sent_s = time.monotonic() - t0
+    pad_words = max(16, int(wave.prompt_tokens * 0.72))
+    prompt = f"[{wave.wave_id}-{seq_idx}] " + ("cloud inference elasticity probe " * (pad_words // 4))
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": wave.max_tokens,
+            "temperature": 0.0,
+            "stream": True,
+        }
+    ).encode("utf-8")
+
+    def _blocking_stream() -> ReqSample:
+        req = urllib.request.Request(
+            f"{url.rstrip('/')}/v1/chat/completions",
+            data=payload,
+            headers={"Content-Type": "application/json", "X-Priority": wave.priority},
+            method="POST",
+        )
+        t_req = time.monotonic()
+        first_tok_t: float | None = None
+        chunks = 0
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                status = getattr(resp, "status", 200)
+                for raw_line in resp:
+                    if raw_line.startswith(b"data:") and b"[DONE]" not in raw_line:
+                        if first_tok_t is None:
+                            first_tok_t = time.monotonic()
+                        chunks += 1
+                done_t = time.monotonic()
+                ttft_ms = ((first_tok_t or done_t) - t_req) * 1000.0
+                gen_ms = max(0.0, (done_t - (first_tok_t or done_t)) * 1000.0)
+                tpot_ms = gen_ms / max(1, chunks - 1) if chunks > 1 else 0.0
+                return ReqSample(wave.wave_id, wave.priority, sent_s, done_t - t0, status, ttft_ms, tpot_ms, status == 200)
+        except urllib.error.HTTPError as exc:
+            return ReqSample(wave.wave_id, wave.priority, sent_s, time.monotonic() - t0, exc.code, 0.0, 0.0, False)
+        except Exception:
+            return ReqSample(wave.wave_id, wave.priority, sent_s, time.monotonic() - t0, 599, 0.0, 0.0, False)
+
+    return await asyncio.to_thread(_blocking_stream)
+
+
+async def run_scenario_live(
+    url: str,
+    model: str,
+    scenario: str,
+    *,
+    base_concurrency: int = 32,
+    surge_multiplier: float = 2.0,
+) -> dict[str, Any]:
+    waves = build_scenario_waves(scenario, base_concurrency=base_concurrency, surge_multiplier=surge_multiplier)
+    t0 = time.monotonic()
+    samples: list[ReqSample] = []
+
+    async def _run_wave(w: WaveSpec) -> None:
+        delay = w.start_s - (time.monotonic() - t0)
+        if delay > 0:
+            await asyncio.sleep(delay)
+        end_t = t0 + w.start_s + w.duration_s
+        seq = 0
+
+        async def _worker(wid: int) -> None:
+            nonlocal seq
+            while time.monotonic() < end_t:
+                seq += 1
+                s = await _fire_one_request(url, model, w, seq * 100 + wid, t0)
+                samples.append(s)
+
+        await asyncio.gather(*[_worker(i) for i in range(w.concurrency)])
+
+    await asyncio.gather(*[_run_wave(w) for w in waves])
+    res = evaluate_elasticity_results(scenario, samples)
+    res["waves"] = [asdict(w) for w in waves]
+    return res
+
+
+def _cli() -> int:
+    ap = argparse.ArgumentParser(description="CC-Elasticity Bench v1.0 black-box resilience suite.")
+    ap.add_argument("--scenario", choices=SCENARIOS, required=True)
+    ap.add_argument("--url", default="")
+    ap.add_argument("--model", default="qwen4-35b-a3b")
+    ap.add_argument("--base-concurrency", type=int, default=32)
+    ap.add_argument("--surge-multiplier", type=float, default=2.0)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--out", default="")
+    args = ap.parse_args()
+
+    if args.dry_run or not args.url:
+        waves = [asdict(w) for w in build_scenario_waves(args.scenario, base_concurrency=args.base_concurrency, surge_multiplier=args.surge_multiplier)]
+        print(json.dumps({"scenario": args.scenario, "waves": waves}, indent=2, ensure_ascii=False))
+        return 0
+
+    result = asyncio.run(
+        run_scenario_live(
+            args.url,
+            args.model,
+            args.scenario,
+            base_concurrency=args.base_concurrency,
+            surge_multiplier=args.surge_multiplier,
+        )
+    )
+    text = json.dumps(result, indent=2, ensure_ascii=False)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())

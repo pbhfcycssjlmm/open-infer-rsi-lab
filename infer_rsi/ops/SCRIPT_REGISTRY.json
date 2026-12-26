@@ -248,6 +248,23 @@
         "runtime"
       ],
       "sunset_condition": "Active daily upstream image discovery, smoke-status tracking, and 4-guardrail stale-image pruning planner."
+    },
+    "cc_elasticity_bench": {
+      "path": "infer_rsi/bench/elasticity_bench.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.elasticity_bench",
+      "category": "elasticity_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "scenario",
+        "url",
+        "model",
+        "base_concurrency",
+        "surge_multiplier",
+        "dry_run",
+        "out"
+      ],
+      "sunset_condition": "Active Tier-4 black-box elasticity benchmark (dual-surge Wakeup scale-out, fast-jitter anti-thrash, and QoS 429 shedding)."
     }
   }
 }

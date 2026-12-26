@@ -208,6 +208,29 @@ pub fn validate_pd_request_constraints(obj: &serde_json::Map<String, Value>) -> 
     Ok(())
 }
 
+/// Opt-in QoS admission shedding: protect high-priority online SLA during overload by returning
+/// HTTP 429 + Retry-After to `X-Priority: bulk|low` requests when P or D queue exceeds threshold.
+pub fn should_shed_bulk_request(
+    headers: &HeaderMap,
+    p_mean_tokens: f64,
+    d_mean_reqs: f64,
+    max_p_tokens: i64,
+    max_d_reqs: i64,
+) -> bool {
+    if max_p_tokens <= 0 && max_d_reqs <= 0 {
+        return false;
+    }
+    let prio = headers
+        .get("x-priority")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
+    if !matches!(prio.as_deref(), Some("bulk") | Some("low")) {
+        return false;
+    }
+    (max_p_tokens > 0 && p_mean_tokens >= max_p_tokens as f64)
+        || (max_d_reqs > 0 && d_mean_reqs >= max_d_reqs as f64)
+}
+
 /// Build an exclusion mask removing a failed Prefill slot for one-shot connect-error failover.
 pub fn mask_excluding_slot(live: SlotMask, failed_slot: usize) -> Option<SlotMask> {
     let mut m = live;
@@ -244,6 +267,30 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             Json(json!({"error": {"message": msg, "type": "invalid_request_error", "code": code}})),
         )
             .into_response();
+    }
+    if st.cfg.admission_bulk_max_p_tokens > 0 || st.cfg.admission_bulk_max_d_reqs > 0 {
+        let mut p_cnt = 0usize;
+        let mut p_tok = 0i64;
+        st.p_pool.core.snapshot_live_mask().for_each_set(|s| {
+            p_cnt += 1;
+            p_tok += st.p_pool.core.slot_metrics(s as u16).active_tokens.load(Ordering::Relaxed).max(0);
+        });
+        let mut d_cnt = 0usize;
+        let mut d_req = 0i64;
+        st.d_pool.core.snapshot_live_mask().for_each_set(|s| {
+            d_cnt += 1;
+            d_req += st.d_pool.core.slot_metrics(s as u16).active_reqs.load(Ordering::Relaxed).max(0);
+        });
+        let p_mean = if p_cnt == 0 { 0.0 } else { p_tok as f64 / p_cnt as f64 };
+        let d_mean = if d_cnt == 0 { 0.0 } else { d_req as f64 / d_cnt as f64 };
+        if should_shed_bulk_request(&headers, p_mean, d_mean, st.cfg.admission_bulk_max_p_tokens, st.cfg.admission_bulk_max_d_reqs) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(header::RETRY_AFTER, "2")],
+                Json(json!({"error": {"message": "Cluster overloaded; bulk request shed to protect online SLA.", "type": "rate_limit_error", "code": "admission_bulk_shed"}})),
+            )
+                .into_response();
+        }
     }
 
     let is_stream = obj.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -763,5 +810,14 @@ mod tests {
         let fallback = mask_excluding_slot(live, 0).expect("slot 2 must remain");
         assert!(!fallback.test(0) && fallback.test(2));
         assert!(mask_excluding_slot(fallback, 2).is_none());
+
+        // QoS bulk admission shedding protects high-priority traffic while shedding bulk under overload
+        let mut h_bulk = HeaderMap::new();
+        h_bulk.insert("x-priority", "bulk".parse().unwrap());
+        let mut h_high = HeaderMap::new();
+        h_high.insert("x-priority", "high".parse().unwrap());
+        assert!(should_shed_bulk_request(&h_bulk, 9000.0, 10.0, 8000, 32));
+        assert!(!should_shed_bulk_request(&h_high, 9000.0, 40.0, 8000, 32));
+        assert!(!should_shed_bulk_request(&h_bulk, 4000.0, 10.0, 8000, 32));
     }
 }
