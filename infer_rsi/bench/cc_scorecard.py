@@ -46,6 +46,36 @@ DIM_WEIGHTS: dict[str, float] = {
     "efficiency": 0.15,
 }
 
+# Transparent default relative per-die hardware TCO multipliers (H800 = 1.00x baseline).
+# Customers can override these live in the Chuxin UI sliders with their own contract pricing.
+DEFAULT_HW_RELATIVE_COST: dict[str, float] = {
+    "nvidia_h800_141g_8die": 1.00,
+    "atlas_a5_950dt_8die": 0.55,
+    "atlas_a3_910c_8die": 0.35,
+}
+
+# Three unified, hardware-agnostic commercial SLA evaluation profiles:
+#   - `standard`: frozen CC-Bench v2.1 per-request measured SLA & 60/25/15 weights.
+#   - `ultra_low_latency`: tight 15ms TPOT P95 cockpit/voice tier via continuous factor min(1, (15/tpot_p95)^2).
+#   - `economy_throughput`: batch/TCO priority weights (35/40/25) highlighting Goodput/TCO & tok/MW without inflating SLA.
+SLA_PROFILES: dict[str, dict[str, Any]] = {
+    "standard": {
+        "name_zh": "标准在线（默认 · 冻结实测）",
+        "tpot_strict_ms": None,
+        "weights": {"sla": 0.60, "throughput": 0.25, "efficiency": 0.15},
+    },
+    "ultra_low_latency": {
+        "name_zh": "极速交互（TPOT ≤ 15ms · 座舱/语音）",
+        "tpot_strict_ms": 15.0,
+        "weights": {"sla": 0.60, "throughput": 0.25, "efficiency": 0.15},
+    },
+    "economy_throughput": {
+        "name_zh": "绿色高吞吐（批量/TCO · 35/40/25）",
+        "tpot_strict_ms": None,
+        "weights": {"sla": 0.35, "throughput": 0.40, "efficiency": 0.25},
+    },
+}
+
 GRADE_BANDS: tuple[tuple[float, str], ...] = (
     (90.0, "S"),
     (80.0, "A"),
@@ -141,9 +171,21 @@ def _fmt1(v: float) -> str:
     return str(Decimal(str(v)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
-def score_sla(m: SubMeasurement) -> float:
+def tpot_profile_factor(m: SubMeasurement, sla_profile: str = "standard") -> float:
+    """Hardware-agnostic P95 TPOT compliance factor in (0, 1] for strict low-latency tiers."""
+    prof = SLA_PROFILES.get(sla_profile)
+    if prof is None:
+        raise ValueError(f"Unknown sla_profile: {sla_profile!r} (expected one of {tuple(SLA_PROFILES)})")
+    limit = prof["tpot_strict_ms"]
+    if limit is None or m.tpot_p95_ms <= 0.0 or m.tpot_p95_ms <= limit:
+        return 1.0
+    ratio = limit / m.tpot_p95_ms
+    return max(0.0, min(1.0, ratio * ratio))
+
+
+def score_sla(m: SubMeasurement, *, sla_profile: str = "standard") -> float:
     """SLA pass rate (0-100). Errors, dropped packets & degenerate outputs fail SLA."""
-    return _clamp(m.sla_pass_rate * 100.0)
+    return _clamp(m.sla_pass_rate * tpot_profile_factor(m, sla_profile) * 100.0)
 
 
 def _half_sat(val: float, ref: float) -> float:
@@ -159,9 +201,12 @@ def score_throughput(
     a: Anchor | None = None,
     *,
     peer_max_per_die: float | None = None,
+    sla_profile: str = "standard",
+    hw_cost_factor: float = 1.0,
 ) -> float:
-    """Pillar 2 (25%): per-die Goodput. Best-in-leaderboard=100 when peer_max_per_die given."""
-    per_die = m.effective_goodput_qps / max(int(m.num_dies), 1)
+    """Pillar 2: per-die (or per-TCO-unit) Goodput. Best-in-leaderboard=100 when peer_max_per_die given."""
+    cost = max(float(hw_cost_factor), 1e-6)
+    per_die = (m.effective_goodput_qps / max(int(m.num_dies), 1)) * tpot_profile_factor(m, sla_profile) / cost
     if peer_max_per_die is not None:
         return _clamp(per_die / peer_max_per_die * 100.0) if peer_max_per_die > 0 else 0.0
     ref = a.ref_goodput_qps if (a is not None and a.calibrated and a.ref_goodput_qps > 0) else sub.ref_goodput_per_die
@@ -200,20 +245,32 @@ def score_subdataset(
     *,
     peer_max_per_die: float | None = None,
     peer_max_tok_per_mw: float | None = None,
+    sla_profile: str = "standard",
+    hw_cost_factor: float = 1.0,
 ) -> dict[str, Any]:
     """Score one commercial sub-dataset across the 3 orthogonal business pillars."""
     if sub.sub_id != m.sub_id:
         raise ValueError(f"sub_id mismatch: {sub.sub_id!r} vs {m.sub_id!r}")
+    weights = SLA_PROFILES[sla_profile]["weights"]
     eff = score_efficiency(m, sub, anchor, peer_max_tok_per_mw=peer_max_tok_per_mw)
     dims: dict[str, float | None] = {
-        "sla": score_sla(m),
-        "throughput": score_throughput(m, sub, anchor, peer_max_per_die=peer_max_per_die),
+        "sla": score_sla(m, sla_profile=sla_profile),
+        "throughput": score_throughput(
+            m,
+            sub,
+            anchor,
+            peer_max_per_die=peer_max_per_die,
+            sla_profile=sla_profile,
+            hw_cost_factor=hw_cost_factor,
+        ),
         "efficiency": eff,
     }
     active = {k: v for k, v in dims.items() if v is not None}
-    wsum = sum(DIM_WEIGHTS[k] for k in active)
-    weighted = sum(DIM_WEIGHTS[k] * v for k, v in active.items()) / wsum
+    wsum = sum(weights[k] for k in active)
+    weighted = sum(weights[k] * v for k, v in active.items()) / wsum
     conf = confidence_for(m)
+    cost = max(float(hw_cost_factor), 1e-6)
+    gp_die = m.effective_goodput_qps / max(int(m.num_dies), 1)
     return {
         "sub_id": sub.sub_id,
         "name_zh": sub.name_zh,
@@ -224,7 +281,8 @@ def score_subdataset(
         "data_source_type": sub.data_source_type,
         "drilldown_tech_bench": sub.drilldown_tech_bench,
         "dimensions": dims,
-        "goodput_per_die": round(m.effective_goodput_qps / max(int(m.num_dies), 1), 4),
+        "goodput_per_die": round(gp_die, 4),
+        "goodput_per_tco": round(gp_die * tpot_profile_factor(m, sla_profile) / cost, 4),
         "sub_score": round(weighted, 2),
         "grade": grade_for(weighted),
         "confidence": conf,
@@ -260,15 +318,20 @@ def build_scorecard(
     hardware_profile: str,
     service_label: str,
     peer_max_by_sub: dict[str, tuple[float, float]] | None = None,
+    sla_profile: str = "standard",
+    hw_cost_factor: float = 1.0,
 ) -> dict[str, Any]:
     """Aggregate commercial sub-dataset scores into one composite index + multi-dim report.
 
-    When `peer_max_by_sub` is supplied (`{sub_id: (max_goodput_per_die, max_tok_per_mw)}`),
+    When `peer_max_by_sub` is supplied (`{sub_id: (max_goodput_metric, max_tok_per_mw)}`),
     throughput and efficiency are normalized dynamically against the best-in-leaderboard
     entry (= 100.0).
     """
     if not subs:
         raise ValueError("subs must not be empty")
+    if sla_profile not in SLA_PROFILES:
+        raise ValueError(f"Unknown sla_profile: {sla_profile!r}")
+    weights = SLA_PROFILES[sla_profile]["weights"]
     meas_by_id = {m.sub_id: m for m in measurements}
     anchor_by_key = {(a.sub_id, a.hardware_profile): a for a in (anchors or [])}
     missing = [s.sub_id for s in subs if s.sub_id not in meas_by_id]
@@ -280,7 +343,17 @@ def build_scorecard(
         m = meas_by_id[s.sub_id]
         anchor = anchor_by_key.get((s.sub_id, hardware_profile))
         p_g, p_e = peer_max_by_sub[s.sub_id] if (peer_max_by_sub and s.sub_id in peer_max_by_sub) else (None, None)
-        rows.append(score_subdataset(s, m, anchor, peer_max_per_die=p_g, peer_max_tok_per_mw=p_e))
+        rows.append(
+            score_subdataset(
+                s,
+                m,
+                anchor,
+                peer_max_per_die=p_g,
+                peer_max_tok_per_mw=p_e,
+                sla_profile=sla_profile,
+                hw_cost_factor=hw_cost_factor,
+            )
+        )
 
     dsum = sum(r["difficulty"] for r in rows)
     if dsum <= 0:
@@ -298,7 +371,7 @@ def build_scorecard(
                 "score": None,
                 "grade": "—",
                 "verdict_zh": _dim_verdict_zh(dim, None, rows),
-                "weight": DIM_WEIGHTS[dim],
+                "weight": weights[dim],
             }
             continue
         w = sum(d for d, _ in vals)
@@ -308,7 +381,7 @@ def build_scorecard(
             "score": dim_score,
             "grade": grade_for(dim_score),
             "verdict_zh": _dim_verdict_zh(dim, dim_score, rows),
-            "weight": DIM_WEIGHTS[dim],
+            "weight": weights[dim],
         }
 
     weakest = min(rows, key=lambda r: r["sub_score"])
@@ -360,15 +433,21 @@ def build_scorecard(
 def build_leaderboard(
     subs: list[SubDataset],
     entries: list[dict[str, Any]],
+    *,
+    sla_profile: str = "standard",
+    hw_cost_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Score multiple services/stages together with per-subdataset best-in-class = 100.
 
     Each item in `entries` must contain:
       `entry_id`, `service_label`, `hardware_profile`, `measurements` (list[SubMeasurement]).
-    Returns ranked cards + stacked bars + the per-subdataset benchmark leaders.
+    Optional `hw_cost_map` normalizes Goodput per TCO unit (`goodput_per_die / cost_factor`),
+    and `sla_profile` selects `standard`, `ultra_low_latency` (15ms TPOT), or `economy_throughput`.
     """
     if not entries:
         raise ValueError("entries must not be empty")
+    if sla_profile not in SLA_PROFILES:
+        raise ValueError(f"Unknown sla_profile: {sla_profile!r}")
     peer_max: dict[str, tuple[float, float]] = {}
     leaders: dict[str, dict[str, Any]] = {}
     for s in subs:
@@ -378,7 +457,8 @@ def build_leaderboard(
             m = next((x for x in ent["measurements"] if x.sub_id == s.sub_id), None)
             if m is None:
                 continue
-            g = m.effective_goodput_qps / max(int(m.num_dies), 1)
+            cost = max(float((hw_cost_map or {}).get(ent["hardware_profile"], 1.0)), 1e-6)
+            g = (m.effective_goodput_qps / max(int(m.num_dies), 1)) * tpot_profile_factor(m, sla_profile) / cost
             if g > best_g:
                 best_g, best_g_id = g, ent["entry_id"]
             if m.tok_per_mw > best_e:
@@ -392,14 +472,18 @@ def build_leaderboard(
         }
     cards: list[dict[str, Any]] = []
     for ent in entries:
+        cost = max(float((hw_cost_map or {}).get(ent["hardware_profile"], 1.0)), 1e-6)
         card = build_scorecard(
             subs,
             ent["measurements"],
             hardware_profile=ent["hardware_profile"],
             service_label=ent["service_label"],
             peer_max_by_sub=peer_max,
+            sla_profile=sla_profile,
+            hw_cost_factor=cost,
         )
         card["entry_id"] = ent["entry_id"]
+        card["hw_cost_factor"] = round(cost, 3)
         card["stacked_bar"] = build_stacked_bar(card)
         cards.append(card)
     cards.sort(key=lambda c: c["composite_score"], reverse=True)
@@ -408,7 +492,9 @@ def build_leaderboard(
     return {
         "schema_version": SCORECARD_SCHEMA_VERSION,
         "dataset_id": DATASET_ID,
-        "normalization_mode": "leaderboard_best_100",
+        "normalization_mode": "leaderboard_best_100_tco" if hw_cost_map else "leaderboard_best_100",
+        "sla_profile": sla_profile,
+        "hw_cost_map": dict(hw_cost_map) if hw_cost_map else None,
         "entry_count": len(cards),
         "leaders": leaders,
         "entries": cards,

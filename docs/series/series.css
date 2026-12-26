@@ -267,8 +267,8 @@ td.ref { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
   display: flex; justify-content: space-between; align-items: baseline;
   gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--ink);
 }
-.sc-lb-name { font-weight: 700; }
-.sc-lb-meta { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+.sc-lb-name { font-weight: 700; min-width: 0; }
+.sc-lb-meta { font-size: 11.5px; color: var(--muted); font-family: var(--mono); white-space: nowrap; flex-shrink: 0; }
 .sc-sub-tbl th, .sc-sub-tbl td { padding: 7px 9px; font-size: 12px; }
 .sc-sub-tbl td.num { font-size: 11.5px; }
 .sc-bar-label {
@@ -326,3 +326,45 @@ td.ref { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
   font-size: 12.5px; line-height: 1.65; color: var(--ink-soft);
 }
 .scope-note strong { color: var(--ink); }
+
+/* ---- commercial valuation (TCO) & unified 3-tier SLA controls ---- */
+.sc-biz-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 14px; margin: 10px 0 12px; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.sc-biz-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-biz-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.sc-val-btn, .sc-sla-btn {
+  appearance: none; border: 1px solid var(--line-strong); background: var(--surface);
+  color: var(--ink-soft); font-size: 12px; font-weight: 600; padding: 4px 10px;
+  border-radius: 6px; cursor: pointer; transition: all 0.15s;
+}
+.sc-val-btn:hover, .sc-sla-btn:hover { border-color: var(--navy); color: var(--ink); }
+.sc-val-btn.active { background: var(--teal); color: #fff; border-color: var(--teal); }
+.sc-sla-btn.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+.sc-tco-panel {
+  display: none; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  margin: 0 0 12px; padding: 10px 14px; border-radius: 8px;
+  background: var(--teal-soft); border: 1px solid rgba(15, 118, 110, 0.28);
+  font-size: 12px; color: var(--ink-soft);
+}
+.sc-tco-panel.open { display: flex; }
+.sc-tco-item { display: flex; align-items: center; gap: 7px; }
+.sc-tco-item label { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.sc-tco-item input[type="range"] { width: 92px; accent-color: var(--teal); cursor: pointer; }
+.sc-tco-val { font-family: var(--mono); font-weight: 700; color: var(--teal); min-width: 38px; }
+.sc-tco-reset {
+  appearance: none; border: 1px solid rgba(15, 118, 110, 0.4); background: #fff;
+  color: var(--teal); font-size: 11.5px; font-weight: 600; padding: 3px 9px;
+  border-radius: 5px; cursor: pointer; margin-left: auto;
+}
+.sc-tco-reset:hover { background: var(--teal); color: #fff; }
+.sc-tco-note { width: 100%; font-size: 11.5px; color: var(--ink-soft); line-height: 1.5; }
+.sc-ratio-win { color: var(--teal); font-weight: 700; }
+.sc-ratio-ref { color: var(--muted); }
+.sc-pill-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; font-family: var(--mono);
+  background: var(--teal-soft); color: var(--teal); border: 1px solid rgba(15, 118, 110, 0.25);
+}

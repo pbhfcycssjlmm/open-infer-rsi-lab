@@ -182,6 +182,43 @@ class TestScorecard(unittest.TestCase):
         self.assertEqual(_fmt1(81.25), "81.3")
         self.assertEqual(_fmt1(95.05), "95.1")
 
+    def test_tco_cost_map_and_ultra_low_latency_profile_re_rank_fairly(self) -> None:
+        from infer_rsi.bench.cc_scorecard import DEFAULT_HW_RELATIVE_COST, build_leaderboard
+
+        def mk_ms(hw: str, qps: float, tpot: float, mw: float) -> list[SubMeasurement]:
+            return [
+                SubMeasurement(
+                    sub_id=s.sub_id,
+                    hardware_profile=hw,
+                    offered_qps=qps,
+                    effective_goodput_qps=qps,
+                    sla_pass_rate=0.95,
+                    ttft_p95_ms=700.0,
+                    tpot_p95_ms=tpot,
+                    tok_per_mw=mw,
+                    errors=0,
+                    total_requests=100,
+                    num_dies=8,
+                )
+                for s in COMPOSITE_LADDER
+            ]
+
+        entries = [
+            {"entry_id": "h800", "service_label": "H800", "hardware_profile": "nvidia_h800_141g_8die", "measurements": mk_ms("nvidia_h800_141g_8die", 48.0, 22.0, 2_000_000.0)},
+            {"entry_id": "a5", "service_label": "A5", "hardware_profile": "atlas_a5_950dt_8die", "measurements": mk_ms("atlas_a5_950dt_8die", 40.0, 11.5, 1_500_000.0)},
+        ]
+        # Pure performance standard: H800 leads slightly on raw QPS & MW
+        perf = build_leaderboard(COMPOSITE_LADDER, entries)
+        self.assertEqual(perf["entries"][0]["entry_id"], "h800")
+        # TCO cost-performance (A5 = 0.55x H800): A5 leads on Goodput/TCO!
+        tco = build_leaderboard(COMPOSITE_LADDER, entries, hw_cost_map=DEFAULT_HW_RELATIVE_COST)
+        self.assertEqual(tco["entries"][0]["entry_id"], "a5")
+        self.assertGreater(tco["entries"][0]["subdatasets"][0]["goodput_per_tco"], tco["entries"][1]["subdatasets"][0]["goodput_per_tco"])
+        # Ultra-low-latency (TPOT <= 15ms) pure performance: A5 (11.5ms) beats H800 (22ms) with zero price discount!
+        ull = build_leaderboard(COMPOSITE_LADDER, entries, sla_profile="ultra_low_latency")
+        self.assertEqual(ull["entries"][0]["entry_id"], "a5")
+        self.assertGreater(ull["entries"][0]["dimensions"]["sla"]["score"], ull["entries"][1]["dimensions"]["sla"]["score"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,40 @@
             </div>
           </div>
         </div>
+        <div class="sc-biz-bar" aria-label="商业估值与业务 SLA 视角切换">
+          <div class="sc-biz-group" id="sc-val-toggle" role="group" aria-label="切换纯性能或单位成本性价比视角">
+            <span class="sc-biz-label">对比视角：</span>
+            <button type="button" class="sc-val-btn active" data-sc-val="perf">绝对性能榜（单卡）</button>
+            <button type="button" class="sc-val-btn" data-sc-val="tco">商业性价比榜（单位 TCO）</button>
+          </div>
+          <div class="sc-biz-group" id="sc-sla-toggle" role="group" aria-label="切换统一业务 SLA 档位">
+            <span class="sc-biz-label">统一业务 SLA：</span>
+            <button type="button" class="sc-sla-btn active" data-sc-sla="standard">标准在线（默认）</button>
+            <button type="button" class="sc-sla-btn" data-sc-sla="ultra_low_latency">极速交互（TPOT≤15ms）</button>
+            <button type="button" class="sc-sla-btn" data-sc-sla="economy_throughput">绿色高吞吐（35/40/25）</button>
+          </div>
+        </div>
+        <div class="sc-tco-panel" id="sc-tco-panel" aria-label="硬件相对单价自定义滑块">
+          <div class="sc-tco-item">
+            <label for="tco-h800">H800 (141GB)</label>
+            <input type="range" id="tco-h800" min="0.50" max="2.00" step="0.05" value="1.00">
+            <span class="sc-tco-val" id="tco-h800-v">1.00×</span>
+          </div>
+          <div class="sc-tco-item">
+            <label for="tco-a5">Atlas A5 (950DT)</label>
+            <input type="range" id="tco-a5" min="0.25" max="1.50" step="0.05" value="0.55">
+            <span class="sc-tco-val" id="tco-a5-v">0.55×</span>
+          </div>
+          <div class="sc-tco-item">
+            <label for="tco-a3">Atlas A3 (910C)</label>
+            <input type="range" id="tco-a3" min="0.15" max="1.20" step="0.05" value="0.35">
+            <span class="sc-tco-val" id="tco-a3-v">0.35×</span>
+          </div>
+          <button type="button" class="sc-tco-reset" id="sc-tco-reset">重置默认比价</button>
+          <div class="sc-tco-note">
+            <strong>透明 TCO 口径：</strong>吞吐维度按 <code>每单位算力成本有效吞吐 = 单卡 SLA 达标 QPS / 相对单价系数</code> 动态归一化（同硬件纵比完全不受单价影响；跨硬件横比可自由拖动滑块填入你的真实采购/云租单价实时重算）。
+          </div>
+        </div>
         <div class="scope-note" id="fig4-scope"></div>
         <div class="figure-sub" id="fig4-sub"></div>
 
@@ -89,7 +123,7 @@
           <span class="run-pill" data-run-id="a3_v21_s2_c48">a3_v21_s2_c48</span>
           <span class="run-pill" data-run-id="a3_v21_s3_c48">a3_v21_s3_c48</span>
           <span class="run-pill" data-run-id="a3_v21_s4_c48">a3_v21_s4_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s5_v2_tidal_zipf033_c48">a3_v21_s5_v2_tidal_zipf033_c48</span>
+          <span class="run-pill" data-run-id="a3_v21_s5_v5_c48_adaptive_rev">a3_v21_s5_v5_c48_adaptive_rev</span>
           <span class="run-pill" data-run-id="a3_v21_s1_dp8_stock_c64">a3_v21_s1_dp8_stock_c64</span>
           <span class="run-pill" data-run-id="a3_v21_s2_5p3d_stock_rust_stock_c64">a3_v21_s2_5p3d_stock_rust_stock_c64</span>
           <span class="run-pill" data-run-id="a3_v21_s3_5p3d_opt_rust_stock_c64">a3_v21_s3_5p3d_opt_rust_stock_c64</span>
@@ -101,19 +135,19 @@
         </div>
 
         <figcaption class="figure-cap">
-          <strong>评分规则：</strong>从三个业务维度综合评估服务能力——<strong>SLA 达标率（60%）</strong>衡量满足该场景首字与吐字时延标准的达标比例；<strong>单卡并发承载（25%）</strong>衡量在满足 SLA 前提下每张加速卡每秒承载的有效请求数；<strong>物理能效（15%）</strong>衡量每兆瓦实际功耗产出的有效输出量（<code>tok/MW</code>）。8 个商业子数据集由易到难加权汇总为 0–100 分，同榜多方案对比时单卡承载与能效以全榜最优实测为 100 分动态归一化；置信度单独标示，不影响分值。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
+          <strong>评分规则与双商业视角：</strong>从三个正交维度综合评估服务能力——<strong>SLA 达标率（标准/极速 60%、高吞吐 35%）</strong>、<strong>单卡或单位 TCO 有效承载（25% / 40%）</strong>与<strong>物理能效（<code>tok/MW</code>，15% / 25%）</strong>。顶部支持一键切换<strong>「绝对性能榜 ⇄ 商业性价比榜（客户可拖动 H800 / A5 / A3 单价滑块实时重算）」</strong>以及三档<strong>所有硬件共用同一把尺子的统一业务 SLA</strong>（标准在线默认冻结实测 / 极速交互按实测 <code>TPOT95</code> 相对 <code>15ms</code> 连续折算 / 绿色高吞吐 35-40-25 权重，绝不按硬件双标放水，也绝不虚增单请求实测值）。同榜对比时有效承载与物理能效以全榜最优实测 = 100 动态归一化；置信度单独标示。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
         </figcaption>
       </figure>
     </div>
 
     <div class="prose">
       <div class="reflect-box">
-        <h4>如何看懂图 1 的 5 阶纯 Rust 零混杂消融因果链（CC-Bench v2.1 逐轮冷隔离实测）</h4>
+        <h4>如何看懂图 1 的 5 阶纯 Rust 零混杂消融因果链与商业选型结论（CC-Bench v2.1 + CC-Elasticity v1.0 实测）</h4>
         <ul>
           <li><strong>评测防污染升级（<code>CC-Bench v2.1</code>）</strong>：为彻底根除多轮前缀缓存跨轮串扰与跨语言代理运行时混杂，全量数据均升级为 <code>CC-Bench v2.1</code>（逐轮冷隔离盐值 + 全宽潮汐相变 + 同一纯 Rust 路由二进制 <code>rsi-pd-router</code> 仅切换调度策略），并在 Atlas A5、Atlas A3 与 NVIDIA 8×H800 三代硬件统一对齐 <code>CG ON + MTP=2 + max-model-len=32768</code>。</li>
-          <li><strong>步 1 → 步 2（A5 <code>31.99 D → 75.24 B</code>，+43.25 分；A3 <code>c=64</code> <code>43.74 D → 69.09 C</code>，+25.35 分；全量 0 错）：纯 PD 分离破除共址头阻。</strong>8 卡共址态下长预填充严重挤压短解码尾延迟，切至原生 <code>5P+3D</code> 即可打破排队墙。</li>
-          <li><strong>步 2 → 步 3（A5 <code>75.24 → 76.35 B</code>，物理能效 <code>86.2 → 95.4</code>；A3 <code>c=64</code> <code>69.09 C → 73.14 B</code>，+4.05 分、8/8 子集全胜）：算子与框架层优化兑现真红利。</strong>PD 破墙后瓶颈回归算子与显存带宽，阶段一持久算子（<code>#28171</code>）、QSA 片上刷新（<code>#28296</code>）、纯 P 跳过冗余 MTP（<code>#26666</code>）与 NZ2 优化全面释放，在 A5 各项主力子集提速 <strong>+9.3%–16.6%</strong>、A3 <code>c=64</code> 多模态提速 <strong>+36.4%</strong>。</li>
-          <li><strong>步 3 → 步 4 → 步 5（A5 单机型 <code>75.63 B → 76.30 B → 85.59 A (medium)</code>，统一标尺 <code>73.55 B</code>；A3 <code>c=48</code> <code>78.08 B</code>、<code>c=64</code> <code>75.14 B</code>）：纯 Rust <code>SR-BRing</code>（Zipf <code>0.33/0.22</code> 精准热点扇出）与双代闭环自动潮汐转岗实现全维度登顶。</strong>在 A5 叠满 TPOT 门控闭环自动潮汐与 <code>0.33/0.22</code> 精准扇出后，4,896 题全 <strong>0 错</strong> 拿到 <strong>85.59 A（medium，三项维度全第一，较原生 PD +11.13 分）</strong>：<code>basic_short_chat 99.5% / 49.04 QPS</code>、<code>adv_multimodal 98.8% / 41.86 QPS</code>、<code>high_hotspot_skew 50.7% / 14.05 QPS</code>、<code>high_mixed_interference 89.1% / 26.00 QPS</code>、<code>high_tidal_phase_shift 52.7% / 9.51 QPS（3.52× 原生 PD）</code>；同套架构在 Atlas A3（<code>910C</code> Mooncake HCCS）<code>c=48</code>（23 次活切 0 错，<code>78.08 B</code>）与 <code>c=64</code>（25 次活切 0 错，<code>75.14 B</code>）双档同样把潮汐有效吞吐推升至 <strong>2.08×–2.10×</strong>、代码代理 <strong>1.81×–1.87×</strong>，在全机型统一总榜上诚实对标 NVIDIA 8×H800 (141GB) <code>DP=8 Stock</code>（<code>86.65 A</code>）并在多模态与潮汐两项显著领先。</li>
+          <li><strong>同硬件纵比卖「云服务（软件红利）」：步 1 → 步 5 纯软件净提分清晰可溯。</strong>A5 <code>c=96</code> 从共址原生 <code>31.82 D</code> → 原生 PD <code>74.46 B</code> → 算子/框架优化 <code>75.63 B</code> → 静态 Rust <code>SR-BRing</code> <code>76.30 B</code> → <strong>闭环自动潮汐 + Zipf 0.33 扇出 <code>85.59 A (medium，三项全第一，较原生 PD +11.13 分)</code></strong>；A3 <code>c=48</code> 同样 0 错从 <code>41.76 D</code> 跃升至 <strong><code>78.66 B</code>（<code>max_slack</code> 队列上限溢出 + 阶梯防乒乓潮汐，17 次零丢包活切，较步 4 <code>+5.04</code> 分，<code>basic_short_chat 93.4%</code>、<code>adv_multimodal 71.2%</code>、<code>high_mixed 76.7%</code> 全面零回归）</strong>，A3 <code>c=64</code> 满载达 <code>75.14 B</code>。</li>
+          <li><strong>跨硬件横比卖「算力性价比（硬件 TCO + 极速时延）」：切换顶部商业视图即可用同一份实测直验。</strong>① 在<strong>极速交互档（TPOT ≤ 15ms · 座舱/语音）</strong>下，即便<strong>不打折任何卡价</strong>，Atlas A5 凭借 <code>10.6–12.9 ms</code> 实测吐字速度直接以 <strong><code>77.1 B</code> 登顶全榜第一</strong>（甩开 H800 <code>c=112</code> 的 <code>56.4 C</code> 达 <strong>+20.7 分</strong>）；② 切换至<strong>商业性价比榜（TCO，默认参考 H800 1.00× / A5 0.55× / A3 0.35×，支持滑块自填真实采购价）</strong>，Atlas A5 单位成本有效吞吐拿到全场第一（<code>91.3 S</code> vs H800 <code>c=112</code> <code>61.4 C</code>，多模态 <strong>3.92×</strong>、潮汐 <strong>3.48×</strong>、短对话 <strong>1.50×</strong>），综合分 <code>77.1 B</code> 与同并发 H800 <code>c=96</code>（<code>77.3 B</code>）打平（单价滑块调至 <code>≤ 0.50×</code> 即直接反超）；Atlas A3 同步跃入 <code>C</code> 级并在多模态物理能效居全机型第一。</li>
+          <li><strong>极端弹性与高优 SLA 护航实证（<code>CC-Elasticity Bench v1.0</code>，A3 + A5 全实机 0 硬错）</strong>：① <strong>P+D 双爆秒级温备扩容（A3 4/4 PASS）</strong>：<code>4P+2D</code> + 2 卡 <code>Sleep(level=1)</code> 温备遇 2× 双爆，潮汐控制器零盲切（<code>rebind=0</code>），闭环触发 <code>POST /wake_up</code>（<code>2.79–3.13s</code>）→ 1-token 预热 → 路由 <code>/instances/add</code>（<code>1ms</code>），<strong>端到端 <code>4.547s</code> 扩至 <code>5P+3D</code></strong>，<code>912/912</code> 全 200、SLA <strong>99.12%</strong>；② <strong>过载 QoS 精准限流（A5 3/3 PASS）</strong>：2× 长文离线洪峰持续轰炸下，TPOT 感知 <code>429</code> 精准拦截 <code>567</code> 笔离线请求，高优在线业务 <strong>100.0% SLA 零违约</strong>（TTFT95 <code>961ms</code> / TPOT95 <code>16.16ms</code>）；③ <strong>3s 高频抖动防震荡</strong>：5s 持续窗 + 方向反转退避将 A3 抖动重绑由 5 次压至 <strong>0 次</strong>，A5 实现 <strong>0 次乒乓回摆</strong>。</li>
         </ul>
       </div>
     </div>
@@ -541,21 +575,95 @@
   const getRaw = () => (loadsWrap && loadsWrap.loads[curLoad]) || rawRoot;
   if (!Array.isArray(getRaw().entries) || !getRaw().entries.length) return;
   let curHw = 'all', curId = getRaw().entries[0].entry_id;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-  const visibleEntries = () => {
-    const raw = getRaw();
-    return curHw === 'all' ? raw.entries : raw.entries.filter(e => e.hardware_profile === curHw);
+  let curVal = 'perf', curSla = 'standard';
+  const defCost = { nvidia_h800_141g_8die: 1.00, atlas_a5_950dt_8die: 0.55, atlas_a3_910c_8die: 0.35 };
+  const curCost = Object.assign({}, defCost);
+  const SLA_CFG = {
+    standard: { label: '标准在线（默认 · 冻结实测）', tpotLim: null, w: { sla: 0.60, throughput: 0.25, efficiency: 0.15 } },
+    ultra_low_latency: { label: '极速交互（TPOT ≤ 15ms · 座舱/语音）', tpotLim: 15.0, w: { sla: 0.60, throughput: 0.25, efficiency: 0.15 } },
+    economy_throughput: { label: '绿色高吞吐（批量/TCO · 35/40/25）', tpotLim: null, w: { sla: 0.35, throughput: 0.40, efficiency: 0.25 } }
   };
+  const gradeOf = s => s >= 90 ? 'S' : s >= 80 ? 'A' : s >= 70 ? 'B' : s >= 55 ? 'C' : 'D';
+  const tpotFac = (m, lim) => (!lim || !m.tpot_p95_ms || m.tpot_p95_ms <= lim) ? 1.0 : Math.min(1.0, Math.pow(lim / m.tpot_p95_ms, 2));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+  function computeViewEntries(raw){
+    const prof = SLA_CFG[curSla] || SLA_CFG.standard;
+    const isTco = curVal === 'tco';
+    const baseEntries = raw.entries || [];
+    const maxG = {}, maxE = {};
+    baseEntries.forEach(e => {
+      const cf = isTco ? (curCost[e.hardware_profile] || 1.0) : 1.0;
+      (e.subdatasets || []).forEach(s => {
+        const m = s.measured || {};
+        const g = (s.goodput_per_die || 0) * tpotFac(m, prof.tpotLim) / cf;
+        if ((maxG[s.sub_id] || 0) < g) maxG[s.sub_id] = g;
+        if ((maxE[s.sub_id] || 0) < (m.tok_per_mw || 0)) maxE[s.sub_id] = (m.tok_per_mw || 0);
+      });
+    });
+    const out = baseEntries.map(e => {
+      const cf = isTco ? (curCost[e.hardware_profile] || 1.0) : 1.0;
+      const origSegs = (e.stacked_bar && e.stacked_bar.segments) || [];
+      const colMap = {}; origSegs.forEach(g => { colMap[g.sub_id] = g.color; });
+      let dsum = 0, csum = 0, wSla = 0, wThru = 0, wEff = 0, effW = 0;
+      const subs = (e.subdatasets || []).map(s => {
+        const m = s.measured || {}, f = tpotFac(m, prof.tpotLim);
+        const slaS = Math.min(100, Math.max(0, (m.sla_pass_rate || 0) * f * 100));
+        const gMetric = (s.goodput_per_die || 0) * f / cf;
+        const thruS = maxG[s.sub_id] > 0 ? Math.min(100, gMetric / maxG[s.sub_id] * 100) : 0;
+        const effS = (m.tok_per_mw || 0) > 0 && maxE[s.sub_id] > 0 ? Math.min(100, m.tok_per_mw / maxE[s.sub_id] * 100) : null;
+        const w = prof.w;
+        const ws = w.sla + w.throughput + (effS !== null ? w.efficiency : 0);
+        const subS = (w.sla * slaS + w.throughput * thruS + (effS !== null ? w.efficiency * effS : 0)) / ws;
+        dsum += s.difficulty; csum += s.difficulty * subS;
+        wSla += s.difficulty * slaS; wThru += s.difficulty * thruS;
+        if (effS !== null) { wEff += s.difficulty * effS; effW += s.difficulty; }
+        return Object.assign({}, s, { _sla_view: slaS, _thru_view: thruS, _eff_view: effS, _g_metric: gMetric, sub_score: subS, grade: gradeOf(subS) });
+      });
+      const comp = dsum > 0 ? csum / dsum : 0;
+      const segs = subs.map(s => ({ sub_id: s.sub_id, name_zh: s.name_zh, tier_zh: s.tier_zh, color: colMap[s.sub_id] || '#64748b', sub_score: s.sub_score, contribution: dsum > 0 ? (s.difficulty * s.sub_score / dsum) : 0 }));
+      const tierMap = {};
+      subs.forEach(s => { const k = String(s.tier); if (!tierMap[k]) tierMap[k] = { tier_zh: s.tier_zh, num: 0, den: 0 }; tierMap[k].num += s.difficulty * s.sub_score; tierMap[k].den += s.difficulty; });
+      const tiers = Object.keys(tierMap).sort().map(k => { const sc = tierMap[k].num / tierMap[k].den; return { tier_zh: tierMap[k].tier_zh, score: sc, grade: gradeOf(sc) }; });
+      const slaTot = dsum > 0 ? wSla / dsum : 0, thruTot = dsum > 0 ? wThru / dsum : 0, effTot = effW > 0 ? wEff / effW : null;
+      const dims = [
+        { name_zh: curSla === 'ultra_low_latency' ? '极速 SLA 达标 (≤15ms)' : 'SLA 达标率', weight: prof.w.sla, score: slaTot, grade: gradeOf(slaTot), verdict_zh: (curSla === 'ultra_low_latency' ? '按实测 TPOT95 相对 15ms 极速红线重算：' : '实测 SLA 达标：') + slaTot.toFixed(1) + ' 分。' },
+        { name_zh: isTco ? '单位 TCO 有效吞吐' : '单卡并发承载', weight: prof.w.throughput, score: thruTot, grade: gradeOf(thruTot), verdict_zh: (isTco ? '按单价系数 ' + cf.toFixed(2) + '× 折算每单位成本有效吞吐：' : '按单卡有效 Goodput 归一化：') + thruTot.toFixed(1) + ' 分。' },
+        { name_zh: '物理能效', weight: prof.w.efficiency, score: effTot, grade: effTot === null ? '—' : gradeOf(effTot), verdict_zh: effTot === null ? '未采集功耗' : ('按实测每兆瓦产出 tok/MW 归一化：' + effTot.toFixed(1) + ' 分。') }
+      ];
+      const bestSub = subs.reduce((a, b) => (b.sub_score > a.sub_score ? b : a), subs[0]);
+      const worstSub = subs.reduce((a, b) => (b.sub_score < a.sub_score ? b : a), subs[0]);
+      const dynVerdict = '综合服务能力指数 ' + comp.toFixed(1) + ' 分（' + gradeOf(comp) + ' 级 · 总计 ' + (e.total_requests || 0) + ' 请求、报错 ' + (e.total_errors || 0) + ' 次 · 置信度 ' + (e.confidence || '—') + '）。' + (bestSub && worstSub ? ('最强子集「' + bestSub.name_zh + '」' + bestSub.sub_score.toFixed(1) + ' 分，最弱子集「' + worstSub.name_zh + '」' + worstSub.sub_score.toFixed(1) + ' 分。') : '');
+      return Object.assign({}, e, { _cost_factor: cf, composite_score: comp, composite_grade: gradeOf(comp), verdict_zh: dynVerdict, subdatasets: subs, stacked_bar: { segments: segs }, tiers: tiers, dimensions: dims });
+    });
+    out.sort((a, b) => b.composite_score - a.composite_score);
+    out.forEach((e, i) => { e.rank = i + 1; });
+    return out;
+  }
+
+  function h800RefMap(){
+    const allBoard = (loadsWrap && loadsWrap.loads && loadsWrap.loads.all_hw) || rawRoot;
+    const h800 = (allBoard.entries || []).find(e => e.entry_id === 'h800_v21_s1_dp8_c112');
+    if (!h800) return null;
+    const prof = SLA_CFG[curSla] || SLA_CFG.standard, isTco = curVal === 'tco';
+    const cf = isTco ? (curCost[h800.hardware_profile] || 1.0) : 1.0;
+    const mp = {};
+    (h800.subdatasets || []).forEach(s => { mp[s.sub_id] = (s.goodput_per_die || 0) * tpotFac(s.measured || {}, prof.tpotLim) / cf; });
+    return mp;
+  }
 
   function renderDetail(d){
     curId = d.entry_id;
+    const isTco = curVal === 'tco', prof = SLA_CFG[curSla] || SLA_CFG.standard, refMp = h800RefMap();
     document.querySelectorAll('#sc-lb-list .sc-lb-row').forEach(el => el.classList.toggle('active', el.dataset.entryId === curId));
     document.getElementById('fig4-sub').innerHTML =
       '当前查看：<strong>' + esc(d.service_label) + '</strong> · 硬件：<code>' + esc(d.hardware_profile) +
-      '</code>' + (d.topology ? ' · 拓扑：<code>' + esc(d.topology) + '</code>' : '') + ' · 有效请求 ' + esc(d.total_requests) + '（0 错）';
+      '</code>' + (d.topology ? ' · 拓扑：<code>' + esc(d.topology) + '</code>' : '') +
+      (isTco ? ' · 单价系数：<code>' + d._cost_factor.toFixed(2) + '×</code>' : '') + ' · 有效请求 ' + esc(d.total_requests) + '（0 错）';
     document.getElementById('sc-total').textContent = d.composite_score.toFixed(1) + ' / 100 · ' + d.composite_grade + ' 级';
+    const viewTag = (isTco ? '商业性价比(TCO)' : '绝对性能') + ' · ' + prof.label;
     document.getElementById('sc-verdict').innerHTML =
-      '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span><span>' + esc(d.verdict_zh) + '</span>';
+      '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span><span>[' + esc(viewTag) + '] ' + esc(d.verdict_zh) + '</span>';
 
     const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
     document.getElementById('sc-legend').innerHTML = segs.map(g =>
@@ -579,13 +687,17 @@
         '<td class="num">' + esc(x.grade || '—') + '</td>' +
         '<td class="sc-dim-verdict">' + esc(x.verdict_zh) + '</td></tr>').join('') + '</tbody>';
 
+    const gpCol = isTco ? '每TCO QPS' : '单卡 QPS';
     document.getElementById('sc-sub-tbl').innerHTML =
-      '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA 达标率</th><th style="text-align:right">单卡 QPS</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">子集得分</th></tr></thead><tbody>' +
+      '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA 达标</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">vs H800</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">子集得分</th></tr></thead><tbody>' +
       (d.subdatasets || []).map(s => {
         const m = s.measured || {};
+        const refV = refMp && refMp[s.sub_id] > 0 ? (s._g_metric / refMp[s.sub_id]) : null;
+        const refCell = refV === null ? '—' : ('<span class="' + (refV >= 1.0 ? 'sc-ratio-win' : 'sc-ratio-ref') + '">' + refV.toFixed(2) + '×</span>');
         return '<tr><td><strong>' + esc(s.name_zh) + '</strong></td><td>' + esc(s.tier_zh) + '</td>' +
-          '<td class="num">' + ((m.sla_pass_rate || 0)*100).toFixed(1) + '%</td>' +
-          '<td class="num">' + (s.goodput_per_die || 0).toFixed(2) + '</td>' +
+          '<td class="num">' + s._sla_view.toFixed(1) + '%</td>' +
+          '<td class="num">' + s._g_metric.toFixed(2) + '</td>' +
+          '<td class="num">' + refCell + '</td>' +
           '<td class="num">' + (m.ttft_p95_ms || 0).toFixed(0) + ' ms</td>' +
           '<td class="num">' + (m.tpot_p95_ms || 0).toFixed(1) + ' ms</td>' +
           '<td class="num">' + ((m.tok_per_mw || 0)/1000).toFixed(1) + 'K</td>' +
@@ -594,14 +706,21 @@
   }
 
   function renderList(){
-    const raw = getRaw();
-    const list = visibleEntries();
+    const raw = getRaw(), allView = computeViewEntries(raw);
+    const list = curHw === 'all' ? allView : allView.filter(e => e.hardware_profile === curHw);
     if (!list.length) return;
     if (!list.some(e => e.entry_id === curId)) curId = list[0].entry_id;
     document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.classList.toggle('active', b.dataset.scLoad === curLoad));
     document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.classList.toggle('active', b.dataset.scHw === curHw));
+    document.querySelectorAll('#sc-val-toggle .sc-val-btn').forEach(b => b.classList.toggle('active', b.dataset.scVal === curVal));
+    document.querySelectorAll('#sc-sla-toggle .sc-sla-btn').forEach(b => b.classList.toggle('active', b.dataset.scSla === curSla));
+    document.getElementById('sc-tco-panel').classList.toggle('open', curVal === 'tco');
     const scopeEl = document.getElementById('fig4-scope');
-    if (scopeEl && raw.scope_zh) scopeEl.innerHTML = '<strong>' + esc(raw.load_label || '') + '：</strong>' + esc(raw.scope_zh);
+    const prof = SLA_CFG[curSla] || SLA_CFG.standard;
+    const modePrefix = curVal === 'tco'
+      ? ('[商业性价比 TCO：H800=' + curCost.nvidia_h800_141g_8die.toFixed(2) + '× / A5=' + curCost.atlas_a5_950dt_8die.toFixed(2) + '× / A3=' + curCost.atlas_a3_910c_8die.toFixed(2) + '× · ' + prof.label + '] ')
+      : (curSla !== 'standard' ? ('[绝对性能 · ' + prof.label + '] ') : '');
+    if (scopeEl && raw.scope_zh) scopeEl.innerHTML = '<strong>' + esc(modePrefix + (raw.load_label || '')) + '：</strong>' + esc(raw.scope_zh);
     const wrap = document.getElementById('sc-lb-list');
     wrap.innerHTML = list.map(d => {
       const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
@@ -610,8 +729,11 @@
         return '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color +
           '" title="' + esc(tip) + '">' + (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>';
       }).join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
+      const pill = curVal === 'tco'
+        ? '<span class="sc-pill-tag">单价 ' + d._cost_factor.toFixed(2) + '× · TCO吞吐 ' + d.dimensions[1].score.toFixed(1) + '</span>'
+        : (curSla === 'ultra_low_latency' ? '<span class="sc-pill-tag">15ms SLA ' + d.dimensions[0].score.toFixed(1) + '</span>' : '');
       return '<div class="sc-lb-row' + (d.entry_id === curId ? ' active' : '') + '" data-entry-id="' + esc(d.entry_id) + '">' +
-        '<div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + '</span>' +
+        '<div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + pill + '</span>' +
         '<span class="sc-lb-meta">' + d.composite_score.toFixed(1) + ' / 100 (' + esc(d.composite_grade) + ') · ' + (d.total_errors || 0) + ' 错</span></div>' +
         '<div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
     }).join('');
@@ -621,6 +743,21 @@
     renderDetail(list.find(x => x.entry_id === curId) || list[0]);
   }
   document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; curHw = 'all'; renderList(); }));
+  document.querySelectorAll('#sc-val-toggle .sc-val-btn').forEach(b => b.addEventListener('click', () => { curVal = b.dataset.scVal; renderList(); }));
+  document.querySelectorAll('#sc-sla-toggle .sc-sla-btn').forEach(b => b.addEventListener('click', () => { curSla = b.dataset.scSla; renderList(); }));
+  [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_8die']].forEach(([id, hw]) => {
+    const inp = document.getElementById(id), valEl = document.getElementById(id + '-v');
+    if (inp) inp.addEventListener('input', () => { curCost[hw] = parseFloat(inp.value); valEl.textContent = curCost[hw].toFixed(2) + '×'; renderList(); });
+  });
+  const resetBtn = document.getElementById('sc-tco-reset');
+  if (resetBtn) resetBtn.addEventListener('click', () => {
+    Object.assign(curCost, defCost);
+    [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_8die']].forEach(([id, hw]) => {
+      document.getElementById(id).value = curCost[hw].toFixed(2);
+      document.getElementById(id + '-v').textContent = curCost[hw].toFixed(2) + '×';
+    });
+    renderList();
+  });
   document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.addEventListener('click', () => {
     curHw = b.dataset.scHw;
     if (curLoad !== 'all_hw') {
