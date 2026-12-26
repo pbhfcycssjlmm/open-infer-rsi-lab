@@ -121,6 +121,7 @@ pub struct TidalController {
     draining: Option<DrainingTarget>,
     last_rebind_epoch_s: u64,
     last_rebind_dir: Option<&'static str>,
+    reversal_streak: u32,
     ema_drain_secs: f64,
     need_p_ticks: usize,
     need_d_ticks: usize,
@@ -133,6 +134,7 @@ impl TidalController {
             draining: None,
             last_rebind_epoch_s: 0,
             last_rebind_dir: None,
+            reversal_streak: 0,
             ema_drain_secs: 0.0,
             need_p_ticks: 0,
             need_d_ticks: 0,
@@ -145,12 +147,19 @@ impl TidalController {
         self.cfg.cooldown_secs.max(dyn_cd)
     }
 
-    /// Anti-ping-pong hysteresis: same-direction scaling uses base cooldown; reversing direction
-    /// (P->D immediately after D->P or vice versa) requires at least max(2 * effective_cd, 24s).
+    /// Anti-ping-pong hysteresis: a single genuine phase shift (e.g. P->D followed by D->P 15-18s
+    /// later) uses normal cooldown + small guard (`max(base, 12s)`), while repeated back-and-forth
+    /// reversals (`reversal_streak >= 1`) escalate exponentially (`2x..4x`, min 24s) to kill thrash.
     pub fn effective_cooldown_for_dir(&self, next_dir: &'static str) -> u64 {
         let base = self.effective_cooldown_secs();
         match self.last_rebind_dir {
-            Some(prev) if prev != next_dir => base.saturating_mul(2).max(24),
+            Some(prev) if prev != next_dir => {
+                if self.reversal_streak >= 1 {
+                    base.saturating_mul(2).max(24)
+                } else {
+                    base.max(12)
+                }
+            }
             _ => base,
         }
     }
@@ -187,9 +196,16 @@ impl TidalController {
                 } else {
                     0.5 * self.ema_drain_secs + 0.5 * drain_s
                 };
+                let new_dir = if target.to_role == "prefill" { "d_to_p" } else { "p_to_d" };
+                let since_last = now_s.saturating_sub(self.last_rebind_epoch_s);
+                if matches!(self.last_rebind_dir, Some(prev) if prev != new_dir) && since_last <= 30 {
+                    self.reversal_streak = self.reversal_streak.saturating_add(1).min(4);
+                } else {
+                    self.reversal_streak = 0;
+                }
                 self.draining = None;
                 self.last_rebind_epoch_s = now_s;
-                self.last_rebind_dir = Some(if target.to_role == "prefill" { "d_to_p" } else { "p_to_d" });
+                self.last_rebind_dir = Some(new_dir);
                 self.need_p_ticks = 0;
                 self.need_d_ticks = 0;
                 return TidalAction::CompleteRebind {
@@ -467,15 +483,19 @@ mod tests {
             prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
             decoders: vec![slot(22210, 1, 100, 10.0), slot(22211, 0, 0, 10.0), slot(22212, 0, 0, 10.0)],
         };
-        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 100), TidalAction::StartDrain { .. }));
-        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 101), TidalAction::CompleteRebind { .. }));
-        // At t=115 (> 10s base cooldown, < 24s reverse cooldown), reversing P->D must be blocked!
         let d_heavy = PoolSnapshot {
             prefillers: vec![slot(22110, 0, 100, 0.0), slot(22111, 0, 100, 0.0), slot(22112, 0, 100, 0.0)],
             decoders: vec![slot(22210, 28, 500, 26.0), slot(22211, 28, 500, 26.0)],
         };
-        assert_eq!(ctrl.evaluate_tick(&d_heavy, 115), TidalAction::Noop("reverse_cooldown"));
-        // At t=126 (>= 101 + 24), reversal is permitted again.
-        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 126), TidalAction::StartDrain { .. }));
+        // 1st shift: D->P at t=101
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 100), TidalAction::StartDrain { .. }));
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 101), TidalAction::CompleteRebind { .. }));
+        // 1st genuine phase shift (P->D) is allowed at t=115 (>= 12s), incrementing reversal_streak=1
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 115), TidalAction::StartDrain { .. }));
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 116), TidalAction::CompleteRebind { .. }));
+        // 2nd rapid bounce-back (D->P) at t=130 (< 116 + 24s) MUST be blocked as ping-pong!
+        assert_eq!(ctrl.evaluate_tick(&p_heavy, 130), TidalAction::Noop("reverse_cooldown"));
+        // After 24s escalated cooldown (t=141), allowed again.
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 141), TidalAction::StartDrain { .. }));
     }
 }
