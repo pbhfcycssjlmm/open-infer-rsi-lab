@@ -65,7 +65,7 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e STANDBY_SLEEP_MODE="${STANDBY_SLEEP_MODE:-0}" \
   -e EC_CPU_BYTES="${EC_CPU_BYTES:-}" -e ENGRAM_CPU_OFFLOAD="${ENGRAM_CPU_OFFLOAD:-}" \
   -e PREFILL_MBT="${PREFILL_MBT:-}" -e DECODE_MBT="${DECODE_MBT:-}" -e DECODE_MAX_SEQS="${DECODE_MAX_SEQS:-}" \
-  -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" "$CNAME" bash -lc '
+  -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
 export OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024 HCCL_IF_IP=127.0.0.1
@@ -96,8 +96,37 @@ if [ "$MODE" = "dp8" ]; then
   PORTS=("$PORT")
 else
   IFS="," read -r -a DEV_ARR <<< "$DEVS"
-  COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":${ENGRAM_OFF},\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL $EC_ARG"
+  MTP_ARG=""; [ "${MTP_TOKENS:-2}" != "0" ] && MTP_ARG="--speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_TOKENS:-2}}"
+  COMMON_BASE="--trust-remote-code --quantization ascend --dtype bfloat16 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":${ENGRAM_OFF},\"dp_shared_memory\":false} $MTP_ARG $POL $EC_ARG"
   PORTS=()
+  if [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
+    NP_INST=2; [ "$MODE" = "pd_3tp2p_2d" ] && NP_INST=3
+    ND_INST=$((8 - NP_INST * 2))
+    idx=0
+    for ((pi=0; pi<NP_INST; pi++)); do
+      p=$((BASE_PORT+idx)); PORTS+=("$p"); kp=$((BASE_PORT+10000+idx*20))
+      dev="${DEV_ARR[$((pi*2))]},${DEV_ARR[$((pi*2+1))]}"
+      eid="p${pi}"
+      KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"kv_producer\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":2,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
+      env ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="1" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+      vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" -tp 2 $COMMON_BASE \
+        --max-num-seqs 64 --max-num-batched-tokens "$P_MBT" --gpu-memory-utilization 0.90 --enforce-eager --additional-config "$ADD" --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
+      idx=$((idx+1))
+    done
+    for ((di=0; di<ND_INST; di++)); do
+      p=$((BASE_PORT+idx)); PORTS+=("$p"); kp=$((BASE_PORT+10000+idx*20))
+      dev="${DEV_ARR[$((NP_INST*2+di))]}"
+      eid="d${di}"
+      KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"kv_consumer\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":2,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
+      env ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="0" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+      vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" -tp 1 $COMMON_BASE \
+        --max-num-seqs "$D_MNS" --max-num-batched-tokens "$D_MBT" --gpu-memory-utilization 0.90 --additional-config "$ADD_D" \
+        --compilation-config "{\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]}" \
+        --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
+      idx=$((idx+1))
+    done
+  else
+  COMMON="-tp 1 $COMMON_BASE"
   P_COUNT=5
   [ "$MODE" = "pd_6p2d" ] && P_COUNT=6
   [ "$MODE" = "pd_4p4d" ] && P_COUNT=4
@@ -124,6 +153,7 @@ else
     vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON $SLEEP_FLAG \
       --max-num-seqs "$mns" --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.90 $extra --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
   done
+  fi
 fi
 for p in "${PORTS[@]}"; do
   ok=0; for t in $(seq 1 480); do curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
@@ -133,10 +163,17 @@ echo "READY_A3_${RUN_ID}"
 '
 
 RESET_URLS="http://127.0.0.1:${PORT}"
-if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]; then
-  RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(8)))")"
+if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ] || [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
+  N_ENG=8; [ "$MODE" = "pd_2tp2p_4d" ] && N_ENG=6; [ "$MODE" = "pd_3tp2p_2d" ] && N_ENG=5
+  RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); n=int('$N_ENG'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(n)))")"
   if [ "$RS_MODE" = "rust_sr_bring" ] || [ "$RS_MODE" = "rust_stock" ]; then
-    if [ "$MODE" = "pd_6p2d" ]; then
+    if [ "$MODE" = "pd_2tp2p_4d" ]; then
+      RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1))"
+      RD="127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
+    elif [ "$MODE" = "pd_3tp2p_2d" ]; then
+      RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2))"
+      RD="127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4))"
+    elif [ "$MODE" = "pd_6p2d" ]; then
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
       RD="127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
     elif [ "$MODE" = "pd_4p4d" ]; then
