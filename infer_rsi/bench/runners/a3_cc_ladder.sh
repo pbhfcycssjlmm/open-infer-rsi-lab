@@ -141,12 +141,13 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
         RUST_FLAGS+=(--decode-tpot-slo-ms "${AUTO_REBIND_TPOT_SLO:-35.0}"
           --auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
           --auto-rebind-min-p "${AUTO_REBIND_MIN_P:-4}" --auto-rebind-min-d "${AUTO_REBIND_MIN_D:-2}" --auto-rebind-interval-ms 500
-          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-8}"
-          --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-24}")
+          --auto-rebind-sustain-ticks "${AUTO_REBIND_SUSTAIN_TICKS:-8}" --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-10}"
+          --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-32}")
       fi
-      if [ "${ADMISSION_BULK_MAX_P_TOKENS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_D_REQS:-0}" != "0" ]; then
+      if [ "${ADMISSION_BULK_MAX_P_TOKENS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_D_REQS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_TPOT_MS:-0}" != "0" ]; then
         RUST_FLAGS+=(--admission-bulk-max-p-tokens "${ADMISSION_BULK_MAX_P_TOKENS:-0}"
-          --admission-bulk-max-d-reqs "${ADMISSION_BULK_MAX_D_REQS:-0}")
+          --admission-bulk-max-d-reqs "${ADMISSION_BULK_MAX_D_REQS:-0}"
+          --admission-bulk-max-tpot-ms "${ADMISSION_BULK_MAX_TPOT_MS:-0}")
       fi
     fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \

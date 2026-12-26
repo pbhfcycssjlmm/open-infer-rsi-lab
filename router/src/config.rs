@@ -149,6 +149,9 @@ pub struct Args {
     /// Opt-in QoS admission shedding for `X-Priority: bulk|low` when mean active Decode reqs exceed cap (0 = off).
     #[arg(long, default_value_t = 0)]
     pub admission_bulk_max_d_reqs: i64,
+    /// Opt-in hardware-agnostic QoS shedding for `X-Priority: bulk|low` when live Decode EWMA TPOT exceeds cap in ms (0 = off).
+    #[arg(long, default_value_t = 0.0)]
+    pub admission_bulk_max_tpot_ms: f64,
 }
 
 #[derive(Clone)]
@@ -194,6 +197,7 @@ pub struct ResolvedConfig {
     pub l2_hit_credit_weight: f64,
     pub admission_bulk_max_p_tokens: i64,
     pub admission_bulk_max_d_reqs: i64,
+    pub admission_bulk_max_tpot_ms: f64,
     pub tidal: TidalConfig,
 }
 
@@ -254,6 +258,7 @@ impl ResolvedConfig {
             l2_hit_credit_weight: args.l2_hit_credit_weight.clamp(0.0, 1.0),
             admission_bulk_max_p_tokens: args.admission_bulk_max_p_tokens.max(0),
             admission_bulk_max_d_reqs: args.admission_bulk_max_d_reqs.max(0),
+            admission_bulk_max_tpot_ms: args.admission_bulk_max_tpot_ms.max(0.0),
             tidal: TidalConfig {
                 enabled: args.auto_rebind_enabled,
                 allow_all: args.auto_rebind_allow_all,

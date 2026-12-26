@@ -335,6 +335,7 @@ pub struct AppState {
     pub long_lane_inflight: Arc<AtomicUsize>,
     pub long_lane_routed: AtomicU64,
     pub context_rejected_400: AtomicU64,
+    pub admission_bulk_shed_429: AtomicU64,
     pub client: reqwest::Client,
     pub req_seq: AtomicU64,
 }

@@ -120,6 +120,7 @@ pub struct TidalController {
     cfg: TidalConfig,
     draining: Option<DrainingTarget>,
     last_rebind_epoch_s: u64,
+    last_rebind_dir: Option<&'static str>,
     ema_drain_secs: f64,
     need_p_ticks: usize,
     need_d_ticks: usize,
@@ -127,13 +128,31 @@ pub struct TidalController {
 
 impl TidalController {
     pub fn new(cfg: TidalConfig) -> Self {
-        Self { cfg, draining: None, last_rebind_epoch_s: 0, ema_drain_secs: 0.0, need_p_ticks: 0, need_d_ticks: 0 }
+        Self {
+            cfg,
+            draining: None,
+            last_rebind_epoch_s: 0,
+            last_rebind_dir: None,
+            ema_drain_secs: 0.0,
+            need_p_ticks: 0,
+            need_d_ticks: 0,
+        }
     }
 
     /// Physical control-theory lower bound: effective cooldown >= max(configured, 4 * EMA(T_drain)).
     pub fn effective_cooldown_secs(&self) -> u64 {
         let dyn_cd = (4.0 * self.ema_drain_secs).ceil() as u64;
         self.cfg.cooldown_secs.max(dyn_cd)
+    }
+
+    /// Anti-ping-pong hysteresis: same-direction scaling uses base cooldown; reversing direction
+    /// (P->D immediately after D->P or vice versa) requires at least max(2 * effective_cd, 24s).
+    pub fn effective_cooldown_for_dir(&self, next_dir: &'static str) -> u64 {
+        let base = self.effective_cooldown_secs();
+        match self.last_rebind_dir {
+            Some(prev) if prev != next_dir => base.saturating_mul(2).max(24),
+            _ => base,
+        }
     }
 
     fn is_swing_eligible(&self, host: &str, port: u16) -> bool {
@@ -170,6 +189,7 @@ impl TidalController {
                 };
                 self.draining = None;
                 self.last_rebind_epoch_s = now_s;
+                self.last_rebind_dir = Some(if target.to_role == "prefill" { "d_to_p" } else { "p_to_d" });
                 self.need_p_ticks = 0;
                 self.need_d_ticks = 0;
                 return TidalAction::CompleteRebind {
@@ -211,6 +231,13 @@ impl TidalController {
         let d_idle = d_mean_reqs <= (self.cfg.d_overload_reqs.max(1) as f64) * self.cfg.idle_ratio && !d_tpot_over;
 
         if p_over && d_idle && d_live.len() > self.cfg.min_d {
+            if self.last_rebind_epoch_s > 0
+                && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_for_dir("d_to_p"))
+            {
+                self.need_p_ticks = 0;
+                self.need_d_ticks = 0;
+                return TidalAction::Noop("reverse_cooldown");
+            }
             self.need_p_ticks += 1;
             self.need_d_ticks = 0;
             if self.need_p_ticks < self.cfg.sustain_ticks.max(1) {
@@ -225,6 +252,13 @@ impl TidalController {
             return TidalAction::Noop("no_eligible_d_swing");
         }
         if d_over && p_idle && p_live.len() > self.cfg.min_p {
+            if self.last_rebind_epoch_s > 0
+                && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_for_dir("p_to_d"))
+            {
+                self.need_p_ticks = 0;
+                self.need_d_ticks = 0;
+                return TidalAction::Noop("reverse_cooldown");
+            }
             self.need_d_ticks += 1;
             self.need_p_ticks = 0;
             if self.need_d_ticks < self.cfg.sustain_ticks.max(1) {
@@ -421,5 +455,27 @@ mod tests {
         };
         assert_eq!(ctrl.evaluate_tick(&both_busy, 300), TidalAction::Noop("balanced_or_both_busy"));
         assert_eq!(ctrl.evaluate_tick(&both_busy, 301), TidalAction::Noop("balanced_or_both_busy"));
+    }
+
+    #[test]
+    fn test_direction_reversal_backoff_blocks_ping_pong() {
+        let mut cfg = mk_cfg();
+        cfg.cooldown_secs = 10;
+        cfg.sustain_ticks = 1;
+        let mut ctrl = TidalController::new(cfg);
+        let p_heavy = PoolSnapshot {
+            prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
+            decoders: vec![slot(22210, 1, 100, 10.0), slot(22211, 0, 0, 10.0), slot(22212, 0, 0, 10.0)],
+        };
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 100), TidalAction::StartDrain { .. }));
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 101), TidalAction::CompleteRebind { .. }));
+        // At t=115 (> 10s base cooldown, < 24s reverse cooldown), reversing P->D must be blocked!
+        let d_heavy = PoolSnapshot {
+            prefillers: vec![slot(22110, 0, 100, 0.0), slot(22111, 0, 100, 0.0), slot(22112, 0, 100, 0.0)],
+            decoders: vec![slot(22210, 28, 500, 26.0), slot(22211, 28, 500, 26.0)],
+        };
+        assert_eq!(ctrl.evaluate_tick(&d_heavy, 115), TidalAction::Noop("reverse_cooldown"));
+        // At t=126 (>= 101 + 24), reversal is permitted again.
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 126), TidalAction::StartDrain { .. }));
     }
 }

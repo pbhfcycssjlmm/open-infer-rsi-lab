@@ -120,10 +120,13 @@ def evaluate_elasticity_results(
 
     high_sub = [s for s in samples if s.priority == "high"]
     bulk_sub = [s for s in samples if s.priority == "bulk"]
+    high_ok = [s for s in ok_samples if s.priority == "high"]
     high_sla = _sla_rate(high_sub)
     overall_sla = _sla_rate(samples)
     ttft_p95 = _p95([s.ttft_ms for s in ok_samples])
     tpot_p95 = _p95([s.tpot_ms for s in ok_samples])
+    high_ttft_p95 = _p95([s.ttft_ms for s in high_ok])
+    high_tpot_p95 = _p95([s.tpot_ms for s in high_ok])
 
     gates: dict[str, bool] = {"zero_5xx_hard_errors": hard_errors == 0}
     if scenario == "dual_surge_scaleout":
@@ -149,6 +152,8 @@ def evaluate_elasticity_results(
         "bulk_priority_sla_rate": _sla_rate(bulk_sub),
         "ttft_p95_ms": ttft_p95,
         "tpot_p95_ms": tpot_p95,
+        "high_ttft_p95_ms": high_ttft_p95,
+        "high_tpot_p95_ms": high_tpot_p95,
         "rebind_count_delta": rebind_count_delta,
         "scaleout_recovery_s": scaleout_recovery_s,
         "gates": gates,
@@ -209,6 +214,21 @@ async def _fire_one_request(
     return await asyncio.to_thread(_blocking_stream)
 
 
+def _fetch_router_stats(url: str, timeout_s: float = 3.0) -> dict[str, Any]:
+    """Best-effort query of router `/stats` for real tidal rebind and QoS shedding telemetry."""
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/stats", timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def extract_rebind_total(stats: dict[str, Any]) -> int:
+    """Sum `p_to_d_rebinds + d_to_p_rebinds` from router `/stats` JSON (0 if unavailable)."""
+    tc = stats.get("tidal_controller") or {}
+    return int(tc.get("p_to_d_rebinds", 0)) + int(tc.get("d_to_p_rebinds", 0))
+
+
 async def run_scenario_live(
     url: str,
     model: str,
@@ -216,8 +236,13 @@ async def run_scenario_live(
     *,
     base_concurrency: int = 32,
     surge_multiplier: float = 2.0,
+    ttft_sla_ms: float = 1500.0,
+    tpot_sla_ms: float = 35.0,
 ) -> dict[str, Any]:
     waves = build_scenario_waves(scenario, base_concurrency=base_concurrency, surge_multiplier=surge_multiplier)
+    stats_before = await asyncio.to_thread(_fetch_router_stats, url)
+    rebinds_before = extract_rebind_total(stats_before)
+    shed_before = int((stats_before.get("admission_control") or {}).get("bulk_shed_429", 0))
     t0 = time.monotonic()
     samples: list[ReqSample] = []
 
@@ -238,7 +263,17 @@ async def run_scenario_live(
         await asyncio.gather(*[_worker(i) for i in range(w.concurrency)])
 
     await asyncio.gather(*[_run_wave(w) for w in waves])
-    res = evaluate_elasticity_results(scenario, samples)
+    stats_after = await asyncio.to_thread(_fetch_router_stats, url)
+    rebind_delta = max(0, extract_rebind_total(stats_after) - rebinds_before)
+    shed_after = int((stats_after.get("admission_control") or {}).get("bulk_shed_429", 0))
+    res = evaluate_elasticity_results(
+        scenario,
+        samples,
+        rebind_count_delta=rebind_delta,
+        ttft_sla_ms=ttft_sla_ms,
+        tpot_sla_ms=tpot_sla_ms,
+    )
+    res["router_shed_429_delta"] = max(0, shed_after - shed_before)
     res["waves"] = [asdict(w) for w in waves]
     return res
 
@@ -250,6 +285,8 @@ def _cli() -> int:
     ap.add_argument("--model", default="qwen4-35b-a3b")
     ap.add_argument("--base-concurrency", type=int, default=32)
     ap.add_argument("--surge-multiplier", type=float, default=2.0)
+    ap.add_argument("--ttft-sla-ms", type=float, default=1500.0)
+    ap.add_argument("--tpot-sla-ms", type=float, default=35.0)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -266,6 +303,8 @@ def _cli() -> int:
             args.scenario,
             base_concurrency=args.base_concurrency,
             surge_multiplier=args.surge_multiplier,
+            ttft_sla_ms=args.ttft_sla_ms,
+            tpot_sla_ms=args.tpot_sla_ms,
         )
     )
     text = json.dumps(result, indent=2, ensure_ascii=False)

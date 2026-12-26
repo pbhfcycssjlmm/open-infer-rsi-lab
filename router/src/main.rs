@@ -64,6 +64,7 @@ async fn main() {
         long_lane_inflight: Arc::new(AtomicUsize::new(0)),
         long_lane_routed: AtomicU64::new(0),
         context_rejected_400: AtomicU64::new(0),
+        admission_bulk_shed_429: AtomicU64::new(0),
         cfg,
         client,
         req_seq: AtomicU64::new(1),

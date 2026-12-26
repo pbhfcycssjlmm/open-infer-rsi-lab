@@ -209,15 +209,17 @@ pub fn validate_pd_request_constraints(obj: &serde_json::Map<String, Value>) -> 
 }
 
 /// Opt-in QoS admission shedding: protect high-priority online SLA during overload by returning
-/// HTTP 429 + Retry-After to `X-Priority: bulk|low` requests when P or D queue exceeds threshold.
+/// HTTP 429 + Retry-After to `X-Priority: bulk|low` requests when P/D queue or live Decode TPOT exceeds cap.
 pub fn should_shed_bulk_request(
     headers: &HeaderMap,
     p_mean_tokens: f64,
     d_mean_reqs: f64,
+    d_mean_tpot_ms: f64,
     max_p_tokens: i64,
     max_d_reqs: i64,
+    max_tpot_ms: f64,
 ) -> bool {
-    if max_p_tokens <= 0 && max_d_reqs <= 0 {
+    if max_p_tokens <= 0 && max_d_reqs <= 0 && max_tpot_ms <= 0.0 {
         return false;
     }
     let prio = headers
@@ -229,6 +231,7 @@ pub fn should_shed_bulk_request(
     }
     (max_p_tokens > 0 && p_mean_tokens >= max_p_tokens as f64)
         || (max_d_reqs > 0 && d_mean_reqs >= max_d_reqs as f64)
+        || (max_tpot_ms > 0.0 && d_mean_tpot_ms >= max_tpot_ms)
 }
 
 /// Build an exclusion mask removing a failed Prefill slot for one-shot connect-error failover.
@@ -268,7 +271,10 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         )
             .into_response();
     }
-    if st.cfg.admission_bulk_max_p_tokens > 0 || st.cfg.admission_bulk_max_d_reqs > 0 {
+    if st.cfg.admission_bulk_max_p_tokens > 0
+        || st.cfg.admission_bulk_max_d_reqs > 0
+        || st.cfg.admission_bulk_max_tpot_ms > 0.0
+    {
         let mut p_cnt = 0usize;
         let mut p_tok = 0i64;
         st.p_pool.core.snapshot_live_mask().for_each_set(|s| {
@@ -277,13 +283,31 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         });
         let mut d_cnt = 0usize;
         let mut d_req = 0i64;
+        let mut tpot_sum = 0.0;
+        let mut tpot_cnt = 0usize;
         st.d_pool.core.snapshot_live_mask().for_each_set(|s| {
+            let m = st.d_pool.core.slot_metrics(s as u16);
             d_cnt += 1;
-            d_req += st.d_pool.core.slot_metrics(s as u16).active_reqs.load(Ordering::Relaxed).max(0);
+            d_req += m.active_reqs.load(Ordering::Relaxed).max(0);
+            let tp = m.ewma_tpot_ms();
+            if tp > 0.0 {
+                tpot_sum += tp;
+                tpot_cnt += 1;
+            }
         });
         let p_mean = if p_cnt == 0 { 0.0 } else { p_tok as f64 / p_cnt as f64 };
         let d_mean = if d_cnt == 0 { 0.0 } else { d_req as f64 / d_cnt as f64 };
-        if should_shed_bulk_request(&headers, p_mean, d_mean, st.cfg.admission_bulk_max_p_tokens, st.cfg.admission_bulk_max_d_reqs) {
+        let d_tpot = if tpot_cnt == 0 { 0.0 } else { tpot_sum / tpot_cnt as f64 };
+        if should_shed_bulk_request(
+            &headers,
+            p_mean,
+            d_mean,
+            d_tpot,
+            st.cfg.admission_bulk_max_p_tokens,
+            st.cfg.admission_bulk_max_d_reqs,
+            st.cfg.admission_bulk_max_tpot_ms,
+        ) {
+            st.admission_bulk_shed_429.fetch_add(1, Ordering::Relaxed);
             return (
                 StatusCode::TOO_MANY_REQUESTS,
                 [(header::RETRY_AFTER, "2")],
@@ -816,8 +840,9 @@ mod tests {
         h_bulk.insert("x-priority", "bulk".parse().unwrap());
         let mut h_high = HeaderMap::new();
         h_high.insert("x-priority", "high".parse().unwrap());
-        assert!(should_shed_bulk_request(&h_bulk, 9000.0, 10.0, 8000, 32));
-        assert!(!should_shed_bulk_request(&h_high, 9000.0, 40.0, 8000, 32));
-        assert!(!should_shed_bulk_request(&h_bulk, 4000.0, 10.0, 8000, 32));
+        assert!(should_shed_bulk_request(&h_bulk, 9000.0, 10.0, 15.0, 8000, 32, 28.0));
+        assert!(should_shed_bulk_request(&h_bulk, 1000.0, 10.0, 29.0, 8000, 32, 28.0));
+        assert!(!should_shed_bulk_request(&h_high, 9000.0, 40.0, 34.0, 8000, 32, 28.0));
+        assert!(!should_shed_bulk_request(&h_bulk, 4000.0, 10.0, 20.0, 8000, 32, 28.0));
     }
 }
