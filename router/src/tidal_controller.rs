@@ -147,19 +147,13 @@ impl TidalController {
         self.cfg.cooldown_secs.max(dyn_cd)
     }
 
-    /// Anti-ping-pong hysteresis: a single genuine phase shift (e.g. P->D followed by D->P 15-18s
-    /// later) uses normal cooldown + small guard (`max(base, 12s)`), while repeated back-and-forth
-    /// reversals (`reversal_streak >= 1`) escalate exponentially (`2x..4x`, min 24s) to kill thrash.
+    /// Anti-ping-pong hysteresis: a single genuine phase shift (e.g. P->D followed by D->P)
+    /// uses normal `effective_cooldown_secs()`, while repeated back-and-forth reversals
+    /// (`reversal_streak >= 1`) escalate exponentially (`2x`, min 24s) to kill fast-jitter ping-pong.
     pub fn effective_cooldown_for_dir(&self, next_dir: &'static str) -> u64 {
         let base = self.effective_cooldown_secs();
         match self.last_rebind_dir {
-            Some(prev) if prev != next_dir => {
-                if self.reversal_streak >= 1 {
-                    base.saturating_mul(2).max(24)
-                } else {
-                    base.max(12)
-                }
-            }
+            Some(prev) if prev != next_dir && self.reversal_streak >= 1 => base.saturating_mul(2).max(24),
             _ => base,
         }
     }
