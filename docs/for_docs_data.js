@@ -2,15 +2,194 @@
 // Single Source of Truth: edit docs/series/ or run_manifests_index.json and re-export; never hand-edit.
 window.FOR_DOCS_DATA = {
   "schema_version": "2.0",
-  "sources": [],
+  "sources": [
+    "docs/series/index.html",
+    "docs/series/scorecard_data.js",
+    "docs/run_manifests_index.json"
+  ],
   "cc_v2_leaderboard": {
     "workload_sha": "",
-    "entry_count": 0,
+    "entry_count": 3,
     "protocol_summary": ""
   },
   "general": {
-    "sla_capacity": [],
+    "sla_capacity": [
+      {
+        "hw": "atlas_a5_950dt_8die · 5P+3D + Opt + Rust SR-BRing(0.33) + Auto-Tidal",
+        "scene": "步 5 · 纯 Rust SR-BRing + 闭环自动潮汐 + Zipf 0.33 扇出（推荐默认）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 78.1% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 12.1 ms",
+        "goodput": "综合 85.6 (A) · 均 3.15 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + Opt + Rust SR-BRing",
+        "scene": "步 4 · 全栈纯 Rust SR-BRing 路由（静态 5P+3D）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 69.5% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 11.5 ms",
+        "goodput": "综合 76.3 (B) · 均 2.97 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + Opt (rust_stock)",
+        "scene": "步 3 · 算子与框架层优化（阶段一底座 × 5P+3D）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 69.0% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 11.7 ms",
+        "goodput": "综合 75.6 (B) · 均 2.92 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · 5P+3D URMA Stock (rust_stock)",
+        "scene": "步 2 · 纯原生 PD 对照：5P+3D（纯 Rust least_tokens）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 70.5% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 12.7 ms",
+        "goodput": "综合 74.5 (B) · 均 2.73 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · DP8_EP8_stock",
+        "scene": "步 1 · 原生基线：8 卡共址（DP=8 Stock）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 35.7% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 97.4 ms",
+        "goodput": "综合 31.8 (D) · 均 0.58 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 6 · Atlas A3 6P+2D + EC + Rust 自动 SJF + TPOT 余量捐赠潮汐（c=48 · 首破 A 级）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 69.8% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 21.7 ms",
+        "goodput": "综合 81.1 (A) · 均 0.86 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 5 · 纯 Rust SR-BRing(0.33 + 队列上限溢出) + 阶梯防乒乓潮汐（推荐默认）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 66.2% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 21.5 ms",
+        "goodput": "综合 76.7 (B) · 均 0.82 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 4 · 全栈纯 Rust SR-BRing 路由（静态 5P+3D）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 63.2% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 22.4 ms",
+        "goodput": "综合 71.9 (B) · 均 0.75 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 3 · 算子与框架层优化（阶段一底座 × 5P+3D）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 60.2% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 22.4 ms",
+        "goodput": "综合 68.3 (C) · 均 0.74 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 2 · 纯原生 PD 对照：5P+3D（纯 Rust least_tokens）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 61.0% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 22.6 ms",
+        "goodput": "综合 68.1 (C) · 均 0.70 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 1 · 原生基线：8 卡共址（DP=8 Stock）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 40.5% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 81.7 ms",
+        "goodput": "综合 41.2 (D) · 均 0.28 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · 5P+3D + Opt + Rust SR-BRing(slack5) + Auto-Tidal(3phase)",
+        "scene": "步 5 · 纯 Rust SR-BRing(0.33 + max_slack=5) + 4s防抖三相潮汐（推荐默认）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 60.1% · 0 错",
+        "users": "c=64 (8 req/die) · 3264 reqs",
+        "utps": "均值 TPOT95 22.6 ms",
+        "goodput": "综合 74.7 (B) · 均 0.92 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · 5P+3D + Opt + Rust SR-BRing",
+        "scene": "步 4 · 全栈纯 Rust SR-BRing 路由（静态 5P+3D）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 58.5% · 0 错",
+        "users": "c=64 (8 req/die) · 3264 reqs",
+        "utps": "均值 TPOT95 24.5 ms",
+        "goodput": "综合 69.8 (C) · 均 0.83 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · 5P+3D + Opt eager (rust_stock)",
+        "scene": "步 3 · 算子与框架层优化（eager 修复版 × 5P+3D）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 57.6% · 0 错",
+        "users": "c=64 (8 req/die) · 3264 reqs",
+        "utps": "均值 TPOT95 25.0 ms",
+        "goodput": "综合 68.2 (C) · 均 0.81 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · 5P+3D Stock (rust_stock)",
+        "scene": "步 2 · 纯原生 PD 对照：5P+3D（纯 Rust least_tokens）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 56.0% · 0 错",
+        "users": "c=64 (8 req/die) · 3264 reqs",
+        "utps": "均值 TPOT95 26.0 ms",
+        "goodput": "综合 64.7 (C) · 均 0.74 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · DP=8 Stock",
+        "scene": "步 1 · 原生基线：8 卡共址（DP=8 Stock）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 38.5% · 0 错",
+        "users": "c=64 (8 req/die) · 3264 reqs",
+        "utps": "均值 TPOT95 86.8 ms",
+        "goodput": "综合 40.8 (D) · 均 0.34 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · 5P3D_urma_rs_v6_hol",
+        "scene": "Atlas A5 · 5P+3D SR-BRing 高峰饱和（CC-Bench v1.1 c=128）",
+        "ctx": "32K (CC-Bench v1.1)",
+        "sla": "SLA 达标 47.1% · 0 错",
+        "users": "c=128 高峰并发",
+        "utps": "TPOT95 12.6 ms",
+        "goodput": "15.61 QPS · 1.24M tok/MW"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · 5P3D_a3_rs_apc_abc6",
+        "scene": "Atlas A3 · 5P+3D Mooncake 8 卡同源（CC-Bench v1.1 c=64）",
+        "ctx": "32K (CC-Bench v1.1)",
+        "sla": "SLA 达标 52.5% · 0 错",
+        "users": "c=64 高峰并发",
+        "utps": "TPOT95 25.1 ms",
+        "goodput": "5.46 QPS · 1.81M tok/MW"
+      }
+    ],
     "slo_zero_timeout": [
+      {
+        "scene": "Atlas A5 8 卡 c=128 高峰饱和混合流（CC-Bench v1.1）",
+        "baseline": "Stock apc+abc6: 10.82 QPS · TTFT95 7272ms",
+        "ours": "SR-BRing: 15.61 QPS · TTFT95 1957ms",
+        "badge": "+44.3% 达标吞吐 · TTFT95 -73.1% · 1.237M tok/MW"
+      },
+      {
+        "scene": "Atlas A3 8 卡 c=64 共址墙突破（CC-Bench v1.1）",
+        "baseline": "DP8 Stock: 0.06 QPS · TPOT95 135.0ms",
+        "ours": "5P+3D Mooncake: 5.46 QPS · TPOT95 25.1ms",
+        "badge": "91× 达标吞吐 · 能效 1.81M tok/MW (3.41×)"
+      },
       {
         "scene": "1M 上下文混压 512K 巨请求（短流抗头阻）",
         "baseline": "无泳道隔离：A3 短流 TTFT P95 58,146 ms（大面积超时）",
@@ -89,7 +268,28 @@ window.FOR_DOCS_DATA = {
     ]
   },
   "cockpit": {
-    "pitfalls": [],
+    "pitfalls": [
+      {
+        "idx": "1",
+        "title": "前缀卫生体检与对称热点扇出",
+        "detail": "将动态变化的车速、经纬度与时间戳移出系统提示词头部（多模态严格坚持“共用文本在前、动态图片在后”），避免把 90% 的共享车控工具定义缓存洗成零；双端对称扇出防止全车队共享前缀打爆单卡。"
+      },
+      {
+        "idx": "2",
+        "title": "统一百万（1M）上下文窗口与短长泳道隔离",
+        "detail": "按模型原生能力放开 1M 上下文，并在网关层引入短长泳道隔离，确保单车发起 512K 整日行车复盘时，同池 32 路短车控仍稳在亚秒内。"
+      },
+      {
+        "idx": "3",
+        "title": "车控工具调用“极速档 + 零漏调自动降级”双轨策略",
+        "detail": "避免盲目关闭深度思考导致的 36–60 例假执行幻觉，用强约束极速直出配合零漏调自动降级，兼得极速与 100% 零幻觉。"
+      },
+      {
+        "idx": "4",
+        "title": "跨三代模型谱系的车队分级选型实证",
+        "detail": "在昇腾双代实机同步验证 35B 混合快轨与 552B / 744B 旗舰模型，明确“快轨扛 90% 高频交互、旗舰承接复杂规划”的分级标尺。"
+      }
+    ],
     "tech_probes": [
       {
         "id": "Auto-T1",
