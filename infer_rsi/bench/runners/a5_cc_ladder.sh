@@ -102,7 +102,7 @@ else
       lmh=0; kvonly=0
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
-    elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt 6 ]; then
+    elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
       role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
     elif [ "$i" -lt "$P_COUNT" ]; then
       role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2}"
@@ -140,17 +140,18 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
       RUST_FLAGS=(--routing-policy least_tokens)
     else
       RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
-        --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25
+        --auto-fanout-concentration "${AUTO_FANOUT_CONC:-0.40}" --auto-fanout-disarm "${AUTO_FANOUT_DISARM:-0.25}"
         --prefill-affinity-max-slack 4 --prefill-backup-depth 2
         --enable-dual-ledger-prefix --enable-adaptive-prefill-cost
         --link-backoff-secs 15)
       if [ "${AUTO_REBIND:-0}" = "1" ]; then
-        SWING="127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
+        SWING_N="${SWING_COUNT:-3}"
+        SWING="$(python3 -c "b=int('$BASE_PORT'); n=int('$SWING_N'); print(','.join(f'127.0.0.1:{b+3+i}' for i in range(n)))")"
         RUST_FLAGS+=(--decode-tpot-slo-ms 25.0
           --auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
-          --auto-rebind-min-p 4 --auto-rebind-min-d 2 --auto-rebind-interval-ms 500
-          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs 8
-          --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs 36)
+          --auto-rebind-min-p "${AUTO_REBIND_MIN_P:-4}" --auto-rebind-min-d "${AUTO_REBIND_MIN_D:-2}" --auto-rebind-interval-ms 500
+          --auto-rebind-sustain-ticks 2 --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-8}"
+          --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-36}")
       fi
     fi
     "$RS_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
