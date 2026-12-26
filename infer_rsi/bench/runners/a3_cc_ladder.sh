@@ -100,9 +100,11 @@ else
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; kvonly=1; mbt=8192; extra="--enforce-eager --additional-config $ADD"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; extra="--additional-config $ADD --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
     fi
-    SLEEP_ENV=""; SLEEP_FLAG=""
+    SLEEP_ENV=""; SLEEP_FLAG=""; ADD_ENG="$ADD"
     if [ "${STANDBY_SLEEP_MODE:-0}" = "1" ] && { [ "$i" -eq 4 ] || [ "$i" -eq 7 ]; }; then
       SLEEP_ENV="VLLM_SERVER_DEV_MODE=1"; SLEEP_FLAG="--enable-sleep-mode"
+      ADD_ENG="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":0}"
+      extra="${extra/--additional-config $ADD/--additional-config $ADD_ENG}"
     fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
     env ${SLEEP_ENV} ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="${kvonly}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
