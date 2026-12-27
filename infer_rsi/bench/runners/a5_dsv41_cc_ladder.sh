@@ -5,8 +5,9 @@
 # fronted by pure Rust `rsi-pd-router` (`rust_stock` vs `rust_sr_bring`).
 set -euo pipefail
 SPEC_JSON="${1:?Usage: a5_dsv41_cc_ladder.sh <run_spec.json>}"
-KIT="${KIT:-/mnt/sfs_turbo/lzp_w2_qwen4_a5}"
-LAB_ROOT="${LAB_ROOT:-${KIT}/open-infer-rsi-lab}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LAB_ROOT="${LAB_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}"
+KIT="${KIT:-$(cd "$LAB_ROOT/.." && pwd)}"
 NERDCTL="${NERDCTL:-${KIT}/bin/nerdctl}"
 export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
 python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_dsv41_cc_ladder --repo-root "$LAB_ROOT"
