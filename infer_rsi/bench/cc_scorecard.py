@@ -51,6 +51,7 @@ DIM_WEIGHTS: dict[str, float] = {
 DEFAULT_HW_RELATIVE_COST: dict[str, float] = {
     "nvidia_h800_141g_8die": 1.00,
     "atlas_a5_950dt_8die": 0.55,
+    "atlas_a5_950dt_16die": 0.55,
     "atlas_a3_910c_8die": 0.35,
 }
 

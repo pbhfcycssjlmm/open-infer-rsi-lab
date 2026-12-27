@@ -14,8 +14,8 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_dsv41_cc_la
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
-keys = ("run_id","mode","img","git_sha","node_id","local_ip","nic_name","peer_ip","port","base_port",
-        "model_dir","served_model","rs_mode","rs_bin","cache_dir","out_dir","archive_dir","topology",
+keys = ("run_id","mode","img","git_sha","node_id","local_ip","nic_name","peer_ip","peer_base_port","port","base_port",
+        "model_dir","served_model","rs_mode","rs_bin","auto_sjf_priority","cache_dir","out_dir","archive_dir","topology",
         "stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup",
         "mooncake_trace","dspark_tokens","max_model_len","subsets")
 for k in keys:
@@ -27,6 +27,7 @@ CONTAINER_PREFIX="${CONTAINER_PREFIX:-ccbench-a5-dsv41}"
 CNAME="${CONTAINER_PREFIX}-${RUN_ID}"
 RS_PID=""
 cleanup() {
+  [ "${MODE:-}" = "pd_decode_dp8" ] && [ -n "${OUT_DIR:-}" ] && touch "$OUT_DIR/stop_prefill" 2>/dev/null || true
   [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }
   "$NERDCTL" stop -t 15 "$CNAME" >/dev/null 2>&1 || true
   "$NERDCTL" rm -f "$CNAME" >/dev/null 2>&1 || true
@@ -125,5 +126,51 @@ if [ "$MODE" = "dp8" ]; then
   [ -n "${SUBSETS:-}" ] && CCV2_ARGS+=(--subsets "$SUBSETS")
   [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")
   python3 -m infer_rsi.bench.cc_stage_score "${CCV2_ARGS[@]}"
+elif [ "$MODE" = "pd_prefill_dp8" ]; then
+  rm -f "$OUT_DIR/stop_prefill"
+  touch "$OUT_DIR/prefill_ready"
+  echo "PREFILL_WAITING_FOR_DECODE_DONE $(date -Is)"
+  while [ ! -f "$OUT_DIR/stop_prefill" ]; do sleep 3; done
+  echo "PREFILL_STOP_RECEIVED $(date -Is)"
+elif [ "$MODE" = "pd_decode_dp8" ]; then
+  echo "DECODE_WAITING_FOR_PREFILL_READY $(date -Is)"
+  ok=0; for t in $(seq 1 900); do [ -f "$OUT_DIR/prefill_ready" ] && { ok=1; break; }; sleep 2; done
+  [ "$ok" -eq 1 ] || { echo "FAIL_WAIT_PREFILL_READY"; exit 1; }
+  P_BASE="${PEER_BASE_PORT:-$BASE_PORT}"
+  RP=""; RD=""; RST_ARGS=()
+  for i in 0 1 2 3 4 5 6 7; do
+    paddr="${PEER_IP}:$((P_BASE+i))"; daddr="${LOCAL_IP}:$((BASE_PORT+i))"
+    RP="${RP:+${RP},}${paddr}"; RD="${RD:+${RD},}${daddr}"
+    RST_ARGS+=(--reset-url "http://${paddr}" --reset-url "http://${daddr}")
+  done
+  ROUTER_BIN="${RS_BIN:-${KIT}/bin/rsi-pd-router-c1a8845}"
+  if [ "${RS_MODE:-rust_sr_bring}" = "rust_stock" ]; then
+    RUST_FLAGS=(--routing-policy least_tokens --link-backoff-secs 15)
+  else
+    RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
+      --auto-fanout-concentration 0.40 --auto-fanout-disarm 0.25
+      --prefill-affinity-max-slack 4 --prefill-backup-depth 2
+      --enable-dual-ledger-prefix --enable-adaptive-prefill-cost
+      --link-backoff-secs 15)
+    [ "${AUTO_SJF_PRIORITY:-0}" = "1" ] && RUST_FLAGS+=(--auto-sjf-priority)
+  fi
+  "$ROUTER_BIN" --host 127.0.0.1 --port "$PORT" --prefillers "$RP" --decoders "$RD" \
+    "${RUST_FLAGS[@]}" --max-model-len "$MAX_LEN" --max-body-mb 64 --no-timing-log \
+    > "$OUT_DIR/${RUN_ID}_router.log" 2>&1 &
+  RS_PID=$!
+  ok=0; for t in $(seq 1 60); do curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 1; done
+  [ "$ok" -eq 1 ] || { echo "FAIL_ROUTER_BOOT"; tail -n 30 "$OUT_DIR/${RUN_ID}_router.log"; exit 1; }
+  echo "READY_DSV41_1P1D_ROUTER_${RS_MODE:-rust_sr_bring}"
+  CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --router-stats-url "http://127.0.0.1:${PORT}/stats"
+    --model "$SERVED" --model-family deepseek_v41_flash --stage-id "$RUN_ID"
+    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a5_950dt_16die" --num-dies 16
+    --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
+    --requests "${CCV2_REQUESTS:-64}" --concurrency "${CCV2_CONCURRENCY:-0}" --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-6}"
+    --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-16}" --power-source npu --chip-tag "Ascend950DT"
+    "${RST_ARGS[@]}" --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
+  [ -n "${SUBSETS:-}" ] && CCV2_ARGS+=(--subsets "$SUBSETS")
+  [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")
+  python3 -m infer_rsi.bench.cc_stage_score "${CCV2_ARGS[@]}"
+  touch "$OUT_DIR/stop_prefill"
 fi
 echo "DONE_${RUN_ID}_OK $(date -Is)"
