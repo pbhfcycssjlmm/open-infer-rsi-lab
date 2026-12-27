@@ -191,6 +191,7 @@ pub fn serialize_prefill_payload_in_place(
     let orig_max_comp = obj.remove("max_completion_tokens");
     let orig_stream_opts = obj.remove("stream_options");
     let orig_max_tokens = obj.insert("max_tokens".into(), json!(1));
+    let orig_min_tokens = obj.insert("min_tokens".into(), json!(1));
     let orig_stream = obj.insert("stream".into(), json!(false));
     let mut kvp_req = json!({
         "do_remote_decode": true,
@@ -214,6 +215,10 @@ pub fn serialize_prefill_payload_in_place(
     match orig_stream {
         Some(v) => { obj.insert("stream".into(), v); }
         None => { obj.remove("stream"); }
+    }
+    match orig_min_tokens {
+        Some(v) => { obj.insert("min_tokens".into(), v); }
+        None => { obj.remove("min_tokens"); }
     }
     match orig_max_tokens {
         Some(v) => { obj.insert("max_tokens".into(), v); }
@@ -870,6 +875,7 @@ mod tests {
         // Serialized prefill payload has max_tokens=1, stream=false, kv_transfer_params, and stripped stream_options
         let p_parsed: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(p_parsed["max_tokens"], 1);
+        assert_eq!(p_parsed["min_tokens"], 1);
         assert_eq!(p_parsed["stream"], false);
         assert!(p_parsed.get("max_completion_tokens").is_none());
         assert!(p_parsed.get("stream_options").is_none());
