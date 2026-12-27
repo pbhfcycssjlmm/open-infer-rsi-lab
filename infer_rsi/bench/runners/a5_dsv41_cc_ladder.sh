@@ -15,7 +15,8 @@ eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, shlex, sys
 s = json.load(open(sys.argv[1]))
 keys = ("run_id","mode","img","git_sha","node_id","local_ip","nic_name","peer_ip","peer_base_port","port","base_port",
-        "model_dir","served_model","rs_mode","rs_bin","auto_sjf_priority","cache_dir","out_dir","archive_dir","topology",
+        "model_dir","served_model","rs_mode","rs_bin","auto_sjf_priority","sched_policy","prefill_mbt","prefill_mns",
+        "cache_dir","out_dir","archive_dir","topology",
         "stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup",
         "mooncake_trace","dspark_tokens","max_model_len","subsets")
 for k in keys:
@@ -59,6 +60,7 @@ DSPARK="${DSPARK_TOKENS:-5}"
 
 "$NERDCTL" exec -e MODE="$MODE" -e RUN_ID="$RUN_ID" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" \
   -e LOCAL_IP="${LOCAL_IP:-127.0.0.1}" -e NIC_NAME="${NIC_NAME:-eth0}" -e SERVED="$SERVED" \
+  -e SCHED_POLICY="${SCHED_POLICY:-}" -e PREFILL_MBT="${PREFILL_MBT:-8192}" -e PREFILL_MNS="${PREFILL_MNS:-16}" \
   -e MAX_LEN="$MAX_LEN" -e DSPARK="$DSPARK" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
@@ -83,12 +85,13 @@ if [ "$MODE" = "dp8" ]; then
 elif [ "$MODE" = "pd_prefill_dp8" ] || [ "$MODE" = "pd_decode_dp8" ]; then
   export VLLM_HOST_IP="$LOCAL_IP" HCCL_IF_IP="$LOCAL_IP" GLOO_SOCKET_IFNAME="$NIC_NAME" TP_SOCKET_IFNAME="$NIC_NAME" HCCL_SOCKET_IFNAME="$NIC_NAME"
   export OMP_NUM_THREADS=1 ASCEND_LOCAL_COMM_RES="{\"version\":\"1.3\"}"
+  POL=""; [ -n "${SCHED_POLICY:-}" ] && POL="--scheduling-policy ${SCHED_POLICY}"
   for i in 0 1 2 3 4 5 6 7; do
     p=$((BASE_PORT+i))
     if [ "$MODE" = "pd_prefill_dp8" ]; then
       ASCEND_RT_VISIBLE_DEVICES=${i} vllm serve /models/dsv41 --host "$LOCAL_IP" --port "$p" --served-model-name "$SERVED" \
         --data-parallel-size 8 --data-parallel-size-local 1 --data-parallel-rank "$i" --data-parallel-address "$LOCAL_IP" --data-parallel-rpc-port 12321 \
-        --tensor-parallel-size 1 --enable-expert-parallel --max-model-len "$MAX_LEN" --max-num-batched-tokens 8192 --max-num-seqs 16 \
+        --tensor-parallel-size 1 --enable-expert-parallel --max-model-len "$MAX_LEN" --max-num-batched-tokens "${PREFILL_MBT:-8192}" --max-num-seqs "${PREFILL_MNS:-16}" $POL \
         --gpu-memory-utilization 0.90 --block-size 128 --attention-backend FLASHMLA_MEGA_ATTN_DSV41 --linear-backend deep_gemm --sparse-indexer-topk-backend deep_select \
         --kernel-config "{\"moe_backend\":\"deep_gemm_mega_moe\"}" --quantization deepseek_v4_fp8 --engram-config "{\"cpu_offload\":true,\"dp_shared_memory\":true}" \
         --tokenizer-mode deepseek_v41 --trust-remote-code --renderer-num-workers 4 --swa-bounded-replay --enforce-eager \
