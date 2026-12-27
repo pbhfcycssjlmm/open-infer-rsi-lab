@@ -67,7 +67,7 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e PREFILL_MBT="${PREFILL_MBT:-}" -e DECODE_MBT="${DECODE_MBT:-}" -e DECODE_MAX_SEQS="${DECODE_MAX_SEQS:-}" \
   -e TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}" -e KV_CACHE_DTYPE="${KV_CACHE_DTYPE:-}" \
   -e WEIGHT_NZ_MODE="${WEIGHT_NZ_MODE:-}" -e MTP_W8A8_MOE="${MTP_W8A8_MOE:-0}" \
-  -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" \
+  -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" \
   -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
@@ -89,8 +89,9 @@ P_MBT="${PREFILL_MBT:-}"; [ -z "$P_MBT" ] && { [ "$USE_OPT" = "1" ] && P_MBT="16
 D_MBT="${DECODE_MBT:-}"; [ -z "$D_MBT" ] && { [ "$USE_OPT" = "1" ] && D_MBT="8192" || D_MBT="4096"; }
 D_MNS="${DECODE_MAX_SEQS:-}"; [ -z "$D_MNS" ] && { [ "$USE_OPT" = "1" ] && D_MNS="128" || D_MNS="64"; }
 NZ_JSON=""; [ -n "${WEIGHT_NZ_MODE:-}" ] && NZ_JSON=",\"weight_nz_mode\":${WEIGHT_NZ_MODE}"
-ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}}"
-ADD_D="$ADD"
+GDN_CKPT_JSON=""; [ "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" = "1" ] && GDN_CKPT_JSON=",\"gdn_internal_prefill_checkpoints\":true"
+ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON}}"
+ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}}"
 [ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON},\"multistream_overlap_shared_expert\":true}"
 if [ "$MODE" = "dp8" ]; then
   COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
