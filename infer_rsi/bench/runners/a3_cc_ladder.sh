@@ -70,7 +70,7 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e HC_DECOMPOSED_PERSISTENT="${HC_DECOMPOSED_PERSISTENT:-0}" -e HC_DECOMPOSED_PREFILL_MIN_ROWS="${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" -e HC_DECOMPOSED_MAX_ROWS="${HC_DECOMPOSED_MAX_ROWS:-}" \
   -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" \
   -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" \
-  -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" "$CNAME" bash -lc '
+  -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" -e ENABLE_PROFILER="${ENABLE_PROFILER:-0}" "$CNAME" bash -lc '
 set -euo pipefail
 source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/ascend-toolkit/set_env.sh 2>/dev/null || true
 export OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024 HCCL_IF_IP=127.0.0.1
@@ -106,6 +106,26 @@ if [ "$MODE" = "dp8" ]; then
     -dp 8 --enable-expert-parallel $COMMON --max-num-seqs 64 --max-num-batched-tokens 4096 --gpu-memory-utilization 0.88 \
     --additional-config "$ADD" --compilation-config "{\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}" \
     > "/run_out/${RUN_ID}_server.log" 2>&1 &
+  ENGINE_PIDS+=("$!")
+  PORTS=("$PORT")
+elif [ "$MODE" = "standalone_1die" ]; then
+  ENGINE_PIDS=()
+  MTP_ARG=""; [ "${MTP_TOKENS:-2}" != "0" ] && MTP_ARG="--speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_TOKENS:-2}}"
+  PROF_ARG=""
+  if [ "${ENABLE_PROFILER:-0}" = "1" ]; then
+    mkdir -p /run_out/prof
+    export VLLM_TORCH_PROFILER_DIR=/run_out/prof
+    PROF_ARG="--profiler-config {\"profiler\":\"torch\",\"torch_profiler_dir\":\"/run_out/prof\",\"torch_profiler_with_stack\":false,\"torch_profiler_with_flops\":false,\"torch_profiler_use_gzip\":false}"
+  fi
+  ASCEND_RT_VISIBLE_DEVICES="$DEVS" VLLM_CACHE_ROOT="/local_cache/vllm_s1" \
+  vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$PORT" -tp 1 \
+    --trust-remote-code --quantization ascend --dtype bfloat16 --max-model-len 32768 \
+    --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 \
+    --engram-config "{\"cpu_offload\":${ENGRAM_OFF},\"dp_shared_memory\":false}" $MTP_ARG $POL $EC_ARG $PROF_ARG \
+    --max-num-seqs "$D_MNS" --max-num-batched-tokens "$P_MBT" --gpu-memory-utilization 0.90 --additional-config "$ADD_D" \
+    --compilation-config "{\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]}" \
+    > "/run_out/${RUN_ID}_s1.log" 2>&1 &
+  ENGINE_PIDS+=("$!")
   PORTS=("$PORT")
 else
   IFS="," read -r -a DEV_ARR <<< "$DEVS"
@@ -335,6 +355,10 @@ elif [ "${BENCH_MODE:-}" = "mme" ]; then
   python3 "$MME_SCRIPT" --dataset-dir "$MME_DATA" --base-url "http://127.0.0.1:${PORT}" \
     --model qwen4-35b-a3b --concurrency "${MME_CONCURRENCY:-32}" --enable-thinking false \
     --output-json "$OUT_DIR/${RUN_ID}_mme.json" --predictions-jsonl "$OUT_DIR/${RUN_ID}_mme_preds.jsonl"
+elif [ "${BENCH_MODE:-}" = "profile" ]; then
+  python3 -m infer_rsi.bench.reprofile_4regime --url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b \
+    --regimes "${PROFILE_REGIMES:-r1_c1_decode_4k,r2_c32_decode_2k,r4_c4_prefill_16k}" \
+    --ctrl-prof-dir "$OUT_DIR/prof" --output-json "$OUT_DIR/${RUN_ID}_profile.json"
 else
   EXTRA_SWEEP=()
   [ "$ENABLE_SLICE_PRIORITY" = "True" ] || [ "$ENABLE_SLICE_PRIORITY" = "true" ] || [ "$ENABLE_SLICE_PRIORITY" = "1" ] && EXTRA_SWEEP+=(--enable-slice-priority)

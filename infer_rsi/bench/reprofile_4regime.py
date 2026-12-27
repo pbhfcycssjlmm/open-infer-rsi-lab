@@ -448,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cand-url", default="", help="Optional Candidate OpenAI base URL for A/B")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--regimes", default="all", help="Comma-separated regime names or 'all'")
+    ap.add_argument("--ctrl-prof-dir", default="", help="Optional profiler output dir for control")
+    ap.add_argument("--cand-prof-dir", default="", help="Optional profiler output dir for candidate")
     ap.add_argument("--warmup-max-reqs", type=int, default=4)
     ap.add_argument("--warmup-max-tokens", type=int, default=16)
     ap.add_argument("--output-json", "--out", dest="output_json", required=True)
@@ -458,6 +460,8 @@ def main(argv: list[str] | None = None) -> int:
         args.url,
         cand_url=args.cand_url,
         model=args.model,
+        ctrl_prof_dir=Path(args.ctrl_prof_dir) if args.ctrl_prof_dir else None,
+        cand_prof_dir=Path(args.cand_prof_dir) if args.cand_prof_dir else None,
         regimes=regs,
         warmup_max_reqs=args.warmup_max_reqs,
         warmup_max_tokens=args.warmup_max_tokens,
