@@ -61,7 +61,7 @@ done
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 "$DOCKER" exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
-  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" \
+  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e ENABLE_NPUGRAPH_EX="${ENABLE_NPUGRAPH_EX:-true}" \
   "$CNAME" bash -lc '
 set -euo pipefail
 export SOC_VERSION=ascend950dt_9582 OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024
@@ -83,8 +83,9 @@ POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
 EC_ARG=""; [ -n "$EC_CPU_BYTES" ] && [ "$EC_CPU_BYTES" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_CPU_BYTES}}}"
 COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL $EC_ARG"
 if [ "$MODE" = "dp8" ]; then
-  ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true}}"
-  [ "$USE_OPT" = "1" ] && { export VLLM_ASCEND_MTP_W8A8_LM_HEAD=1; ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2}"; }
+  NGEX="${ENABLE_NPUGRAPH_EX:-true}"
+  ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}}}"
+  [ "$USE_OPT" = "1" ] && { export VLLM_ASCEND_MTP_W8A8_LM_HEAD=1; ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2}"; }
   ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 VLLM_CACHE_ROOT=/local_cache/vllm \
   vllm serve /models/Qwen4-35B-A3B-w4a8-mxfp --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$PORT" \
     -dp 8 --enable-expert-parallel $COMMON --max-num-seqs 128 --max-num-batched-tokens 8192 --gpu-memory-utilization 0.85 \
@@ -96,22 +97,25 @@ else
   P_COUNT=5
   [ "$MODE" = "pd_6p2d" ] && P_COUNT=6
   [ "$MODE" = "pd_4p4d" ] && P_COUNT=4
+  NGEX="${ENABLE_NPUGRAPH_EX:-true}"
   for i in 0 1 2 3 4 5 6 7; do
     p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT-1000+i*10))
+    P_ONLY_ENV=""
     if [ "$USE_OPT" = "0" ]; then
       lmh=0; kvonly=0
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
-      else role=kv_consumer; eid="d$((i-P_COUNT))"; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
+      else role=kv_consumer; eid="d$((i-P_COUNT))"; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
     elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
-      role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
+      role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt=16384; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
     elif [ "$i" -lt "$P_COUNT" ]; then
       gdn_ckpt=""; [ "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" = "1" ] && gdn_ckpt=",\"gdn_internal_prefill_checkpoints\":true"
+      [ "${SKIP_TEXTGR_NZ_PREFILL:-0}" = "1" ] && P_ONLY_ENV="VLLM_ASCEND_SKIP_TEXTGR_NZ=1"
       role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt=16384; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2${gdn_ckpt}}"
     else
-      role=kv_consumer; eid="d$((i-P_COUNT))"; lmh=1; kvonly=0; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":true},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
+      role=kv_consumer; eid="d$((i-P_COUNT))"; lmh=1; kvonly=0; mns=128; mbt=8192; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
     fi
     KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"engine_id\":\"${RUN_ID}_${eid}\",\"kv_connector_extra_config\":{\"transfer_backend\":\"memfabric\",\"memfabric_transfer_protocol\":\"device_urma\",\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1}}}"
-    ASCEND_RT_VISIBLE_DEVICES=${i} VLLM_ASCEND_MTP_W8A8_LM_HEAD=${lmh} VLLM_ASCEND_PREFILL_MTP_KV_ONLY=${kvonly} VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
+    env ${P_ONLY_ENV} ASCEND_RT_VISIBLE_DEVICES=${i} VLLM_ASCEND_MTP_W8A8_LM_HEAD=${lmh} VLLM_ASCEND_PREFILL_MTP_KV_ONLY=${kvonly} VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/Qwen4-35B-A3B-w4a8-mxfp --served-model-name qwen4-35b-a3b --host 0.0.0.0 --port "$p" $COMMON \
       --max-num-seqs "$mns" --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.88 $extra --kv-transfer-config "$KV" > "$LOGD/${RUN_ID}_${eid}.log" 2>&1 &
   done

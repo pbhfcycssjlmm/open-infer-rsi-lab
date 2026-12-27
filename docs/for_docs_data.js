@@ -15,49 +15,67 @@ window.FOR_DOCS_DATA = {
   "general": {
     "sla_capacity": [
       {
-        "hw": "atlas_a5_950dt_8die · 5P+3D + Opt + Rust SR-BRing(0.33) + Auto-Tidal",
-        "scene": "步 5 · 纯 Rust SR-BRing + 闭环自动潮汐 + Zipf 0.33 扇出（推荐默认）",
+        "hw": "atlas_a5_950dt_8die · ",
+        "scene": "步 6 · 5P+3D + Opt + Auto-SJF + 关闭 EC CPU 拷贝 + Zipf 0.33（c=112 · 最优）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 76.9% · 0 错",
+        "users": "c=96 (12 req/die) · 5712 reqs",
+        "utps": "均值 TPOT95 11.7 ms",
+        "goodput": "综合 85.3 (A) · 均 3.58 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · ",
+        "scene": "步 5b · 5P+3D + Opt + Auto-SJF + 关闭 EC CPU 拷贝（c=96 · 潮汐最高分）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 77.3% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 11.1 ms",
+        "goodput": "综合 81.8 (A) · 均 3.16 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · ",
+        "scene": "步 5 · 纯 Rust SR-BRing + 闭环自动潮汐 + Zipf 0.33（c=96）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 78.1% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 12.1 ms",
-        "goodput": "综合 85.6 (A) · 均 3.15 QPS/die"
+        "goodput": "综合 81.3 (A) · 均 3.15 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + Opt + Rust SR-BRing",
+        "hw": "atlas_a5_950dt_8die · ",
         "scene": "步 4 · 全栈纯 Rust SR-BRing 路由（静态 5P+3D）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 69.5% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 11.5 ms",
-        "goodput": "综合 76.3 (B) · 均 2.97 QPS/die"
+        "goodput": "综合 72.5 (B) · 均 2.97 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · 5P+3D URMA + Opt (rust_stock)",
+        "hw": "atlas_a5_950dt_8die · ",
         "scene": "步 3 · 算子与框架层优化（阶段一底座 × 5P+3D）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 69.0% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 11.7 ms",
-        "goodput": "综合 75.6 (B) · 均 2.92 QPS/die"
+        "goodput": "综合 72.1 (B) · 均 2.92 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · 5P+3D URMA Stock (rust_stock)",
+        "hw": "atlas_a5_950dt_8die · ",
         "scene": "步 2 · 纯原生 PD 对照：5P+3D（纯 Rust least_tokens）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 70.5% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 12.7 ms",
-        "goodput": "综合 74.5 (B) · 均 2.73 QPS/die"
+        "goodput": "综合 70.8 (B) · 均 2.73 QPS/die"
       },
       {
-        "hw": "atlas_a5_950dt_8die · DP8_EP8_stock",
+        "hw": "atlas_a5_950dt_8die · ",
         "scene": "步 1 · 原生基线：8 卡共址（DP=8 Stock）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 35.7% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 97.4 ms",
-        "goodput": "综合 31.8 (D) · 均 0.58 QPS/die"
+        "goodput": "综合 30.9 (D) · 均 0.58 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
