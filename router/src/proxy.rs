@@ -73,6 +73,39 @@ pub fn build_sse_chunk_from_prefill(p_json: &Value) -> Option<Bytes> {
     Some(Bytes::from(s))
 }
 
+/// Build a complete OpenAI SSE response body when Prefill already finished the request
+/// (e.g. `finish_reason == "stop"` on token 1 -> `kv_transfer_params: null`), preventing
+/// bare non-KV requests from hitting decode-only `kv_consumer` workers.
+pub fn build_sse_short_circuit_from_prefill(p_json: &Value) -> Bytes {
+    let mut out = String::new();
+    if let Some(delta_bytes) = build_sse_chunk_from_prefill(p_json) {
+        if let Ok(s) = std::str::from_utf8(&delta_bytes) {
+            out.push_str(s);
+        }
+    }
+    let finish_reason = p_json
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c0| c0.get("finish_reason"))
+        .cloned()
+        .unwrap_or_else(|| json!("stop"));
+    let mut final_chunk = json!({
+        "id": p_json.get("id").cloned().unwrap_or_else(|| json!("chatcmpl-p0")),
+        "object": "chat.completion.chunk",
+        "created": p_json.get("created").cloned().unwrap_or_else(|| json!(0)),
+        "model": p_json.get("model").cloned().unwrap_or_else(|| json!("")),
+        "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}],
+    });
+    if let Some(usage) = p_json.get("usage").filter(|u| !u.is_null()) {
+        final_chunk["usage"] = usage.clone();
+    }
+    if let Ok(s) = serde_json::to_string(&final_chunk) {
+        out.push_str(&format!("data: {s}\n\n"));
+    }
+    out.push_str("data: [DONE]\n\n");
+    Bytes::from(out)
+}
+
 fn count_text_tokens_conservative(s: &str) -> i64 {
     let mut cjk = 0i64;
     let mut ascii_bytes = 0i64;
@@ -555,13 +588,26 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         obj.remove("stream_options");
     }
     let mut stripped_d = false;
-    if let Some(kvp) = p_json.get("kv_transfer_params").filter(|v| !v.is_null()) {
-        if st.cfg.strip_d_messages && kvp.get("prompt_token_ids").is_some() {
-            obj.insert("messages".into(), json!([{"role": "user", "content": "x"}]));
-            stripped_d = true;
+    let Some(kvp) = p_json.get("kv_transfer_params").filter(|v| !v.is_null()) else {
+        // Prefill completed without exporting KV blocks (e.g. EOS / stop on token 1 with
+        // MooncakeConnectorV2 where status != FINISHED_LENGTH_CAPPED). Never forward a bare
+        // request without kv_transfer_params to a decode-only kv_consumer worker.
+        if is_stream && route == "/v1/chat/completions" {
+            let sse = build_sse_short_circuit_from_prefill(&p_json);
+            return (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from(sse),
+            )
+                .into_response();
         }
-        obj.insert("kv_transfer_params".into(), kvp.clone());
+        return (p_status, [(header::CONTENT_TYPE, "application/json")], p_bytes).into_response();
+    };
+    if st.cfg.strip_d_messages && kvp.get("prompt_token_ids").is_some() {
+        obj.insert("messages".into(), json!([{"role": "user", "content": "x"}]));
+        stripped_d = true;
     }
+    obj.insert("kv_transfer_params".into(), kvp.clone());
     if st.cfg.reuse_prefilled_tokens {
         if let Some(mt) = obj.get("max_tokens").and_then(|v| v.as_u64()).filter(|&m| m > 1) {
             if p_json.get("kv_transfer_params").and_then(|k| k.get("prefilled_token_id")).is_some() {
@@ -863,5 +909,19 @@ mod tests {
         assert_eq!(compute_auto_sjf_priority(1024), -10);
         assert_eq!(compute_auto_sjf_priority(2048), -10);
         assert_eq!(compute_auto_sjf_priority(12288), 0);
+
+        let p_eos = json!({
+            "id": "chatcmpl-eos",
+            "created": 123,
+            "model": "dsv41",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 486, "completion_tokens": 1, "total_tokens": 487},
+            "kv_transfer_params": null
+        });
+        let sse = String::from_utf8(build_sse_short_circuit_from_prefill(&p_eos).to_vec()).unwrap();
+        assert!(sse.contains("\"content\":\"OK\""));
+        assert!(sse.contains("\"finish_reason\":\"stop\""));
+        assert!(sse.contains("\"prompt_tokens\":486"));
+        assert!(sse.ends_with("data: [DONE]\n\n"));
     }
 }
