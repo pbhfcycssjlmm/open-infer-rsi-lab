@@ -99,6 +99,7 @@ ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GD
 ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}}"
 [ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON},\"multistream_overlap_shared_expert\":true}"
 if [ "$MODE" = "dp8" ]; then
+  ENGINE_PIDS=()
   COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
   ASCEND_RT_VISIBLE_DEVICES="$DEVS" \
   vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$PORT" \
@@ -112,6 +113,7 @@ else
   KVD_ARG=""; [ -n "${KV_CACHE_DTYPE:-}" ] && KVD_ARG="--kv-cache-dtype ${KV_CACHE_DTYPE}"
   COMMON_BASE="--trust-remote-code --quantization ascend --dtype bfloat16 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":${ENGRAM_OFF},\"dp_shared_memory\":false} $MTP_ARG $KVD_ARG $POL $EC_ARG"
   PORTS=()
+  ENGINE_PIDS=()
   if [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
     NP_INST=2; [ "$MODE" = "pd_3tp2p_2d" ] && NP_INST=3
     ND_INST=$((8 - NP_INST * 2))
@@ -173,11 +175,18 @@ else
     env ${SLEEP_ENV} ${P_ONLY_ENV} ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="${kvonly}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON $SLEEP_FLAG \
       --max-num-seqs "$mns" --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.90 $extra --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
+    ENGINE_PIDS+=("$!")
   done
   fi
 fi
 for p in "${PORTS[@]}"; do
-  ok=0; for t in $(seq 1 480); do curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
+  ok=0; for t in $(seq 1 480); do
+    curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }
+    for ep in "${ENGINE_PIDS[@]:-}"; do
+      [ -n "$ep" ] && ! kill -0 "$ep" 2>/dev/null && { echo "FAIL_A3_ENGINE_EXITED_EARLY_${ep}_WAITING_${p}"; tail -n 30 "/run_out/"*.log | tail -n 60; exit 1; }
+    done
+    sleep 2
+  done
   [ "$ok" -eq 1 ] || { echo "FAIL_A3_ENGINE_${p}"; tail -n 30 "/run_out/"*.log | tail -n 60; exit 1; }
 done
 echo "READY_A3_${RUN_ID}"

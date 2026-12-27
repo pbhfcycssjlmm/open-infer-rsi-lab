@@ -84,6 +84,7 @@ POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
 EC_ARG=""; [ -n "$EC_CPU_BYTES" ] && [ "$EC_CPU_BYTES" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_CPU_BYTES}}}"
 COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL $EC_ARG"
 if [ "$MODE" = "dp8" ]; then
+  ENGINE_PIDS=()
   NGEX="${ENABLE_NPUGRAPH_EX:-true}"
   ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}}}"
   [ "$USE_OPT" = "1" ] && { export VLLM_ASCEND_MTP_W8A8_LM_HEAD=1; ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2}"; }
@@ -95,6 +96,7 @@ if [ "$MODE" = "dp8" ]; then
   PORTS=("$PORT")
 else
   PORTS=()
+  ENGINE_PIDS=()
   P_COUNT=5
   [ "$MODE" = "pd_6p2d" ] && P_COUNT=6
   [ "$MODE" = "pd_4p4d" ] && P_COUNT=4
@@ -124,10 +126,17 @@ else
     env ${P_ONLY_ENV} ASCEND_RT_VISIBLE_DEVICES=${i} VLLM_ASCEND_MTP_W8A8_LM_HEAD=${lmh} VLLM_ASCEND_PREFILL_MTP_KV_ONLY=${kvonly} VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/Qwen4-35B-A3B-w4a8-mxfp --served-model-name qwen4-35b-a3b --host 0.0.0.0 --port "$p" $COMMON \
       --max-num-seqs "$mns" --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.88 $extra --kv-transfer-config "$KV" > "$LOGD/${RUN_ID}_${eid}.log" 2>&1 &
+    ENGINE_PIDS+=("$!")
   done
 fi
 for p in "${PORTS[@]}"; do
-  ok=0; for t in $(seq 1 540); do curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
+  ok=0; for t in $(seq 1 540); do
+    curl -sf "http://127.0.0.1:${p}/health" >/dev/null 2>&1 && { ok=1; break; }
+    for ep in "${ENGINE_PIDS[@]:-}"; do
+      [ -n "$ep" ] && ! kill -0 "$ep" 2>/dev/null && { echo "FAIL_ENGINE_EXITED_EARLY_${ep}_WAITING_${p}"; tail -n 30 "$LOGD/"*.log | tail -n 60; exit 1; }
+    done
+    sleep 2
+  done
   [ "$ok" -eq 1 ] || { echo "FAIL_ENGINE_${p}"; tail -n 30 "$LOGD/"*.log | tail -n 60; exit 1; }
 done
 echo "READY_${RUN_ID}_ALL_ENGINES"
