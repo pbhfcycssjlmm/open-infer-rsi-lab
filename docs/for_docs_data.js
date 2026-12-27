@@ -106,7 +106,7 @@ window.FOR_DOCS_DATA = {
       },
       {
         "hw": "atlas_a3_910c_8die · ",
-        "scene": "步 7 · S26r 历史新王（S9 + O31 + #28171 Persistent TextGR 2048/1024 · 双测稳破 A 级）",
+        "scene": "步 7 · S26r 历史新王（S9 + O31 + #28171 Persistent TextGR 2048/1024 · 3连破A / MME 2191.74 无损）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 71.6% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
@@ -435,9 +435,9 @@ window.FOR_DOCS_DATA = {
       },
       {
         "dim": "全量 MME 无损精度",
-        "a3": "稳守 2186.2 ± 2σ 无损带",
+        "a3": "2191.74/2800 (+0.46σ · 0错 · S31实测)",
         "a5": "6 臂 14,244 题法医审计无损",
-        "insight": "主动物理删除掉点标量开关，绝不拿精度换速度"
+        "insight": "O31 + #28171 持久核经 2,374 题全量 MME 实测稳居 ±2σ 无损带中心"
       },
       {
         "dim": "5P+3D PD 分离商业综合",

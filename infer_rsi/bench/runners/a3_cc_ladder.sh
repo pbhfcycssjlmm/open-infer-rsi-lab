@@ -329,6 +329,12 @@ PY
   for _ru in "${_RU_ARR[@]}"; do [ -n "$_ru" ] && CCV2_ARGS+=(--reset-url "$_ru"); done
   [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")
   python3 -m infer_rsi.bench.cc_stage_score "${CCV2_ARGS[@]}"
+elif [ "${BENCH_MODE:-}" = "mme" ]; then
+  MME_SCRIPT="${MME_EVAL_SCRIPT:?Set MME_EVAL_SCRIPT for bench_mode=mme}"
+  MME_DATA="${MME_DATASET_DIR:?Set MME_DATASET_DIR for bench_mode=mme}"
+  python3 "$MME_SCRIPT" --dataset-dir "$MME_DATA" --base-url "http://127.0.0.1:${PORT}" \
+    --model qwen4-35b-a3b --concurrency "${MME_CONCURRENCY:-32}" --enable-thinking false \
+    --output-json "$OUT_DIR/${RUN_ID}_mme.json" --predictions-jsonl "$OUT_DIR/${RUN_ID}_mme_preds.jsonl"
 else
   EXTRA_SWEEP=()
   [ "$ENABLE_SLICE_PRIORITY" = "True" ] || [ "$ENABLE_SLICE_PRIORITY" = "true" ] || [ "$ENABLE_SLICE_PRIORITY" = "1" ] && EXTRA_SWEEP+=(--enable-slice-priority)
