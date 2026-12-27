@@ -12,6 +12,7 @@ from infer_rsi.bench.saturation_probe import (
     TelemetryPoint,
     WorkloadSpec,
     analyze_existing_sweep,
+    build_probe_wave_plan,
     classify_saturation_regime,
     precompute_capacity_envelope,
     run_closed_loop_probe,
@@ -113,6 +114,38 @@ class SaturationProbeTests(unittest.TestCase):
         rep = analyze_existing_sweep(hw, model, wl, pts)
         self.assertEqual(rep["c_knee_recommended"], 96)
         self.assertEqual(rep["concurrency_per_die_recommended"], 12)
+        env3 = rep["three_point_envelope"]
+        self.assertEqual(env3["c_sla_sweetspot"], 96)
+        self.assertEqual(env3["c_goodput_peak"], 96)
+        self.assertEqual(env3["c_overload_ceiling"], 128)
+        self.assertFalse(env3["ceiling_verified"])  # gap = 4 req/die > 2
+
+    def test_bracket_tightening_prevents_early_stop_and_verifies_ceiling(self) -> None:
+        hw = HARDWARE_PRESETS["nvidia_h800_141g_8die_dp8"]
+        model = MODEL_PRESETS["qwen4_35b_a3b"]
+        wl = WORKLOAD_PRESETS["cc_bench_v2_composite"]
+
+        # Plant whose true overload cliff is right above c=128 (c<=128 passes SLA, c>=136 fails).
+        def cliff_plant(c: int) -> TelemetryPoint:
+            if c <= 128:
+                return TelemetryPoint(c, 8, 0.92, 3.3 + c / 1000.0, 1650, 10.0, 2000, 35, 4900, 5600)
+            return TelemetryPoint(c, 8, 0.55, 2.1, 4200, 18.0, 2000, 35, 5200, 5600)
+
+        rep = run_closed_loop_probe(hw, model, wl, cliff_plant, max_steps=6, tighten_gap_per_die=2)
+        env3 = rep["three_point_envelope"]
+        self.assertTrue(env3["ceiling_verified"])
+        self.assertLessEqual(env3["bracket_gap_per_die"], 2.0)
+        self.assertEqual(env3["c_sla_sweetspot"], 128)
+        self.assertGreaterEqual(env3["c_overload_ceiling"], 136)
+
+    def test_mixed_probe_wave_plan_distribution(self) -> None:
+        wl = WORKLOAD_PRESETS["cc_bench_v2_composite"]
+        wave = build_probe_wave_plan(64, wl, probe_mode="mixed", wave_salt=7)
+        self.assertEqual(len(wave), 64)
+        short_n = sum(1 for pc, _, _, _ in wave if pc < 5000)
+        rag_n = sum(1 for pc, _, _, _ in wave if 5000 <= pc < 35000)
+        heavy_n = sum(1 for pc, _, _, _ in wave if pc >= 35000)
+        self.assertEqual((short_n, rag_n, heavy_n), (32, 16, 16))
 
 
 if __name__ == "__main__":

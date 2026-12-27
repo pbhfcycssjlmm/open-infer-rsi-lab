@@ -285,7 +285,8 @@ elif [ "${BENCH_MODE:-}" = "cc_v2" ]; then
     SP_OUT="$OUT_DIR/${RUN_ID}_saturation_envelope.json"
     SP_HW="atlas_a3_910c_8die_5p3d"; [ "$MODE" = "dp8" ] && SP_HW="atlas_a3_910c_8die_dp8"
     python3 -m infer_rsi.bench.saturation_probe --hardware "$SP_HW" --model qwen4_35b_a3b \
-      --workload cc_bench_v2_composite --url "http://127.0.0.1:${PORT}" --model-name qwen4-35b-a3b \
+      --workload cc_bench_v2_composite --probe-mode "${SATURATION_PROBE_MODE:-mixed}" \
+      --url "http://127.0.0.1:${PORT}" --model-name qwen4-35b-a3b \
       --output-json "$SP_OUT"
     if [ -z "${CCV2_CONCURRENCY_PER_DIE:-}" ] || [ "${CCV2_CONCURRENCY_PER_DIE}" = "0" ]; then
       eval "$(python3 - "$SP_OUT" <<'PY'

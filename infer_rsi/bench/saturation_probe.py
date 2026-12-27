@@ -129,6 +129,17 @@ HARDWARE_PRESETS: dict[str, HardwareSpec] = {
         decode_dies=8,
         mode="colocated",
     ),
+    "nvidia_h800_141g_8die_dp8": HardwareSpec(
+        profile_id="nvidia_h800_141g_8die_dp8",
+        num_dies=8,
+        hbm_gb_per_die=141.0,
+        hbm_bw_gbps_per_die=3350.0,
+        bf16_tflops_per_die=989.0,
+        tdp_w_per_die=700.0,
+        prefill_dies=8,
+        decode_dies=8,
+        mode="colocated",
+    ),
     "nvidia_h800_141g_4die_2p2d": HardwareSpec(
         profile_id="nvidia_h800_141g_4die_2p2d",
         num_dies=4,
@@ -387,11 +398,13 @@ class ClosedLoopSaturationController:
         *,
         target_sla: float = 0.88,
         max_steps: int = 6,
+        tighten_gap_per_die: int = 2,
     ) -> None:
         self.envelope = envelope
         self.num_dies = int(envelope["num_dies"])
         self.target_sla = float(target_sla)
         self.max_steps = max(2, int(max_steps))
+        self.tighten_gap_per_die = max(1, int(tighten_gap_per_die))
         self.history: list[dict[str, Any]] = []
         self.points: list[TelemetryPoint] = []
         self._lo_ok: int = 0
@@ -428,6 +441,11 @@ class ClosedLoopSaturationController:
                     nxt = c + self.num_dies * 2
                 if nxt not in seen:
                     return verdict, nxt
+            # Tighten (lo_ok, hi_over) bracket until gap <= tighten_gap_per_die req/die
+            if self._hi_over is not None and (self._hi_over - max(self._lo_ok, c)) > self.num_dies * self.tighten_gap_per_die:
+                mid = _round_to_dies((max(self._lo_ok, c) + self._hi_over) / 2.0, self.num_dies, min_per_die=2)
+                if mid not in seen and max(self._lo_ok, c) < mid < self._hi_over:
+                    return verdict, mid
             return verdict, None
 
         if verdict["regime"] == "UNDER_UTILIZED":
@@ -465,8 +483,19 @@ class ClosedLoopSaturationController:
 
         c_rec = int(rec["concurrency"])
         per_die = max(1, c_rec // self.num_dies)
+        peak_gp = max(valid, key=lambda h: h["goodput_per_die"]) if valid else rec
+        c_goodput_peak = int(peak_gp["concurrency"])
+        c_overload = int(self._hi_over) if self._hi_over is not None else None
+        gap_pd = (
+            round((c_overload - c_sla_max) / self.num_dies, 2)
+            if (c_overload is not None and c_sla_max > 0 and c_overload > c_sla_max)
+            else None
+        )
+        ceiling_verified = bool(
+            c_overload is not None and gap_pd is not None and gap_pd <= float(self.tighten_gap_per_die)
+        )
         return {
-            "schema_version": "1.0.0",
+            "schema_version": "1.1.0",
             "tool": "infer_rsi.bench.saturation_probe",
             "precompute": self.envelope,
             "target_sla": self.target_sla,
@@ -476,6 +505,16 @@ class ClosedLoopSaturationController:
             "concurrency_per_die_recommended": per_die,
             "dominant_bottleneck": rec.get("bottleneck", "UNKNOWN"),
             "recommended_ccv2_flags": f"--concurrency-per-die {per_die} --requests {max(64, c_rec * 2)} --warmup {max(16, c_rec // 2)}",
+            "three_point_envelope": {
+                "c_sla_sweetspot": c_rec,
+                "c_sla_sweetspot_per_die": per_die,
+                "c_goodput_peak": c_goodput_peak,
+                "c_goodput_peak_per_die": max(1, c_goodput_peak // self.num_dies),
+                "c_overload_ceiling": c_overload,
+                "c_overload_ceiling_per_die": (c_overload // self.num_dies) if c_overload is not None else None,
+                "bracket_gap_per_die": gap_pd,
+                "ceiling_verified": ceiling_verified,
+            },
             "probe_trace": self.history,
         }
 
@@ -487,10 +526,13 @@ def run_closed_loop_probe(
     probe_fn: Callable[[int], TelemetryPoint],
     *,
     max_steps: int = 6,
+    tighten_gap_per_die: int = 2,
 ) -> dict[str, Any]:
     """Execute the full 3-stage Pre-Calc -> Live Telemetry -> Feedback loop."""
     env = precompute_capacity_envelope(hw, model, wl)
-    ctrl = ClosedLoopSaturationController(env, target_sla=wl.target_sla_pass_rate, max_steps=max_steps)
+    ctrl = ClosedLoopSaturationController(
+        env, target_sla=wl.target_sla_pass_rate, max_steps=max_steps, tighten_gap_per_die=tighten_gap_per_die
+    )
     c: int | None = ctrl.initial_concurrency()
     while c is not None:
         pt = probe_fn(c)
@@ -664,6 +706,37 @@ def _send_stream_probe(
         return 0.0, 0.0, 0, False
 
 
+def build_probe_wave_plan(
+    n_reqs: int,
+    wl: WorkloadSpec,
+    *,
+    probe_mode: str = "mixed",
+    wave_salt: int = 0,
+) -> list[tuple[int, int, float, str]]:
+    """Return list of (prompt_chars, max_tokens, ttft_sla_ms, prefix_tag) for a probe wave.
+
+    `mixed` interleaves 50% short interactive (512 tok), 25% long RAG (8192 tok), and
+    25% heavy interference (12288 tok) so Prefill HoL contention is captured realistically.
+    """
+    n_shared = int(round(n_reqs * max(0.0, min(1.0, wl.prefix_hit_rate))))
+    max_toks = max(32, min(256, int(wl.mean_out_tokens)))
+    plan: list[tuple[int, int, float, str]] = []
+    for i in range(n_reqs):
+        tag = f"S-{wave_salt}" if i < n_shared else f"C-{wave_salt}-{i}"
+        if probe_mode == "mixed":
+            slot = i % 4
+            if slot in (0, 2):
+                p_chars, t_sla = int(512 * 3.5), wl.ttft_sla_ms * 0.75
+            elif slot == 1:
+                p_chars, t_sla = int(8192 * 3.5), wl.ttft_sla_ms * 1.25
+            else:
+                p_chars, t_sla = int(12288 * 3.5), wl.ttft_sla_ms * 1.75
+        else:
+            p_chars, t_sla = max(128, int(wl.mean_in_tokens * 3.5)), wl.ttft_sla_ms
+        plan.append((p_chars, max_toks, t_sla, tag))
+    return plan
+
+
 def make_live_http_probe(
     url: str,
     model_name: str,
@@ -673,16 +746,14 @@ def make_live_http_probe(
     metrics_url: str = "",
     probe_requests: int = 32,
     hw_backend: str = "auto",
+    probe_mode: str = "mixed",
 ) -> Callable[[int], TelemetryPoint]:
     """Create a live probe callable combining client SLA + NPU/GPU + /metrics telemetry."""
-    prompt_chars = max(128, int(wl.mean_in_tokens * 3.5))
-    max_toks = max(32, min(256, int(wl.mean_out_tokens)))
 
     def _probe(concurrency: int) -> TelemetryPoint:
         n_reqs = max(probe_requests, concurrency * 2)
         wave_salt = int(time.time() * 1000) % 1000000
-        n_shared = int(round(n_reqs * max(0.0, min(1.0, wl.prefix_hit_rate))))
-        tags = [f"S-{wave_salt}" if i < n_shared else f"C-{wave_salt}-{i}" for i in range(n_reqs)]
+        wave = build_probe_wave_plan(n_reqs, wl, probe_mode=probe_mode, wave_salt=wave_salt)
         t_start = time.perf_counter()
         ttfts: list[float] = []
         tpots: list[float] = []
@@ -702,20 +773,19 @@ def make_live_http_probe(
         sampler.start()
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
-                futs = [
-                    pool.submit(
-                        _send_stream_probe, url, model_name, prompt_chars, max_toks, prefix_tag=tag
-                    )
-                    for tag in tags
-                ]
-                for fut in concurrent.futures.as_completed(futs):
+                fut_map = {
+                    pool.submit(_send_stream_probe, url, model_name, pc, mt, prefix_tag=tag): t_sla
+                    for (pc, mt, t_sla, tag) in wave
+                }
+                for fut in concurrent.futures.as_completed(fut_map):
+                    req_ttft_sla = fut_map[fut]
                     ttft, tpot, _, ok = fut.result()
                     if not ok:
                         errs += 1
                         continue
                     ttfts.append(ttft)
                     tpots.append(tpot)
-                    if ttft <= wl.ttft_sla_ms and tpot <= wl.tpot_sla_ms:
+                    if ttft <= req_ttft_sla and tpot <= wl.tpot_sla_ms:
                         ok_sla += 1
         finally:
             stop_ev.set()
@@ -788,6 +858,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model-name", default="qwen4-35b-a3b", help="Served model name for --url live probing")
     ap.add_argument("--metrics-url", default="", help="Optional Prometheus /metrics URL for KV cache & queue depth")
     ap.add_argument("--probe-requests", type=int, default=32, help="Min requests per closed-loop probe wave")
+    ap.add_argument("--probe-mode", default="mixed", choices=["mixed", "uniform"], help="Wave mix: mixed (50% short / 25% 8K / 25% 12K) or uniform")
+    ap.add_argument("--tighten-gap-per-die", type=int, default=2, help="Max allowed (c_overload - c_ok)/die gap before declaring ceiling verified")
     ap.add_argument("--max-steps", type=int, default=6, help="Max closed-loop probe steps")
     ap.add_argument("--from-scorecards", nargs="*", help="Optional CC-Bench v2 scorecard JSONs at different concurrencies")
     ap.add_argument("--output-json", default="")
@@ -812,8 +884,11 @@ def main(argv: list[str] | None = None) -> int:
             wl,
             metrics_url=args.metrics_url,
             probe_requests=args.probe_requests,
+            probe_mode=args.probe_mode,
         )
-        report = run_closed_loop_probe(hw, model, wl, probe_fn, max_steps=args.max_steps)
+        report = run_closed_loop_probe(
+            hw, model, wl, probe_fn, max_steps=args.max_steps, tighten_gap_per_die=args.tighten_gap_per_die
+        )
     elif args.from_scorecards:
         pts: list[TelemetryPoint] = []
         for sp in args.from_scorecards:
