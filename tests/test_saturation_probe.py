@@ -120,6 +120,22 @@ class SaturationProbeTests(unittest.TestCase):
         self.assertEqual(env3["c_overload_ceiling"], 128)
         self.assertFalse(env3["ceiling_verified"])  # gap = 4 req/die > 2
 
+    def test_retrospective_peak_anchor_verifies_ceiling_when_sla_below_target(self) -> None:
+        hw = HARDWARE_PRESETS["atlas_a5_950dt_8die_5p3d"]
+        model = MODEL_PRESETS["qwen4_35b_a3b"]
+        wl = WORKLOAD_PRESETS["cc_bench_v2_composite"]
+        pts = [
+            TelemetryPoint(96, 8, 0.77, 2.99, 1850, 11.4, 2000, 35, 4600, 6000),
+            TelemetryPoint(112, 8, 0.78, 3.45, 1950, 11.8, 2000, 35, 4760, 6000),
+            TelemetryPoint(128, 8, 0.71, 3.20, 2100, 13.1, 2000, 35, 4700, 6000),
+        ]
+        rep = analyze_existing_sweep(hw, model, wl, pts)
+        env3 = rep["three_point_envelope"]
+        self.assertEqual(env3["c_goodput_peak"], 112)
+        self.assertEqual(env3["c_overload_ceiling"], 128)
+        self.assertEqual(env3["bracket_gap_per_die"], 2.0)
+        self.assertTrue(env3["ceiling_verified"])
+
     def test_bracket_tightening_prevents_early_stop_and_verifies_ceiling(self) -> None:
         hw = HARDWARE_PRESETS["nvidia_h800_141g_8die_dp8"]
         model = MODEL_PRESETS["qwen4_35b_a3b"]

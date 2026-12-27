@@ -486,9 +486,10 @@ class ClosedLoopSaturationController:
         peak_gp = max(valid, key=lambda h: h["goodput_per_die"]) if valid else rec
         c_goodput_peak = int(peak_gp["concurrency"])
         c_overload = int(self._hi_over) if self._hi_over is not None else None
+        c_anchor = c_sla_max if c_sla_max > 0 else c_goodput_peak
         gap_pd = (
-            round((c_overload - c_sla_max) / self.num_dies, 2)
-            if (c_overload is not None and c_sla_max > 0 and c_overload > c_sla_max)
+            round((c_overload - c_anchor) / self.num_dies, 2)
+            if (c_overload is not None and c_anchor > 0 and c_overload > c_anchor)
             else None
         )
         ceiling_verified = bool(
