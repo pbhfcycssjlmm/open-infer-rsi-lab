@@ -660,6 +660,7 @@ class _DevicePowerSampler:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Run CC-Bench v2 per-stage commercial composite scoring")
     ap.add_argument("--url", required=True)
+    ap.add_argument("--router-stats-url", default="", help="Optional router /stats URL override (defaults to --url + /stats)")
     ap.add_argument("--model", default="qwen4-35b-a3b")
     ap.add_argument("--model-family", default="", help="Optional roofline model key (e.g. qwen4_35b_a3b, deepseek_v41_flash)")
     ap.add_argument("--stage-id", required=True)
