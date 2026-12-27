@@ -61,7 +61,7 @@ done
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 "$DOCKER" exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
-  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e PREFILL_MBT="${PREFILL_MBT:-16384}" -e DECODE_MBT="${DECODE_MBT:-8192}" -e ENABLE_NPUGRAPH_EX="${ENABLE_NPUGRAPH_EX:-true}" \
+  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e MTP_W8A8_MOE="${MTP_W8A8_MOE:-0}" -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" -e PREFILL_MBT="${PREFILL_MBT:-16384}" -e DECODE_MBT="${DECODE_MBT:-8192}" -e ENABLE_NPUGRAPH_EX="${ENABLE_NPUGRAPH_EX:-true}" \
   "$CNAME" bash -lc '
 set -euo pipefail
 export SOC_VERSION=ascend950dt_9582 OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024
@@ -73,6 +73,7 @@ if [ "$USE_OPT" = "1" ]; then
   tar -xzf "$VA_TAR" -C /vllm-workspace/vllm-ascend vllm_ascend
   export VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH=1 VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS=1024
   export VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT=1 VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1 VLLM_ASCEND_MOONCAKE_KV_BOTH=1
+  [ "${MTP_W8A8_MOE:-0}" = "1" ] && export VLLM_ASCEND_MTP_W8A8_MOE=1
   python3 - <<PYEOF
 from vllm_ascend.models.qwen4_exp.opt_config import hc_decomposed_prefill_min_rows
 print("[HW_PROFILE_VERIFY] prefill_min_rows=", hc_decomposed_prefill_min_rows(), flush=True)
@@ -108,12 +109,14 @@ else
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mns=64; mbt="$P_MBT"; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mns=128; mbt="$D_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
     elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
-      role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt="$P_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
+      mm_cg=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg=",\"cudagraph_mm_encoder\":true"
+      role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt="$P_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]${mm_cg}}"
     elif [ "$i" -lt "$P_COUNT" ]; then
       gdn_ckpt=""; [ "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" = "1" ] && gdn_ckpt=",\"gdn_internal_prefill_checkpoints\":true"
+      mm_cg_p=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg_p="--compilation-config {\"cudagraph_mm_encoder\":true}"
       [ "${SKIP_TEXTGR_NZ_PREFILL:-0}" = "1" ] && P_ONLY_ENV="$P_ONLY_ENV VLLM_ASCEND_SKIP_TEXTGR_NZ=1"
       [ "${PREFILL_MTP_ATTN_ONLY:-0}" = "1" ] && P_ONLY_ENV="$P_ONLY_ENV VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY=1"
-      role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt="$P_MBT"; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2${gdn_ckpt}}"
+      role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt="$P_MBT"; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2${gdn_ckpt}} $mm_cg_p"
     else
       role=kv_consumer; eid="d$((i-P_COUNT))"; lmh=1; kvonly=0; mns=128; mbt="$D_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
     fi

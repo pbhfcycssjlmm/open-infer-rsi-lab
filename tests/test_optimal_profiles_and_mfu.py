@@ -28,7 +28,13 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             else:
                 self.assertFalse(prof["engine"]["engram_cpu_offload"])
             self.assertEqual(prof["env"]["TASK_QUEUE_ENABLE"], "1")
-            self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 8)
+            self.assertEqual(prof["env"]["VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT"], "1")
+            self.assertEqual(prof["env"]["VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY"], "1")
+            if hw == "atlas_a5_950dt":
+                self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 4)
+                self.assertEqual(prof["router"]["auto_rebind_d_overload_reqs"], 24)
+            else:
+                self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 8)
 
     def test_runner_config_parity_clean_after_a3_alignment(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]

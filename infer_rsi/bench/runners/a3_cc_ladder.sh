@@ -67,6 +67,8 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e PREFILL_MBT="${PREFILL_MBT:-}" -e DECODE_MBT="${DECODE_MBT:-}" -e DECODE_MAX_SEQS="${DECODE_MAX_SEQS:-}" \
   -e TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}" -e KV_CACHE_DTYPE="${KV_CACHE_DTYPE:-}" \
   -e WEIGHT_NZ_MODE="${WEIGHT_NZ_MODE:-}" -e MTP_W8A8_MOE="${MTP_W8A8_MOE:-0}" \
+  -e HC_DECOMPOSED_PERSISTENT="${HC_DECOMPOSED_PERSISTENT:-0}" -e HC_DECOMPOSED_PREFILL_MIN_ROWS="${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" -e HC_DECOMPOSED_MAX_ROWS="${HC_DECOMPOSED_MAX_ROWS:-}" \
+  -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" \
   -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" \
   -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e MTP_TOKENS="${MTP_TOKENS:-2}" "$CNAME" bash -lc '
 set -euo pipefail
@@ -80,6 +82,9 @@ if [ "$USE_OPT" = "1" ]; then
   export VLLM_ASCEND_MTP_BUF_OUTSIDE_COMPILE=1 VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1
   export VLLM_ASCEND_QSA_META_TRITON=1 VLLM_ASCEND_MTP_W8A8_LM_HEAD=1 VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH=1 VLLM_ASCEND_MOONCAKE_KV_BOTH=1
   [ "${MTP_W8A8_MOE:-0}" = "1" ] && export VLLM_ASCEND_MTP_W8A8_MOE=1
+  [ "${HC_DECOMPOSED_PERSISTENT:-0}" = "1" ] && export VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT=1
+  [ -n "${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" ] && export VLLM_ASCEND_HC_DECOMPOSED_PREFILL_MIN_ROWS="$HC_DECOMPOSED_PREFILL_MIN_ROWS"
+  [ -n "${HC_DECOMPOSED_MAX_ROWS:-}" ] && export VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS="$HC_DECOMPOSED_MAX_ROWS"
 fi
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
 EC_BYTES_EFF="${EC_CPU_BYTES:-}"; [ -z "$EC_BYTES_EFF" ] && [ "$USE_OPT" = "1" ] && EC_BYTES_EFF="2147483648"
@@ -144,9 +149,12 @@ else
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mbt=8192; mns=64; extra="--enforce-eager --additional-config $ADD"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; mns=64; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
     elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
-      role=kv_both; eid="b$((i-3))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]}"
+      mm_cg=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg=",\"cudagraph_mm_encoder\":true"
+      role=kv_both; eid="b$((i-3))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]${mm_cg}}"
     else
-      if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; kvonly=1; mbt="$P_MBT"; mns=64; extra="--enforce-eager --additional-config $ADD"
+      if [ "$i" -lt "$P_COUNT" ]; then
+        mm_cg_p=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg_p="--compilation-config {\"cudagraph_mm_encoder\":true}"
+        role=kv_producer; eid="p${i}"; kvonly=1; mbt="$P_MBT"; mns=64; extra="--enforce-eager --additional-config $ADD $mm_cg_p"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt="$D_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]}"; fi
     fi
     SLEEP_ENV=""; SLEEP_FLAG=""; ADD_ENG="$ADD"

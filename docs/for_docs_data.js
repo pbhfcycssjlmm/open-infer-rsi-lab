@@ -16,12 +16,30 @@ window.FOR_DOCS_DATA = {
     "sla_capacity": [
       {
         "hw": "atlas_a5_950dt_8die · ",
+        "scene": "Atlas A5 (8×950DT) · 步 8 峰值吞吐冠军（O31 + FastTidal 4/4 d=24 + EC=0 @ c=120 · 0 错能效新高）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 75.8% · 0 错",
+        "users": "c=96 (12 req/die) · 6120 reqs",
+        "utps": "均值 TPOT95 12.2 ms",
+        "goodput": "综合 84.2 (A) · 均 3.70 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · ",
+        "scene": "Atlas A5 (8×950DT) · 步 7 稳健冠军（5P+3D + O31 + FastTidal 4/4 d=24 + EC=0 @ c=112 · 单卡吞吐反超 H800）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 76.9% · 0 错",
+        "users": "c=96 (12 req/die) · 5712 reqs",
+        "utps": "均值 TPOT95 11.5 ms",
+        "goodput": "综合 84.0 (A) · 均 3.67 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · ",
         "scene": "步 6 · 5P+3D + Opt + Auto-SJF + 关闭 EC CPU 拷贝 + Zipf 0.33（c=112 · 最优）",
         "ctx": "32K (CC-Bench v2)",
         "sla": "SLA 达标 76.9% · 0 错",
         "users": "c=96 (12 req/die) · 5712 reqs",
         "utps": "均值 TPOT95 11.7 ms",
-        "goodput": "综合 85.3 (A) · 均 3.58 QPS/die"
+        "goodput": "综合 83.7 (A) · 均 3.58 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
@@ -30,7 +48,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 77.3% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 11.1 ms",
-        "goodput": "综合 81.8 (A) · 均 3.16 QPS/die"
+        "goodput": "综合 80.3 (A) · 均 3.16 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
@@ -39,7 +57,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.1% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 12.1 ms",
-        "goodput": "综合 81.3 (A) · 均 3.15 QPS/die"
+        "goodput": "综合 79.9 (B) · 均 3.15 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
@@ -48,7 +66,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 69.5% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 11.5 ms",
-        "goodput": "综合 72.5 (B) · 均 2.97 QPS/die"
+        "goodput": "综合 71.1 (B) · 均 2.97 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
@@ -57,7 +75,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 69.0% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 11.7 ms",
-        "goodput": "综合 72.1 (B) · 均 2.92 QPS/die"
+        "goodput": "综合 70.6 (B) · 均 2.92 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
@@ -66,7 +84,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 70.5% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 12.7 ms",
-        "goodput": "综合 70.8 (B) · 均 2.73 QPS/die"
+        "goodput": "综合 69.5 (C) · 均 2.73 QPS/die"
       },
       {
         "hw": "atlas_a5_950dt_8die · ",
@@ -75,7 +93,25 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 35.7% · 0 错",
         "users": "c=96 (12 req/die) · 4896 reqs",
         "utps": "均值 TPOT95 97.4 ms",
-        "goodput": "综合 30.9 (D) · 均 0.58 QPS/die"
+        "goodput": "综合 30.5 (D) · 均 0.58 QPS/die"
+      },
+      {
+        "hw": "atlas_a5_950dt_8die · ",
+        "scene": "步 0 · 社区官方镜像基线（v0.35.0rc1-a5 DP=8 Stock @ c=96）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 34.0% · 0 错",
+        "users": "c=96 (12 req/die) · 4896 reqs",
+        "utps": "均值 TPOT95 107.0 ms",
+        "goodput": "综合 29.0 (D) · 均 0.51 QPS/die"
+      },
+      {
+        "hw": "atlas_a3_910c_8die · ",
+        "scene": "步 7 · S25 历史新王（S9 + O31 + #28171 Persistent TextGR 2048/1024 · A 级突破）",
+        "ctx": "32K (CC-Bench v2)",
+        "sla": "SLA 达标 71.5% · 0 错",
+        "users": "c=48 (6 req/die) · 2448 reqs",
+        "utps": "均值 TPOT95 22.8 ms",
+        "goodput": "综合 80.5 (A) · 均 0.86 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
@@ -84,7 +120,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 69.8% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
         "utps": "均值 TPOT95 21.7 ms",
-        "goodput": "综合 81.1 (A) · 均 0.86 QPS/die"
+        "goodput": "综合 79.2 (B) · 均 0.86 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
@@ -93,7 +129,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 66.2% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
         "utps": "均值 TPOT95 21.5 ms",
-        "goodput": "综合 76.7 (B) · 均 0.82 QPS/die"
+        "goodput": "综合 74.9 (B) · 均 0.82 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
@@ -102,7 +138,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 63.2% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
         "utps": "均值 TPOT95 22.4 ms",
-        "goodput": "综合 71.9 (B) · 均 0.75 QPS/die"
+        "goodput": "综合 70.6 (B) · 均 0.75 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
@@ -111,7 +147,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 60.2% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
         "utps": "均值 TPOT95 22.4 ms",
-        "goodput": "综合 68.3 (C) · 均 0.74 QPS/die"
+        "goodput": "综合 67.0 (C) · 均 0.74 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
@@ -120,7 +156,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 61.0% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
         "utps": "均值 TPOT95 22.6 ms",
-        "goodput": "综合 68.1 (C) · 均 0.70 QPS/die"
+        "goodput": "综合 66.9 (C) · 均 0.70 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
@@ -129,7 +165,7 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 40.5% · 0 错",
         "users": "c=48 (6 req/die) · 2448 reqs",
         "utps": "均值 TPOT95 81.7 ms",
-        "goodput": "综合 41.2 (D) · 均 0.28 QPS/die"
+        "goodput": "综合 40.7 (D) · 均 0.28 QPS/die"
       },
       {
         "hw": "atlas_a3_910c_8die · ",
