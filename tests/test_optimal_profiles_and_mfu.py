@@ -18,9 +18,13 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
     def test_resolve_all_hw_profiles_share_common_optimal_knobs(self) -> None:
         for hw in HW_DELTA_OVERRIDES:
             prof = resolve_optimal_profile(hw)
-            self.assertEqual(prof["engine"]["ec_cpu_bytes"], 2147483648)
+            if hw == "atlas_a5_950dt":
+                self.assertEqual(prof["engine"]["ec_cpu_bytes"], 0)
+            else:
+                self.assertEqual(prof["engine"]["ec_cpu_bytes"], 2147483648)
             if hw == "atlas_a3_910c":
                 self.assertTrue(prof["engine"]["engram_cpu_offload"])
+                self.assertEqual(prof["engine"]["prefill_max_num_batched_tokens"], 8192)
             else:
                 self.assertFalse(prof["engine"]["engram_cpu_offload"])
             self.assertEqual(prof["env"]["TASK_QUEUE_ENABLE"], "1")

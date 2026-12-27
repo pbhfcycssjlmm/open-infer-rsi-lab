@@ -73,6 +73,7 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
             "kv_backend": ProfileDelta("mooncake_hccs", "910C intra/inter-node Mooncake HCCS/RDMA transport", "CC-Bench v2.1 A3 5P+3D"),
             "enable_npugraph_ex": ProfileDelta(False, "dav-2201 uses native ACLGraph FULL_DECODE_ONLY (npugraph_ex off)", "A3 Stage B-E 4s capture"),
             "engram_cpu_offload": ProfileDelta(True, "64GB HBM cannot hold 19.34 GiB Engram table without starving KV cache (24.46 -> 5.12 GiB)", "A3 Wave 1 KV log 2026-12-26"),
+            "prefill_max_num_batched_tokens": ProfileDelta(8192, "On 910C (376 TFLOPS), 8192 splits 12K prompts into 2 chunks so Auto-SJF interleaves short requests without HoL blocking", "A3 S9 81.58A (high_mixed 85.1%) vs mbt=16384 74.05B (59.0%)"),
             "weight_nz_mode": ProfileDelta(0, "910C small-M W8A8_NZ can regress; keep ND unless standby/ablation verified", "open-op-wiki A3 NZ audit"),
         },
         "env": {
@@ -91,30 +92,31 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
         "engine": {
             "kv_backend": ProfileDelta("memfabric_device_urma", "950DT native MemFabric DEVICE_URMA KV transfer", "A5 CC-Bench v2.1"),
             "enable_npugraph_ex": ProfileDelta(True, "dav-3510 supports npugraph_ex for decode graph fusion", "A5 Stage F"),
+            "ec_cpu_bytes": ProfileDelta(0, "950DT ViT is 3x faster than 910C so ECCPUConnector CPU serialization hurts Decode TPOT more than caching saves", "A5 S6v4 EC=0 85.29A vs EC=2GB 81.08A (+3.85 pts); A3 inverse EC=2GB +9.06 pts"),
             "weight_nz_mode": ProfileDelta(2, "950DT FRACTAL_NZ accelerates GEMM (set 0 only on /sleep standby)", "A5 MME+CCv2.1"),
         },
         "env": {
-            "VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT": ProfileDelta("1", "950DT persistent TextGR 2D-burst kernel (2.87x)", "vllm-ascend#28171"),
+            "VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT": ProfileDelta("1", "950DT persistent TextGR 2D-burst kernel (2.87x; +7.13 pts A5 / +8.78 pts A3)", "vllm-ascend#28171 + A5 S6v4 vs S8b"),
             "VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS": ProfileDelta("1024", "Optimal 950DT TextGR row threshold", "vllm-ascend#28171"),
             "VLLM_ASCEND_MTP_W8A8_LM_HEAD": ProfileDelta("1", "Quantized MTP lm_head on Decode", "A5 5P+3D"),
         },
         "router": {
-            "prefill_affinity_max_slack": ProfileDelta(0, "High concurrency (12 req/die) Zipf prefers smooth cost-anchored + 0.33 fanout", "A5 v5 85.59A vs v10 82.91A"),
+            "prefill_affinity_max_slack": ProfileDelta(4, "c=112 optimal balance between prefix stickiness and Zipf hotspot spreading", "A5 Wave 4 bracket: slack=4 85.34A > slack=6 84.39A > slack=2 83.90A"),
             "auto_rebind_cooldown_secs": ProfileDelta(8, "Tracks fast 11-15s A5 tidal waves", "A5 v5 19 rebinds 9.51 QPS"),
-            "auto_rebind_d_overload_reqs": ProfileDelta(36, "Scaled to A5 c=96 3D saturation", "A5 v5 85.59A"),
+            "auto_rebind_d_overload_reqs": ProfileDelta(36, "Scaled to A5 c=96/c=112 3D saturation", "A5 S6v4 85.29A"),
             "decode_tpot_slo_ms": ProfileDelta(25.0, "A5 950DT decode TPOT SLA guardrail", "A5 CC-Bench v2.1"),
         },
     },
     "nvidia_h800_141g": {
         "engine": {
-            "kv_backend": ProfileDelta("nixl_nvlink", "H800 NVLink/RDMA NIXL PD KV transfer", "H800 PD roadmap"),
+            "kv_backend": ProfileDelta("nixl_nvlink", "H800 NVLink/RDMA NIXL PD KV transfer", "H800 5P+3D NixlConnector 6-arm suite"),
             "quantization": ProfileDelta("fp8", "Native H800 FP8 TensorCore weights", "H800 CC-Bench v2.1"),
         },
         "env": {},
         "router": {
-            "prefill_affinity_max_slack": ProfileDelta(0, "High concurrency smooth cost-anchored routing", "H800 c=96/112"),
-            "auto_rebind_cooldown_secs": ProfileDelta(8, "Fast tidal response", "Pending H800 5P+3D proof"),
-            "auto_rebind_d_overload_reqs": ProfileDelta(36, "High-concurrency decode threshold", "Pending H800 5P+3D proof"),
+            "prefill_affinity_max_slack": ProfileDelta(0, "High concurrency smooth cost-anchored routing", "H800 c=64/96/112"),
+            "auto_rebind_cooldown_secs": ProfileDelta(8, "Fast tidal response", "H800 5P+3D NixlConnector S4 c=64 79.71B (+13.48 vs DP=8 c=64)"),
+            "auto_rebind_d_overload_reqs": ProfileDelta(36, "High-concurrency decode threshold", "H800 DP=8 c=112 83.49A vs 5P+3D c=112 77.63B"),
             "decode_tpot_slo_ms": ProfileDelta(25.0, "Standard online TPOT guardrail", "H800 CC-Bench v2.1"),
         },
     },
