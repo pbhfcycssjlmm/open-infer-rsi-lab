@@ -62,6 +62,7 @@ async fn main() {
         tidal: TidalTelemetry::default(),
         long_lane_sem,
         long_lane_inflight: Arc::new(AtomicUsize::new(0)),
+        short_lane_inflight: Arc::new(AtomicUsize::new(0)),
         long_lane_routed: AtomicU64::new(0),
         context_rejected_400: AtomicU64::new(0),
         admission_bulk_shed_429: AtomicU64::new(0),

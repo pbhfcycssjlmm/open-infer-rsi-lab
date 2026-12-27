@@ -164,8 +164,12 @@ pub fn compute_p_lane_mask(
     reserved_long_slots: usize,
     is_long: bool,
     long_lane_active: usize,
+    short_lane_active: usize,
 ) -> Option<SlotMask> {
-    if reserved_long_slots == 0 || (!is_long && long_lane_active == 0) {
+    // Bidirectional presence-gated lane isolation: only partition Prefill pools when
+    // BOTH short and long requests are concurrently in-flight (true mixed interference).
+    // Pure-short AND pure-long waves retain 100% of Prefill dies with zero starvation.
+    if reserved_long_slots == 0 || long_lane_active == 0 || short_lane_active == 0 {
         return None;
     }
     let mut live_ids = Vec::new();
@@ -405,7 +409,8 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         st.long_lane_inflight.fetch_add(1, Ordering::Relaxed);
         Some(LongLaneInflightGuard { counter: Arc::clone(&st.long_lane_inflight) })
     } else {
-        None
+        st.short_lane_inflight.fetch_add(1, Ordering::Relaxed);
+        Some(LongLaneInflightGuard { counter: Arc::clone(&st.short_lane_inflight) })
     };
     let p_lane_mask = if st.cfg.long_request_token_threshold > 0 && st.cfg.long_request_p_slots > 0 {
         compute_p_lane_mask(
@@ -413,6 +418,7 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             st.cfg.long_request_p_slots,
             is_long_lane,
             st.long_lane_inflight.load(Ordering::Relaxed),
+            st.short_lane_inflight.load(Ordering::Relaxed),
         )
     } else {
         None
@@ -823,9 +829,12 @@ mod tests {
 
         let mut live = SlotMask::empty();
         for s in 0..4 { live.set(s); }
-        assert!(compute_p_lane_mask(live, 1, false, 0).is_none());
-        let m_short = compute_p_lane_mask(live, 1, false, 1).unwrap();
-        let m_long = compute_p_lane_mask(live, 1, true, 1).unwrap();
+        // Pure-short (long=0) AND pure-long (short=0) both retain full pool (None).
+        assert!(compute_p_lane_mask(live, 1, false, 0, 4).is_none());
+        assert!(compute_p_lane_mask(live, 1, true, 4, 0).is_none());
+        // True mixed interference (both > 0) engages lane isolation cleanly.
+        let m_short = compute_p_lane_mask(live, 1, false, 1, 3).unwrap();
+        let m_long = compute_p_lane_mask(live, 1, true, 1, 3).unwrap();
         assert!(m_short.test(0) && m_short.test(1) && m_short.test(2) && !m_short.test(3));
         assert!(!m_long.test(0) && m_long.test(3));
     }

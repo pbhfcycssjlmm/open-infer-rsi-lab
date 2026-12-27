@@ -333,6 +333,7 @@ pub struct AppState {
     pub tidal: TidalTelemetry,
     pub long_lane_sem: Option<Arc<Semaphore>>,
     pub long_lane_inflight: Arc<AtomicUsize>,
+    pub short_lane_inflight: Arc<AtomicUsize>,
     pub long_lane_routed: AtomicU64,
     pub context_rejected_400: AtomicU64,
     pub admission_bulk_shed_429: AtomicU64,

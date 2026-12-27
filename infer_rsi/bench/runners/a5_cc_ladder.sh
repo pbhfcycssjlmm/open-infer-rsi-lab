@@ -158,6 +158,11 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
       if [ "${AUTO_SJF_PRIORITY:-0}" = "1" ]; then
         RUST_FLAGS+=(--auto-sjf-priority)
       fi
+      if [ "${LONG_REQUEST_TOKEN_THRESHOLD:-0}" != "0" ]; then
+        RUST_FLAGS+=(--long-request-token-threshold "${LONG_REQUEST_TOKEN_THRESHOLD}"
+          --long-request-p-slots "${LONG_REQUEST_P_SLOTS:-1}"
+          --long-request-max-inflight "${LONG_REQUEST_MAX_INFLIGHT:-0}")
+      fi
       if [ "${ADMISSION_BULK_MAX_P_TOKENS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_D_REQS:-0}" != "0" ] || [ "${ADMISSION_BULK_MAX_TPOT_MS:-0}" != "0" ]; then
         RUST_FLAGS+=(--admission-bulk-max-p-tokens "${ADMISSION_BULK_MAX_P_TOKENS:-0}"
           --admission-bulk-max-d-reqs "${ADMISSION_BULK_MAX_D_REQS:-0}"
