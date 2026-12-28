@@ -24,7 +24,7 @@
       <h1 class="doc-title">初心、成绩与未来计划</h1>
       <p class="doc-lead">我们为什么做大模型推理优化，三个阶段一路拿到哪些真成绩、哪些底层 PR 支撑了这些成绩，还有哪些坦诚不足，以及下一阶段想和大家一起做成什么。</p>
       <div class="doc-meta">
-        <span>更新日期：2026-12-26</span>
+        <span>更新日期：2026-12-28</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
         <span>系列定位：总入口篇（先看综合总榜，再拆解三阶段演进）</span>
       </div>
@@ -51,13 +51,15 @@
               <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 五阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 标尺</button>
             </div>
-            <div class="hw-toggle" id="sc-hw-toggle" role="group" aria-label="按硬件平台筛选榜单">
-              <button type="button" class="sc-btn active" data-sc-hw="all">全部实测</button>
-              <button type="button" class="sc-btn" data-sc-hw="atlas_a5_950dt_8die">Atlas A5 (950DT)</button>
-              <button type="button" class="sc-btn" data-sc-hw="atlas_a3_910c_8die">Atlas A3 (910C)</button>
-              <button type="button" class="sc-btn" data-sc-hw="nvidia_h800_141g_8die">NVIDIA H800 (141GB)</button>
-            </div>
           </div>
+        </div>
+        <div class="sc-combo-bar" id="sc-hw-toggle" role="group" aria-label="多选组合机型互相比对（默认全机型对比）">
+          <span class="sc-biz-label">机型组合对比（可多选）：</span>
+          <button type="button" class="sc-hw-chip sc-hw-all active" data-sc-hw="all" aria-pressed="true">全机型对比</button>
+          <button type="button" class="sc-hw-chip active" data-sc-hw="atlas_a5_950dt_8die" aria-pressed="true"><span class="sc-chk">✓</span>Atlas A5 (950DT)</button>
+          <button type="button" class="sc-hw-chip active" data-sc-hw="atlas_a3_910c_8die" aria-pressed="true"><span class="sc-chk">✓</span>Atlas A3 (910C)</button>
+          <button type="button" class="sc-hw-chip active" data-sc-hw="nvidia_h800_141g_8die" aria-pressed="true"><span class="sc-chk">✓</span>NVIDIA H800 (141GB)</button>
+          <span class="sc-combo-hint" id="sc-combo-hint">默认全机型三方对比 · 点击任意机型自由组合（动态同口径重算）</span>
         </div>
         <div class="sc-biz-bar" aria-label="商业估值视角与统一标准在线评分口径">
           <div class="sc-biz-group" id="sc-val-toggle" role="group" aria-label="切换纯性能或单位成本性价比视角">
@@ -103,6 +105,10 @@
         </div>
 
         <div class="sc-verdict" id="sc-verdict"></div>
+        <div class="sc-cmp-wrap" id="sc-cmp-wrap" style="display:none">
+          <div class="sc-cmp-title" id="sc-cmp-title">已选机型 8 子集横向直比矩阵</div>
+          <div class="tbl-wrap" style="margin:0"><table id="sc-cmp-tbl" class="sc-cmp-tbl"></table></div>
+        </div>
         <div class="sc-legend" id="sc-legend"></div>
         <div class="sc-tiers" id="sc-tiers"></div>
 
@@ -571,7 +577,14 @@
   let curLoad = (loadsWrap && loadsWrap.default_load) || 'c96';
   const getRaw = () => (loadsWrap && loadsWrap.loads[curLoad]) || rawRoot;
   if (!Array.isArray(getRaw().entries) || !getRaw().entries.length) return;
-  let curHw = 'all', curId = getRaw().entries[0].entry_id;
+  const ALL_HWS = ['atlas_a5_950dt_8die', 'atlas_a3_910c_8die', 'nvidia_h800_141g_8die'];
+  const HW_SHORT = {
+    atlas_a5_950dt_8die: 'Atlas A5 (950DT)',
+    atlas_a3_910c_8die: 'Atlas A3 (910C)',
+    nvidia_h800_141g_8die: 'NVIDIA H800'
+  };
+  let selectedHws = new Set(ALL_HWS);
+  let curId = getRaw().entries[0].entry_id;
   let curVal = 'perf', curSla = 'standard';
   const defCost = { nvidia_h800_141g_8die: 1.00, atlas_a5_950dt_8die: 0.55, atlas_a3_910c_8die: 0.35 };
   const curCost = Object.assign({}, defCost);
@@ -587,7 +600,10 @@
   function computeViewEntries(raw){
     const prof = SLA_CFG[curSla] || SLA_CFG.standard;
     const isTco = curVal === 'tco';
-    const baseEntries = raw.entries || [];
+    const rawEntries = raw.entries || [];
+    const baseEntries = curLoad === 'all_hw'
+      ? rawEntries.filter(e => selectedHws.has(e.hardware_profile))
+      : rawEntries;
     const maxG = {}, maxE = {};
     baseEntries.forEach(e => {
       const cf = isTco ? (curCost[e.hardware_profile] || 1.0) : 1.0;
@@ -638,20 +654,67 @@
     return out;
   }
 
-  function h800RefMap(){
-    const allBoard = (loadsWrap && loadsWrap.loads && loadsWrap.loads.all_hw) || rawRoot;
-    const h800 = (allBoard.entries || []).find(e => e.entry_id === 'h800_v21_s1_dp8_c112');
-    if (!h800) return null;
-    const prof = SLA_CFG[curSla] || SLA_CFG.standard, isTco = curVal === 'tco';
-    const cf = isTco ? (curCost[h800.hardware_profile] || 1.0) : 1.0;
+  function cohortRefInfo(list){
+    const h800 = list.find(e => e.hardware_profile === 'nvidia_h800_141g_8die');
+    const refEntry = h800 || list[0];
+    if (!refEntry) return { label: 'vs 基准', map: null };
     const mp = {};
-    (h800.subdatasets || []).forEach(s => { mp[s.sub_id] = (s.goodput_per_die || 0) * tpotFac(s.measured || {}, prof.tpotLim) / cf; });
-    return mp;
+    (refEntry.subdatasets || []).forEach(s => { mp[s.sub_id] = s._g_metric || 0; });
+    const label = h800 ? 'vs H800' : ('vs ' + (HW_SHORT[refEntry.hardware_profile] || '组合榜首'));
+    return { label, map: mp };
   }
 
-  function renderDetail(d){
+  function renderCompareMatrix(list){
+    const wrap = document.getElementById('sc-cmp-wrap');
+    const tbl = document.getElementById('sc-cmp-tbl');
+    const titleEl = document.getElementById('sc-cmp-title');
+    if (!wrap || !tbl) return;
+    if (curLoad !== 'all_hw' || list.length < 2) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = 'block';
+    const isTco = curVal === 'tco';
+    const gpLbl = isTco ? '每TCO QPS' : '单卡 QPS';
+    const names = list.map(e => HW_SHORT[e.hardware_profile] || e.service_label).join(' vs ');
+    if (titleEl) {
+      titleEl.innerHTML = '已选机型 8 子集横向直比矩阵（' + esc(names) + '）<span>按当前组合实时同口径归一 · 绿色高亮为该行最优</span>';
+    }
+    const subOrder = (list[0].subdatasets || []).map(s => ({ id: s.sub_id, name: s.name_zh, tier: s.tier_zh }));
+    const entryMaps = list.map(e => {
+      const m = {};
+      (e.subdatasets || []).forEach(s => { m[s.sub_id] = s; });
+      return m;
+    });
+    const head = '<thead><tr><th>商业子数据集</th>' + list.map(e =>
+      '<th style="text-align:right">' + esc(HW_SHORT[e.hardware_profile] || e.service_label) +
+      '<br><span style="font-weight:500;font-size:11px;color:var(--muted)">#' + e.rank + ' · ' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</span></th>'
+    ).join('') + '</tr></thead>';
+    const rows = subOrder.map(sub => {
+      const cells = entryMaps.map(mp => mp[sub.id]);
+      const bestScore = Math.max(...cells.map(c => c ? c.sub_score : -1));
+      return '<tr><td><strong>' + esc(sub.name) + '</strong><span class="sc-cmp-cell-sub">' + esc(sub.tier) + '</span></td>' +
+        cells.map(c => {
+          if (!c) return '<td class="num">—</td>';
+          const m = c.measured || {};
+          const win = Math.abs(c.sub_score - bestScore) < 0.05;
+          return '<td class="num' + (win ? ' sc-cmp-win' : '') + '"><strong>' + c.sub_score.toFixed(1) + ' (' + esc(c.grade) + ')</strong>' +
+            '<span class="sc-cmp-cell-sub">SLA ' + c._sla_view.toFixed(1) + '% · ' + c._g_metric.toFixed(2) + ' ' + gpLbl + ' · ' + (m.tpot_p95_ms || 0).toFixed(1) + 'ms</span></td>';
+        }).join('') + '</tr>';
+    }).join('');
+    const bestComp = Math.max(...list.map(e => e.composite_score));
+    const sumRow = '<tr style="background:var(--surface-tint)"><td><strong>综合服务能力总分</strong><span class="sc-cmp-cell-sub">60% SLA · 25% 承载 · 15% 能效</span></td>' +
+      list.map(e => {
+        const win = Math.abs(e.composite_score - bestComp) < 0.05;
+        return '<td class="num' + (win ? ' sc-cmp-win' : '') + '"><strong>' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</strong>' +
+          '<span class="sc-cmp-cell-sub">SLA ' + e.dimensions[0].score.toFixed(1) + ' · 承载 ' + e.dimensions[1].score.toFixed(1) + ' · 能效 ' + (e.dimensions[2].score === null ? 'n/a' : e.dimensions[2].score.toFixed(1)) + '</span></td>';
+      }).join('') + '</tr>';
+    tbl.innerHTML = head + '<tbody>' + rows + sumRow + '</tbody>';
+  }
+
+  function renderDetail(d, list){
     curId = d.entry_id;
-    const isTco = curVal === 'tco', prof = SLA_CFG[curSla] || SLA_CFG.standard, refMp = h800RefMap();
+    const isTco = curVal === 'tco', prof = SLA_CFG[curSla] || SLA_CFG.standard, refInfo = cohortRefInfo(list || [d]), refMp = refInfo.map;
     document.querySelectorAll('#sc-lb-list .sc-lb-row').forEach(el => el.classList.toggle('active', el.dataset.entryId === curId));
     document.getElementById('fig4-sub').innerHTML =
       '当前查看：<strong>' + esc(d.service_label) + '</strong> · 硬件：<code>' + esc(d.hardware_profile) +
@@ -686,7 +749,7 @@
 
     const gpCol = isTco ? '每TCO QPS' : '单卡 QPS';
     document.getElementById('sc-sub-tbl').innerHTML =
-      '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA 达标</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">vs H800</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">子集得分</th></tr></thead><tbody>' +
+      '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA 达标</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">' + esc(refInfo.label) + '</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">子集得分</th></tr></thead><tbody>' +
       (d.subdatasets || []).map(s => {
         const m = s.measured || {};
         const refV = refMp && refMp[s.sub_id] > 0 ? (s._g_metric / refMp[s.sub_id]) : null;
@@ -703,21 +766,47 @@
   }
 
   function renderList(){
-    const raw = getRaw(), allView = computeViewEntries(raw);
-    const list = curHw === 'all' ? allView : allView.filter(e => e.hardware_profile === curHw);
+    const raw = getRaw(), list = computeViewEntries(raw);
     if (!list.length) return;
     if (!list.some(e => e.entry_id === curId)) curId = list[0].entry_id;
+    const isAllHwSelected = curLoad === 'all_hw' && ALL_HWS.every(h => selectedHws.has(h));
     document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.classList.toggle('active', b.dataset.scLoad === curLoad));
-    document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.classList.toggle('active', b.dataset.scHw === curHw));
+    document.querySelectorAll('#sc-hw-toggle .sc-hw-chip').forEach(b => {
+      const hw = b.dataset.scHw;
+      if (hw === 'all') {
+        b.classList.toggle('active', isAllHwSelected);
+        b.setAttribute('aria-pressed', String(isAllHwSelected));
+      } else {
+        const on = curLoad === 'all_hw' ? selectedHws.has(hw) : list.some(e => e.hardware_profile === hw);
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+        const chk = b.querySelector('.sc-chk');
+        if (chk) chk.textContent = on ? '✓' : '○';
+      }
+    });
+    const hintEl = document.getElementById('sc-combo-hint');
+    if (hintEl) {
+      if (curLoad !== 'all_hw') {
+        hintEl.textContent = '当前为单机型阶段纵比 · 点击任意机型筹码立即返回多机型组合对比';
+      } else if (isAllHwSelected) {
+        hintEl.textContent = '当前：全机型三方对比（默认）· 点击任意机型可自由增减对比组合';
+      } else {
+        const activeNames = ALL_HWS.filter(h => selectedHws.has(h)).map(h => HW_SHORT[h]).join(' + ');
+        hintEl.textContent = '当前组合：' + activeNames + '（' + selectedHws.size + '/' + ALL_HWS.length + ' 款 · 动态同口径重算）';
+      }
+    }
     document.querySelectorAll('#sc-val-toggle .sc-val-btn').forEach(b => b.classList.toggle('active', b.dataset.scVal === curVal));
     document.querySelectorAll('#sc-sla-toggle .sc-sla-btn').forEach(b => b.classList.toggle('active', b.dataset.scSla === curSla));
     document.getElementById('sc-tco-panel').classList.toggle('open', curVal === 'tco');
     const scopeEl = document.getElementById('fig4-scope');
     const prof = SLA_CFG[curSla] || SLA_CFG.standard;
+    const comboLabel = curLoad === 'all_hw'
+      ? (isAllHwSelected ? '全机型对比（A5 + A3 + H800）' : ('自定义组合对比（' + ALL_HWS.filter(h => selectedHws.has(h)).map(h => HW_SHORT[h]).join(' vs ') + '）'))
+      : (raw.load_label || '');
     const modePrefix = curVal === 'tco'
       ? ('[商业性价比 TCO：H800=' + curCost.nvidia_h800_141g_8die.toFixed(2) + '× / A5=' + curCost.atlas_a5_950dt_8die.toFixed(2) + '× / A3=' + curCost.atlas_a3_910c_8die.toFixed(2) + '× · ' + prof.label + '] ')
       : (curSla !== 'standard' ? ('[绝对性能 · ' + prof.label + '] ') : '');
-    if (scopeEl && raw.scope_zh) scopeEl.innerHTML = '<strong>' + esc(modePrefix + (raw.load_label || '')) + '：</strong>' + esc(raw.scope_zh);
+    if (scopeEl && raw.scope_zh) scopeEl.innerHTML = '<strong>' + esc(modePrefix + comboLabel) + '：</strong>' + esc(raw.scope_zh);
     const wrap = document.getElementById('sc-lb-list');
     wrap.innerHTML = list.map(d => {
       const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
@@ -735,11 +824,12 @@
         '<div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
     }).join('');
     wrap.querySelectorAll('.sc-lb-row').forEach(el => {
-      el.addEventListener('click', () => { const found = list.find(x => x.entry_id === el.dataset.entryId); if (found) renderDetail(found); });
+      el.addEventListener('click', () => { const found = list.find(x => x.entry_id === el.dataset.entryId); if (found) renderDetail(found, list); });
     });
-    renderDetail(list.find(x => x.entry_id === curId) || list[0]);
+    renderCompareMatrix(list);
+    renderDetail(list.find(x => x.entry_id === curId) || list[0], list);
   }
-  document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; curHw = 'all'; renderList(); }));
+  document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; renderList(); }));
   document.querySelectorAll('#sc-val-toggle .sc-val-btn').forEach(b => b.addEventListener('click', () => { curVal = b.dataset.scVal; renderList(); }));
   [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_8die']].forEach(([id, hw]) => {
     const inp = document.getElementById(id), valEl = document.getElementById(id + '-v');
@@ -754,12 +844,21 @@
     });
     renderList();
   });
-  document.querySelectorAll('#sc-hw-toggle .sc-btn').forEach(b => b.addEventListener('click', () => {
-    curHw = b.dataset.scHw;
-    if (curLoad !== 'all_hw') {
-      if (curHw === 'atlas_a3_910c_8die' && !curLoad.startsWith('a3_')) curLoad = 'a3_c48';
-      else if (curHw === 'atlas_a5_950dt_8die' && curLoad !== 'c96') curLoad = 'c96';
-      else if (curHw === 'nvidia_h800_141g_8die' && !curLoad.startsWith('h800_')) curLoad = 'h800_dp8';
+  document.querySelectorAll('#sc-hw-toggle .sc-hw-chip').forEach(b => b.addEventListener('click', () => {
+    const hw = b.dataset.scHw;
+    if (hw === 'all') {
+      curLoad = 'all_hw';
+      selectedHws = new Set(ALL_HWS);
+    } else {
+      if (curLoad !== 'all_hw') {
+        curLoad = 'all_hw';
+        selectedHws = new Set(ALL_HWS);
+      }
+      if (selectedHws.has(hw)) {
+        if (selectedHws.size > 1) selectedHws.delete(hw);
+      } else {
+        selectedHws.add(hw);
+      }
     }
     renderList();
   }));
