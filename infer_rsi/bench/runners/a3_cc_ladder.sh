@@ -145,8 +145,10 @@ D_MNS="${DECODE_MAX_SEQS:-}"; [ -z "$D_MNS" ] && { [ "$USE_OPT" = "1" ] && D_MNS
 NZ_JSON=""; [ -n "${WEIGHT_NZ_MODE:-}" ] && NZ_JSON=",\"weight_nz_mode\":${WEIGHT_NZ_MODE}"
 GDN_CKPT_JSON=""; [ "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" = "1" ] && GDN_CKPT_JSON=",\"gdn_internal_prefill_checkpoints\":true"
 ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON}}"
+ADD_B="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON}}"
 ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}}"
 [ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON},\"multistream_overlap_shared_expert\":true}"
+[ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_B="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON},\"multistream_overlap_shared_expert\":true}"
 if [ "$MODE" = "dp8" ]; then
   ENGINE_PIDS=()
   COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"
@@ -238,7 +240,7 @@ else
           [ -n "$_eb" ] && mm_cg="${mm_cg},\"encoder_cudagraph_token_budgets\":[${_eb}]"
         fi
       fi
-      role=kv_both; eid="b$((i-SWING_START))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]${mm_cg}}"
+      role=kv_both; eid="b$((i-SWING_START))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_B --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]${mm_cg}}"
     else
       if [ "$i" -lt "$P_COUNT" ]; then
         p_eager="--enforce-eager"
@@ -263,6 +265,7 @@ else
     if [ "${STANDBY_SLEEP_MODE:-0}" = "1" ] && { [ "$i" -eq 4 ] || [ "$i" -eq 7 ]; }; then
       SLEEP_ENV="VLLM_SERVER_DEV_MODE=1"; SLEEP_FLAG="--enable-sleep-mode"
       ADD_ENG="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":0}"
+      extra="${extra/--additional-config $ADD_B/--additional-config $ADD_ENG}"
       extra="${extra/--additional-config $ADD_D/--additional-config $ADD_ENG}"
       extra="${extra/--additional-config $ADD/--additional-config $ADD_ENG}"
     fi
