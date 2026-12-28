@@ -125,6 +125,81 @@ class TestIntelSourceProtection(unittest.TestCase):
         self.assertTrue(all("retired-repo" not in ln for ln in lines))
         self.assertTrue(any("acme/active-repo#9" in ln for ln in lines))
 
+    def test_pr_watch_paginates_all_open_prs_with_per_page_100(self) -> None:
+        from unittest.mock import patch
+
+        urls_called: list[str] = []
+        state = {"my_prs": {}}
+        for i in range(1, 126):
+            state["my_prs"][f"org/repo#{i}"] = {
+                "html_url": f"https://example.com/{i}",
+                "updated_at": "2026-12-28T00:00:00Z",
+                "draft": False,
+                "mergeable_state": "clean",
+            }
+        page1_items = [
+            {"number": i, "repository_url": "https://api.github.com/repos/org/repo", "updated_at": "2026-12-28T00:00:00Z"}
+            for i in range(1, 101)
+        ]
+        # Include 1 overlapping item (#100) to verify deduplication across pages
+        page2_items = [
+            {"number": i, "repository_url": "https://api.github.com/repos/org/repo", "updated_at": "2026-12-28T00:00:00Z"}
+            for i in range(100, 126)
+        ]
+
+        def _fake_get(url: str, proxy, tok=None) -> str:
+            urls_called.append(url)
+            if url.endswith("/user"):
+                return json.dumps({"login": "tester"})
+            if "&page=1" in url:
+                return json.dumps({"total_count": 125, "items": page1_items})
+            if "&page=2" in url:
+                return json.dumps({"total_count": 125, "items": page2_items})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch.object(self.mod, "_http_get", side_effect=_fake_get):
+            lines, n_prs, n_new = self.mod._sync_my_prs(state, None, "dummy-tok")
+        self.assertEqual(n_prs, 125)
+        self.assertEqual(n_new, 0)
+        self.assertEqual(len(lines), 125)
+        search_urls = [u for u in urls_called if "/search/issues" in u]
+        self.assertEqual(len(search_urls), 2)
+        self.assertTrue(all("per_page=100" in u for u in search_urls))
+        self.assertIn("page=1", search_urls[0])
+        self.assertIn("page=2", search_urls[1])
+        self.assertTrue(any("org/repo#125" in ln for ln in lines))
+
+    def test_pr_watch_exact_100_stops_on_first_page(self) -> None:
+        from unittest.mock import patch
+
+        urls_called: list[str] = []
+        state = {
+            "my_prs": {
+                f"org/repo#{i}": {
+                    "html_url": f"https://example.com/{i}",
+                    "updated_at": "2026-12-28T00:00:00Z",
+                    "draft": False,
+                    "mergeable_state": "clean",
+                }
+                for i in range(1, 101)
+            }
+        }
+        items = [
+            {"number": i, "repository_url": "https://api.github.com/repos/org/repo", "updated_at": "2026-12-28T00:00:00Z"}
+            for i in range(1, 101)
+        ]
+
+        def _fake_get(url: str, proxy, tok=None) -> str:
+            urls_called.append(url)
+            if url.endswith("/user"):
+                return json.dumps({"login": "tester"})
+            return json.dumps({"total_count": 100, "items": items})
+
+        with patch.object(self.mod, "_http_get", side_effect=_fake_get):
+            _, n_prs, _ = self.mod._sync_my_prs(state, None, "dummy-tok")
+        self.assertEqual(n_prs, 100)
+        self.assertEqual(len([u for u in urls_called if "/search/issues" in u]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

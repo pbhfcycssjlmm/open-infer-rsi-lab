@@ -399,6 +399,108 @@ class TestSelfAudit(unittest.TestCase):
         self.assertEqual(confidence_for(SubMeasurement(**base_kw, spread_pct=30.0)), "medium")
         self.assertEqual(confidence_for(SubMeasurement(**base_kw, spread_pct=30.01)), "low")
 
+    def test_low_confidence_board_only_checks_top2_and_dual_envelope_hbm_bw(self) -> None:
+        # 1. Board whose Top-2 are medium/high ignores archived low-confidence arms (#3..#4)
+        #    while still enforcing hard must_fix gates (NONZERO_ERRORS) on every entry.
+        payload_clean_top2 = {
+            "loads": {
+                "a3_c64": {
+                    "entries": [
+                        {"entry_id": "top1", "total_errors": 0, "confidence": "high", "subdatasets": []},
+                        {"entry_id": "top2", "total_errors": 0, "confidence": "medium", "subdatasets": []},
+                        {"entry_id": "old_baseline_3", "total_errors": 0, "confidence": "low", "subdatasets": []},
+                        {"entry_id": "old_baseline_4", "total_errors": 1, "confidence": "low", "subdatasets": []},
+                    ]
+                },
+                "a3_16die": {
+                    "entries": [
+                        {"entry_id": "leader_med", "total_errors": 0, "confidence": "medium", "subdatasets": []},
+                        {"entry_id": "runner_low", "total_errors": 0, "confidence": "low", "subdatasets": []},
+                        {"entry_id": "archived_low", "total_errors": 0, "confidence": "low", "subdatasets": []},
+                    ]
+                },
+            }
+        }
+        findings = audit_scorecard_payload(payload_clean_top2, label="unit")
+        low_boards = [f for f in findings if f["code"] == "LOW_CONFIDENCE_BOARD"]
+        self.assertEqual(len(low_boards), 1)
+        self.assertIn("a3_16die", low_boards[0]["title"])
+        self.assertIn("runner_low", low_boards[0]["detail"])
+        self.assertNotIn("archived_low", low_boards[0]["detail"])
+        self.assertTrue(any(f["code"] == "NONZERO_ERRORS" and "old_baseline_4" in f["title"] for f in findings))
+
+        # 2. Dual-envelope (TFLOPS + HBM BW): H800 adv_multimodal (TFLOPS gap 2.16x, HBM BW gap 1.95x <= 2.0x)
+        #    must NOT false-positive, while genuine anomaly (>2.0x on BOTH envelopes) IS flagged.
+        payload_hw = {
+            "loads": {
+                "all_hw": {
+                    "entries": [
+                        {
+                            "entry_id": "a5_champ",
+                            "hardware_profile": "atlas_a5_950dt_8die",
+                            "total_errors": 0,
+                            "confidence": "medium",
+                            "subdatasets": [
+                                {"sub_id": "adv_multimodal", "measured": {"effective_goodput_qps": 45.46, "num_dies": 8}},
+                                {"sub_id": "basic_short_chat", "measured": {"effective_goodput_qps": 53.95, "num_dies": 8}},
+                            ],
+                        },
+                        {
+                            "entry_id": "h800_champ",
+                            "hardware_profile": "nvidia_h800_141g_8die",
+                            "total_errors": 0,
+                            "confidence": "medium",
+                            "subdatasets": [
+                                {"sub_id": "adv_multimodal", "measured": {"effective_goodput_qps": 32.56, "num_dies": 8}},
+                                {"sub_id": "basic_short_chat", "measured": {"effective_goodput_qps": 57.54, "num_dies": 8}},
+                            ],
+                        },
+                        {
+                            "entry_id": "a3_16die_champ",
+                            "hardware_profile": "atlas_a3_910c_16die",
+                            "total_errors": 0,
+                            "confidence": "medium",
+                            "subdatasets": [
+                                {"sub_id": "adv_multimodal", "measured": {"effective_goodput_qps": 40.0, "num_dies": 16}},
+                                {"sub_id": "basic_short_chat", "measured": {"effective_goodput_qps": 24.99, "num_dies": 16}},
+                            ],
+                        },
+                    ]
+                }
+            }
+        }
+        hw_findings = [f for f in audit_scorecard_payload(payload_hw, label="hw") if f["code"] == "HW_EFFICIENCY_ANOMALY"]
+        self.assertEqual(len(hw_findings), 1)
+        self.assertIn("atlas_a3_910c_16die", hw_findings[0]["title"])
+        self.assertIn("basic_short_chat", hw_findings[0]["title"])
+        self.assertIn("HBM-BW", hw_findings[0]["detail"])
+
+    def test_audit_tasktree_health_rearm_grace_window(self) -> None:
+        import datetime as _dt
+
+        now_iso = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        with tempfile.TemporaryDirectory() as td:
+            tree_file = Path(td) / "tree.json"
+            tree_file.write_text(
+                json.dumps({
+                    "active_node_id": "T-1",
+                    "focus_stack": [{"node_id": "T-1"}],
+                    "nodes": {
+                        "T-1": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": now_iso,
+                            "async_handles": [{"handle_id": "w-rearm", "kind": "watcher", "status": "done", "updated_at": now_iso}],
+                        },
+                    },
+                    "human_inbox": [],
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(audit_tasktree_health(tree_file, rearm_grace_minutes=2.0), [])
+            no_grace = audit_tasktree_health(tree_file, rearm_grace_minutes=0.0)
+            self.assertTrue(any(f["code"] == "ORPHAN_ACTIVE_TASK" for f in no_grace))
+
 
 if __name__ == "__main__":
     unittest.main()

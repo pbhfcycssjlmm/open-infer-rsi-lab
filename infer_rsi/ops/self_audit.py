@@ -26,7 +26,15 @@ HW_PEAK_BF16_TFLOPS: dict[str, float] = {
     "atlas_a3_910c_8die": 376.0,
     "atlas_a3_910c_16die": 376.0,
     "atlas_a5_950dt_8die": 640.0,
+    "atlas_a5_950dt_16die": 640.0,
     "nvidia_h800_141g_8die": 989.0,
+}
+HW_PEAK_HBM_BW_TB_S: dict[str, float] = {
+    "atlas_a3_910c_8die": 1.60,
+    "atlas_a3_910c_16die": 1.60,
+    "atlas_a5_950dt_8die": 2.40,
+    "atlas_a5_950dt_16die": 2.40,
+    "nvidia_h800_141g_8die": 3.35,
 }
 CROSS_HW_EFFICIENCY_ANOMALY_RATIO = 2.0
 
@@ -53,7 +61,7 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
         if not isinstance(entries, list):
             entries = [board] if isinstance(board, dict) and "subdatasets" in board else []
         low_conf_ids: list[str] = []
-        for e in entries:
+        for idx, e in enumerate(entries):
             eid = str(e.get("entry_id") or e.get("stage_id") or bkey)
             errs = int(e.get("total_errors") or 0)
             if errs > 0:
@@ -63,12 +71,12 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                 findings.append(_finding("must_fix", "ACCURACY_GATE_VETO", f"{eid}: MME {float(mme):.2f} < {MME_HARD_GATE}", "Accuracy hard veto: entry cannot be ranked."))
             if e.get("instance_continuity") is False or int(e.get("engine_restarts") or 0) > 0:
                 findings.append(_finding("must_fix", "INSTANCE_CONTINUITY_BROKEN", f"{eid}: engine restart detected", "Fails InferRSI#1876 single-incarnation continuity requirement."))
-            if str(e.get("confidence", "")).lower() == "low":
+            if idx < 2 and str(e.get("confidence", "")).lower() == "low":
                 low_conf_ids.append(eid)
         if low_conf_ids:
             findings.append(_finding(
-                "should_fix", "LOW_CONFIDENCE_BOARD", f"Board '{bkey}' has {len(low_conf_ids)} low-confidence arm(s)",
-                f"Re-measure on CC-Bench v2.1 per-round cold isolation ({', '.join(low_conf_ids[:4])}).",
+                "should_fix", "LOW_CONFIDENCE_BOARD", f"Board '{bkey}' Top-2 has {len(low_conf_ids)} low-confidence arm(s)",
+                f"Re-measure Top-2 competing arm(s) on CC-Bench v2.1 per-round cold isolation ({', '.join(low_conf_ids)}).",
             ))
         # Protected-subset regression check (InferRSI#1888): leader vs runner-up.
         if len(entries) >= 2:
@@ -87,12 +95,13 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                         f"Board '{bkey}' leader regresses '{sid}' SLA by -{r_sla - l_sla:.1f} pts",
                         f"{leader.get('entry_id')} ({l_sla:.1f}%) vs {runner.get('entry_id')} ({r_sla:.1f}%): investigate before claiming Pareto dominance (InferRSI#1888).",
                     ))
-        # Cross-hardware TFLOPS-normalized efficiency anomaly detector: catches missing
-        # non-operator knobs (e.g. ECCPUConnector / TASK_QUEUE_ENABLE) on Day 1!
+        # Cross-hardware dual-envelope (TFLOPS + HBM BW) efficiency anomaly detector:
+        # flags only gaps exceeding 2.0x under BOTH compute and memory-bandwidth normalization
+        # so bandwidth-bound subsets do not false-positive while missing runtime knobs are caught.
         if bkey == "all_hw" and len(entries) >= 2:
             sub_ids = [s.get("sub_id") for s in entries[0].get("subdatasets", []) if isinstance(s, dict) and s.get("sub_id")]
             for sid in sub_ids:
-                norm_list: list[tuple[float, str, str, float]] = []
+                norm_list: list[tuple[float, float | None, str, str, float]] = []
                 for e in entries:
                     hw = str(e.get("hardware_profile") or "")
                     tflops = HW_PEAK_BF16_TFLOPS.get(hw)
@@ -104,17 +113,24 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                     gp = float((sub.get("measured") or {}).get("effective_goodput_qps") or 0.0)
                     dies = max(int((sub.get("measured") or {}).get("num_dies") or 1), 1)
                     if gp > 0:
-                        norm_list.append((gp / (dies * tflops), str(e.get("entry_id") or hw), hw, gp))
+                        bw = HW_PEAK_HBM_BW_TB_S.get(hw)
+                        norm_bw = (gp / (dies * bw)) if bw else None
+                        norm_list.append((gp / (dies * tflops), norm_bw, str(e.get("entry_id") or hw), hw, gp))
                 if len(norm_list) >= 2:
-                    norm_list.sort(reverse=True)
-                    best_n, best_id, best_hw, best_gp = norm_list[0]
-                    for cur_n, cur_id, cur_hw, cur_gp in norm_list[1:]:
-                        gap = best_n / max(cur_n, 1e-12)
-                        if gap > CROSS_HW_EFFICIENCY_ANOMALY_RATIO:
+                    norm_list.sort(key=lambda x: x[0], reverse=True)
+                    best_tf, _, best_id, best_hw, best_gp = norm_list[0]
+                    bw_vals = [x[1] for x in norm_list if x[1] is not None]
+                    best_bw = max(bw_vals) if len(bw_vals) >= 2 else None
+                    for cur_tf, cur_bw, cur_id, cur_hw, cur_gp in norm_list[1:]:
+                        gap_tf = best_tf / max(cur_tf, 1e-12)
+                        gap_bw = (best_bw / max(cur_bw, 1e-12)) if (best_bw is not None and cur_bw is not None) else None
+                        eff_gap = min(gap_tf, gap_bw) if gap_bw is not None else gap_tf
+                        if eff_gap > CROSS_HW_EFFICIENCY_ANOMALY_RATIO:
+                            bw_note = f", HBM-BW {gap_bw:.2f}x" if gap_bw is not None else ""
                             findings.append(_finding(
                                 "should_fix", "HW_EFFICIENCY_ANOMALY",
-                                f"{cur_hw} '{sid}' trails {best_hw} by {gap:.2f}x after TFLOPS normalization",
-                                f"{cur_id} ({cur_gp:.2f} QPS) vs {best_id} ({best_gp:.2f} QPS): unexplained >{CROSS_HW_EFFICIENCY_ANOMALY_RATIO:.1f}x gap indicates missing config/runtime knob (check optimal_profiles.py).",
+                                f"{cur_hw} '{sid}' trails {best_hw} by {eff_gap:.2f}x after TFLOPS/HBM-BW normalization",
+                                f"{cur_id} ({cur_gp:.2f} QPS) vs {best_id} ({best_gp:.2f} QPS; TFLOPS {gap_tf:.2f}x{bw_note}): unexplained >{CROSS_HW_EFFICIENCY_ANOMALY_RATIO:.1f}x gap indicates missing config/runtime knob (check optimal_profiles.py).",
                             ))
     return findings
 
@@ -246,6 +262,7 @@ def audit_tasktree_health(
     max_handle_age_hours: float | None = None,
     orphan_minutes: float = 30.0,
     default_lease_minutes: float = 45.0,
+    rearm_grace_minutes: float = 2.0,
     check_pids: bool = True,
 ) -> list[dict[str, str]]:
     """Audit a Task-Tree JSON document for state-drift & OS/lease handle liveness (zero external deps)."""
@@ -297,10 +314,19 @@ def audit_tasktree_health(
         st = str(node.get("status", ""))
         handles = node.get("async_handles") or []
         live_running = 0
+        unhealthy_running = 0
+        recent_clean_done = False
         for h in handles:
             if not isinstance(h, dict):
                 continue
             hst = str(h.get("status", ""))
+            if hst == "done" and rearm_grace_minutes > 0 and h.get("updated_at"):
+                try:
+                    ht = dt.datetime.fromisoformat(str(h["updated_at"]).replace("Z", "+00:00"))
+                    if max(0.0, (now_dt - ht).total_seconds() / 60.0) <= rearm_grace_minutes:
+                        recent_clean_done = True
+                except ValueError:
+                    pass
             if hst not in ("running", "waiting"):
                 continue
             hid = str(h.get("handle_id") or "unknown")
@@ -356,17 +382,28 @@ def audit_tasktree_health(
                     pass
             if is_live:
                 live_running += 1
+            else:
+                unhealthy_running += 1
         if st == "in_progress" and nid not in parent_ids:
             if live_running == 0:
                 stale_suffix = ""
+                node_age_min: float | None = None
                 if node.get("updated_at"):
                     try:
                         ut = dt.datetime.fromisoformat(str(node["updated_at"]).replace("Z", "+00:00"))
-                        age_min = max(0.0, (now_dt - ut).total_seconds() / 60.0)
-                        if orphan_minutes >= 0 and age_min >= orphan_minutes:
-                            stale_suffix = f" (stale {age_min:.0f}m)"
+                        node_age_min = max(0.0, (now_dt - ut).total_seconds() / 60.0)
+                        if orphan_minutes >= 0 and node_age_min >= orphan_minutes:
+                            stale_suffix = f" (stale {node_age_min:.0f}m)"
                     except ValueError:
                         pass
+                if (
+                    recent_clean_done
+                    and unhealthy_running == 0
+                    and rearm_grace_minutes > 0
+                    and node_age_min is not None
+                    and node_age_min <= rearm_grace_minutes
+                ):
+                    continue
                 findings.append(_finding(
                     "should_fix",
                     "ORPHAN_ACTIVE_TASK",

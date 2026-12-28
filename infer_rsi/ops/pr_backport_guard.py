@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import json
 import os
 import py_compile
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -85,12 +87,79 @@ def is_hot_path_files(files: Sequence[str]) -> bool:
     return False
 
 
-def _collect_ast_symbols(source: str) -> set[str]:
+_PY310_SYNTAX_LINE_RE = re.compile(
+    r"^\s*(?:match\s+.+:|case\s+.+:|except\*\s+|type\s+[A-Za-z_]\w*\s*=|with\s*\()"
+)
+
+
+@functools.lru_cache(maxsize=4)
+def _detect_py310_executable() -> str | None:
+    """Locate a local Python 3.10+ interpreter when running under Python < 3.10."""
+    for name in ("python3.13", "python3.12", "python3.11", "python3.10"):
+        cand = shutil.which(name)
+        if not cand:
+            continue
+        try:
+            res = subprocess.run(
+                [cand, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if res.returncode == 0:
+                return cand
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return None
+
+
+def _looks_like_py310_syntax(
+    source: str,
+    lineno: int | None = None,
+    error_msg: str = "",
+    *,
+    py_version: tuple[int, int] | None = None,
+) -> bool:
+    """Return True if a SyntaxError on Python < 3.10 is caused by Python 3.10+ syntax."""
+    ver = sys.version_info[:2] if py_version is None else py_version
+    if ver >= (3, 10):
+        return False
+    lines = source.splitlines()
+    if lineno is None and error_msg:
+        m = re.search(r"\bline\s+(\d+)\b", error_msg)
+        if m:
+            lineno = int(m.group(1))
+    check_lines: list[str] = []
+    if lineno is not None and 1 <= lineno <= len(lines):
+        start = max(0, lineno - 2)
+        end = min(len(lines), lineno + 1)
+        check_lines.extend(lines[start:end])
+    if error_msg:
+        check_lines.extend(error_msg.splitlines())
+    return any(_PY310_SYNTAX_LINE_RE.search(ln) for ln in check_lines)
+
+
+def _collect_regex_symbols(source: str) -> set[str]:
+    """Fallback regex symbol extractor when Python < 3.10 encounters 3.10+ syntax."""
+    symbols: set[str] = set()
+    for m in re.finditer(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(", source, re.M):
+        symbols.add(m.group(1))
+    for m in re.finditer(r"^\s*class\s+([A-Za-z_]\w*)\b", source, re.M):
+        symbols.add(m.group(1))
+    for m in re.finditer(r"^\s*(?:self\.)?([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*", source, re.M):
+        symbols.add(m.group(1))
+    return symbols
+
+
+def _collect_ast_symbols(source: str, *, py_version: tuple[int, int] | None = None) -> set[str]:
     """Extract top-level and class-level symbol names defined in Python source."""
     symbols: set[str] = set()
     try:
         tree = ast.parse(source)
-    except SyntaxError:
+    except SyntaxError as exc:
+        if _looks_like_py310_syntax(source, exc.lineno, str(exc), py_version=py_version):
+            return _collect_regex_symbols(source)
         return symbols
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -107,6 +176,44 @@ def _collect_ast_symbols(source: str) -> set[str]:
             elif isinstance(node.target, ast.Attribute):
                 symbols.add(node.target.attr)
     return symbols
+
+
+def _compile_python_file(
+    fp: Path,
+    rel: str,
+    *,
+    python_executable: str | None = None,
+    py_version: tuple[int, int] | None = None,
+) -> tuple[str | None, str | None]:
+    """Compile a Python file and return ``(compile_error, py310_skip_note)``."""
+    ver = sys.version_info[:2] if py_version is None else py_version
+    compiler = (python_executable or "").strip() or None
+    if compiler is None and ver < (3, 10):
+        compiler = _detect_py310_executable()
+    if compiler:
+        try:
+            res = subprocess.run(
+                [compiler, "-m", "py_compile", str(fp)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            if res.returncode == 0:
+                return None, None
+            detail = (res.stderr or res.stdout or f"exit={res.returncode}").strip()
+            return f"{rel}: {detail}", None
+        except (OSError, subprocess.SubprocessError) as exc:
+            return f"{rel}: compiler {compiler!r} failed: {exc}", None
+    try:
+        py_compile.compile(str(fp), doraise=True)
+        return None, None
+    except py_compile.PyCompileError as exc:
+        lineno = getattr(getattr(exc, "exc_value", None), "lineno", None)
+        src = fp.read_text(encoding="utf-8", errors="ignore")
+        if _looks_like_py310_syntax(src, lineno, str(exc.msg), py_version=ver):
+            return None, f"{rel}: py_compile_skipped_py310 (host Python {ver[0]}.{ver[1]} < 3.10)"
+        return f"{rel}: {exc.msg}", None
 
 
 def _marker_present_in_text(marker: str, text: str, ast_symbols: set[str] | None = None) -> bool:
@@ -339,6 +446,7 @@ def verify_backport_target(
     run_tests: bool = True,
     sibling_targets: Sequence[Mapping[str, Any]] | None = None,
     test_timeout_s: float = 120.0,
+    python_executable: str | None = None,
 ) -> dict[str, Any]:
     """Run tiered L1/L2/L3 verification for a single backport target.
 
@@ -367,18 +475,20 @@ def verify_backport_target(
     markers = target.get("required_markers") or []
     miss_files, miss_markers = check_target_markers(rroot, files, markers)
 
-    # L1.2 py_compile on all existing .py files
+    # L1.2 py_compile on all existing .py files (auto-detects python3.10+ or skips 3.10+ syntax gracefully)
     compile_errors: list[str] = []
+    compile_skipped_py310: list[str] = []
     existing_paths: list[Path] = []
     for rel in files:
         fp = rroot / rel
         if fp.is_file():
             existing_paths.append(fp)
             if fp.suffix == ".py":
-                try:
-                    py_compile.compile(str(fp), doraise=True)
-                except py_compile.PyCompileError as exc:
-                    compile_errors.append(f"{rel}: {exc.msg}")
+                err, skip_note = _compile_python_file(fp, rel, python_executable=python_executable)
+                if err:
+                    compile_errors.append(err)
+                elif skip_note:
+                    compile_skipped_py310.append(skip_note)
 
     # L1.3 git diff --check
     git_diff_ok = True
@@ -467,6 +577,7 @@ def verify_backport_target(
             "missing_files": miss_files,
             "missing_markers": miss_markers,
             "compile_errors": compile_errors,
+            "py_compile_skipped_py310": compile_skipped_py310,
             "git_diff_ok": git_diff_ok,
             "git_diff_detail": git_diff_detail,
             "sanitization_ok": san_ok,
@@ -590,6 +701,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ver.add_argument("--pr", type=int, default=None, help="Filter to a single PR number")
     p_ver.add_argument("--repo-key", default=None, help="Filter to a single target repo_key")
     p_ver.add_argument("--skip-tests", action="store_true", help="Skip unit_test_cmd execution")
+    p_ver.add_argument("--python", default=None, help="Python executable for py_compile (auto-detects python3.10+ when host < 3.10)")
     p_ver.add_argument("--json", action="store_true")
 
     args = ap.parse_args(argv)
@@ -634,6 +746,7 @@ def main(argv: list[str] | None = None) -> int:
                     rroot or mp.parent,
                     run_tests=not args.skip_tests,
                     sibling_targets=targets,
+                    python_executable=args.python,
                 )
             )
     all_ok = all(r.get("ok") for r in results)

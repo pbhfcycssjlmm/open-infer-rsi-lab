@@ -295,10 +295,30 @@ def _sync_my_prs(
     if not login:
         return ["- (skipped: could not resolve authenticated login)"], 0, 0
     q = urllib.parse.quote(f"is:pr is:open author:{login}")
-    sr = json.loads(_http_get(f"https://api.github.com/search/issues?q={q}&per_page=30", proxy, tok))
     lines: list[str] = []
     new_ext = 0
-    raw_items = sr.get("items", [])
+    raw_items: list[dict[str, Any]] = []
+    seen_pr_keys: set[tuple[str, int]] = set()
+    per_page = 100
+    for page in range(1, 11):
+        sr = json.loads(
+            _http_get(
+                f"https://api.github.com/search/issues?q={q}&per_page={per_page}&page={page}",
+                proxy,
+                tok,
+            )
+        )
+        page_items = sr.get("items") or []
+        if not page_items:
+            break
+        for it in page_items:
+            dedup_key = (str(it.get("repository_url", "")), int(it.get("number", 0)))
+            if dedup_key not in seen_pr_keys:
+                seen_pr_keys.add(dedup_key)
+                raw_items.append(it)
+        total_count = int(sr.get("total_count") or 0)
+        if len(page_items) < per_page or (total_count > 0 and len(raw_items) >= total_count):
+            break
     items = [
         it for it in raw_items
         if (str(it.get("repository_url", "")).split("/repos/", 1)[-1] if "/repos/" in str(it.get("repository_url", "")) else "").lower() not in ignored

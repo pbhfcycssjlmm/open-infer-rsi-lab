@@ -267,6 +267,147 @@ class TestPrBackportGuard(unittest.TestCase):
             self.assertTrue(any(f["code"] == "UPSTREAM_PR_BACKPORT_DRIFT" for f in rep["findings"]))
             self.assertGreaterEqual(rep["summary"]["must_fix"], 1)
 
+    def test_py310_match_syntax_graceful_fallback_and_explicit_compiler(self) -> None:
+        from unittest.mock import patch
+        import infer_rsi.ops.pr_backport_guard as guard_mod
+
+        py310_src = (
+            "class _HiSparsePDWorker:\n"
+            "    SUPPORTS_KV_BOTH: bool = False\n\n"
+            "def _layout(items):\n"
+            "    match len(items):\n"
+            "        case 1:\n"
+            "            return 'fused'\n"
+            "        case _:\n"
+            "            return 'major'\n"
+        )
+        broken_src = "def broken_fn(:\n    return 1\n"
+
+        # 1. AST symbol fallback on Python < 3.10 extracts class/def/attr for py3.10 match files,
+        #    while genuine syntax errors still yield empty set.
+        syms_310 = guard_mod._collect_ast_symbols(py310_src, py_version=(3, 9))
+        self.assertIn("_HiSparsePDWorker", syms_310)
+        self.assertIn("SUPPORTS_KV_BOTH", syms_310)
+        self.assertIn("_layout", syms_310)
+        self.assertEqual(guard_mod._collect_ast_symbols(broken_src, py_version=(3, 9)), set())
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "va"
+            _write(repo / "vllm_ascend/distributed/hisparse_pd.py", py310_src)
+            _write(repo / "vllm_ascend/distributed/broken.py", broken_src)
+
+            entry = {
+                "pr_number": 27719,
+                "repo": "vllm-project/vllm-ascend",
+                "upstream_head_sha": "706069c0",
+                "hot_path": True,
+                "targets": [
+                    {
+                        "repo_key": "vllm-ascend",
+                        "branch": "feat/opt",
+                        "mode": "sync",
+                        "reason": "test",
+                        "files": ["vllm_ascend/distributed/hisparse_pd.py"],
+                        "required_markers": {
+                            "vllm_ascend/distributed/hisparse_pd.py": [
+                                "ast:_HiSparsePDWorker",
+                                "SUPPORTS_KV_BOTH: bool = False",
+                            ]
+                        },
+                        "synced_upstream_sha": "706069c0",
+                        "synced_local_sha": "262d5ca3",
+                        "unit_test_cmd": "",
+                        "needs_hw_smoke": False,
+                        "hw_smoke_verified_sha": "262d5ca3",
+                    }
+                ],
+            }
+
+            # 2. On Python < 3.10 with no python3.10+ installed: py_compile gracefully records
+            #    py_compile_skipped_py310 instead of false failure.
+            fake_err = guard_mod.py_compile.PyCompileError(
+                SyntaxError,
+                SyntaxError("invalid syntax", ("hisparse_pd.py", 5, 11, "    match len(items):\n")),
+                "hisparse_pd.py",
+            )
+            with (
+                patch.object(guard_mod, "_detect_py310_executable", return_value=None),
+                patch.object(guard_mod.sys, "version_info", (3, 9, 6, "final", 0)),
+                patch.object(guard_mod.py_compile, "compile", side_effect=fake_err),
+            ):
+                res = verify_backport_target(entry, entry["targets"][0], repo, run_tests=False)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["l1"]["compile_errors"], [])
+            self.assertEqual(len(res["l1"]["py_compile_skipped_py310"]), 1)
+            self.assertIn("py_compile_skipped_py310", res["l1"]["py_compile_skipped_py310"][0])
+
+            # 3. Genuine syntax errors MUST still fail L1 compile even on Python < 3.10.
+            bad_tgt = dict(entry["targets"][0], files=["vllm_ascend/distributed/broken.py"], required_markers=[])
+            with (
+                patch.object(guard_mod, "_detect_py310_executable", return_value=None),
+                patch.object(guard_mod.sys, "version_info", (3, 9, 6, "final", 0)),
+            ):
+                res_bad = verify_backport_target(entry, bad_tgt, repo, run_tests=False)
+            self.assertFalse(res_bad["ok"])
+            self.assertTrue(res_bad["l1"]["compile_errors"])
+            self.assertEqual(res_bad["l1"]["py_compile_skipped_py310"], [])
+
+            # 4. Explicit --python executable delegates py_compile to that interpreter.
+            ok_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+            with patch.object(guard_mod.subprocess, "run", return_value=ok_proc) as mock_run:
+                res_py = verify_backport_target(
+                    entry, entry["targets"][0], repo, run_tests=False, python_executable="/usr/local/bin/python3.11"
+                )
+            self.assertTrue(res_py["ok"])
+            self.assertEqual(res_py["l1"]["py_compile_skipped_py310"], [])
+            self.assertEqual(mock_run.call_args[0][0][:3], ["/usr/local/bin/python3.11", "-m", "py_compile"])
+
+    def test_verify_cli_python_flag_forwarded_to_verifier(self) -> None:
+        from unittest.mock import patch
+        import infer_rsi.ops.pr_backport_guard as guard_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "va"
+            _write(repo / "vllm_ascend/ops/demo.py", "def ok_fn():\n    return 1\n")
+            mp = root / "manifest.json"
+            mp.write_text(
+                json.dumps({
+                    "schema_version": "1.0.0",
+                    "entries": [{
+                        "pr_number": 99999,
+                        "repo": "org/vllm-ascend",
+                        "upstream_head_sha": "abc1234",
+                        "hot_path": False,
+                        "targets": [{
+                            "repo_key": "va",
+                            "branch": "feat/opt",
+                            "mode": "sync",
+                            "reason": "cli test",
+                            "files": ["vllm_ascend/ops/demo.py"],
+                            "required_markers": ["ast:ok_fn"],
+                            "synced_upstream_sha": "abc1234",
+                            "synced_local_sha": "def5678",
+                            "unit_test_cmd": "",
+                            "needs_hw_smoke": False,
+                        }],
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            ok_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+            buf = io.StringIO()
+            with patch.object(guard_mod.subprocess, "run", return_value=ok_proc) as mock_run, redirect_stdout(buf):
+                rc = guard_main([
+                    "verify", "--manifest", str(mp), "--repo-root", f"va={repo}",
+                    "--python", "/opt/py312/bin/python3.12", "--skip-tests", "--json",
+                ])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["ok"])
+            self.assertEqual(mock_run.call_args[0][0][:3], ["/opt/py312/bin/python3.12", "-m", "py_compile"])
+
 
 if __name__ == "__main__":
     unittest.main()
