@@ -581,7 +581,7 @@
   const rawRoot = window.SCORECARD_DATA;
   if (!rawRoot) return;
   const loadsWrap = (rawRoot.loads && typeof rawRoot.loads === 'object') ? rawRoot : null;
-  let curLoad = (loadsWrap && loadsWrap.default_load) || 'c96';
+  let curLoad = (loadsWrap && loadsWrap.loads && loadsWrap.loads.all_hw) ? 'all_hw' : ((loadsWrap && loadsWrap.default_load) || 'c96');
   const getRaw = () => (loadsWrap && loadsWrap.loads[curLoad]) || rawRoot;
   if (!Array.isArray(getRaw().entries) || !getRaw().entries.length) return;
   const ALL_HWS = ['atlas_a5_950dt_8die', 'atlas_a3_910c_8die', 'nvidia_h800_141g_8die'];
@@ -737,9 +737,9 @@
 
     const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
     document.getElementById('sc-legend').innerHTML = segs.map(g =>
-      '<div class="sc-leg-item"><span class="sc-dot" style="background:' + g.color + '"></span>' +
-      '<span><strong>' + esc(g.name_zh) + '</strong> · ' + esc(g.tier_zh) + '</span>' +
-      '<span style="margin-left:auto;font-family:var(--mono);font-size:11.5px">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>'
+      '<div class="sc-leg-item" style="gap:8px"><span class="sc-dot" style="background:' + g.color + '"></span>' +
+      '<span style="white-space:nowrap"><strong>' + esc(g.name_zh) + '</strong> · ' + esc(g.tier_zh) + '</span>' +
+      '<span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;white-space:nowrap">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>'
     ).join('');
 
     const tiersArr = Array.isArray(d.tiers) ? d.tiers : Object.values(d.tiers || {});
@@ -816,7 +816,13 @@
     const modePrefix = curVal === 'tco'
       ? ('[商业性价比 TCO：H800=' + curCost.nvidia_h800_141g_8die.toFixed(2) + '× / A5=' + curCost.atlas_a5_950dt_8die.toFixed(2) + '× / A3=' + curCost.atlas_a3_910c_8die.toFixed(2) + '× · ' + prof.label + '] ')
       : (curSla !== 'standard' ? ('[绝对性能 · ' + prof.label + '] ') : '');
-    if (scopeEl && raw.scope_zh) scopeEl.innerHTML = '<strong>' + esc(modePrefix + comboLabel) + '：</strong>' + esc(raw.scope_zh);
+    if (scopeEl) {
+      const dynScope = (curLoad === 'all_hw' && !isAllHwSelected)
+        ? (list.map(e => '#' + e.rank + ' ' + (HW_SHORT[e.hardware_profile] || e.service_label) + ' ' + e.composite_score.toFixed(1) + ' (' + e.composite_grade + ')').join(' vs ') +
+           ' · 已按所选机型按单物理卡（A3 1卡=2Die）实时同口径归一化；点击「全机型对比」恢复三方同台。')
+        : (raw.scope_zh || '');
+      if (dynScope) scopeEl.innerHTML = '<strong>' + esc(modePrefix + comboLabel) + '：</strong>' + esc(dynScope);
+    }
     const wrap = document.getElementById('sc-lb-list');
     wrap.innerHTML = list.map(d => {
       const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
