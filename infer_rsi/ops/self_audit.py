@@ -22,6 +22,7 @@ MME_HARD_GATE = 2120.64  # <= 3.0% drop vs frozen G0 Pure Stock mean 2186.23
 PROTECTED_SLA_REGRESSION_PTS = 5.0
 HW_PEAK_BF16_TFLOPS: dict[str, float] = {
     "atlas_a3_910c_8die": 376.0,
+    "atlas_a3_910c_16die": 376.0,
     "atlas_a5_950dt_8die": 640.0,
     "nvidia_h800_141g_8die": 989.0,
 }

@@ -283,6 +283,32 @@ class TestSelfAudit(unittest.TestCase):
                 self.assertNotIn(healthy, stale_titles)
                 self.assertNotIn(healthy, orphan_titles)
 
+    def test_cross_hw_efficiency_covers_atlas_a3_16die(self) -> None:
+        payload = {
+            "loads": {
+                "all_hw": {
+                    "entries": [
+                        {
+                            "entry_id": "a5_leader",
+                            "hardware_profile": "atlas_a5_950dt_8die",
+                            "total_errors": 0,
+                            "subdatasets": [{"sub_id": "basic_short_chat", "measured": {"effective_goodput_qps": 40.0, "num_dies": 8}}],
+                        },
+                        {
+                            "entry_id": "a3_16die_slow",
+                            "hardware_profile": "atlas_a3_910c_16die",
+                            "total_errors": 0,
+                            "subdatasets": [{"sub_id": "basic_short_chat", "measured": {"effective_goodput_qps": 10.0, "num_dies": 16}}],
+                        },
+                    ]
+                }
+            }
+        }
+        findings = audit_scorecard_payload(payload, label="unit")
+        anoms = [f for f in findings if f["code"] == "HW_EFFICIENCY_ANOMALY"]
+        self.assertEqual(len(anoms), 1)
+        self.assertIn("atlas_a3_910c_16die", anoms[0]["title"])
+
 
 if __name__ == "__main__":
     unittest.main()
