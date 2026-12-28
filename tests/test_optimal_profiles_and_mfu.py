@@ -20,11 +20,15 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             prof = resolve_optimal_profile(hw)
             if hw == "atlas_a5_950dt":
                 self.assertEqual(prof["engine"]["ec_cpu_bytes"], 0)
+                self.assertFalse(prof["engine"]["enable_npugraph_ex"])
+                self.assertEqual(prof["env"]["VLLM_ASCEND_HC_DECOMPOSED_PREFILL_MIN_ROWS"], "2048")
+                self.assertEqual(prof["env"]["VLLM_ASCEND_QSA_META_TRITON"], "1")
             else:
                 self.assertEqual(prof["engine"]["ec_cpu_bytes"], 2147483648)
             if hw == "atlas_a3_910c":
                 self.assertTrue(prof["engine"]["engram_cpu_offload"])
                 self.assertEqual(prof["engine"]["prefill_max_num_batched_tokens"], 8192)
+                self.assertEqual(prof["engine"]["gdn_internal_prefill_checkpoints"], "pure_p")
                 self.assertEqual(prof["env"]["VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE"], "0")
             else:
                 self.assertFalse(prof["engine"]["engram_cpu_offload"])
@@ -35,7 +39,8 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             self.assertEqual(prof["env"]["VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY"], "1")
             if hw == "atlas_a5_950dt":
                 self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 4)
-                self.assertEqual(prof["router"]["auto_rebind_d_overload_reqs"], 24)
+                self.assertEqual(prof["router"]["auto_rebind_cooldown_secs"], 4)
+                self.assertEqual(prof["router"]["auto_rebind_d_overload_reqs"], 36)
             else:
                 self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 8)
 
@@ -59,12 +64,17 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             "AUTO_REBIND_COOLDOWN:=4",
             "SPECULATIVE_TOKENS:=1",
             "VLLM_ASCEND_QSA_META_TRITON=1",
+            "VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-1",
+            "vfirst_f=",
             "qsa_meta=",
             '"pure_p"',
             "EFFECTIVE_ENV",
-            'EC_BYTES_EFF="2147483648"',
+            'EC_CPU_BYTES:=0',
+            'EC_BYTES_EFF="${EC_CPU_BYTES:-0}"',
         ):
             self.assertIn(token, a5_src, f"a5_cc_ladder.sh missing guardrail token {token!r}")
+        self.assertNotIn("2147483648", a5_src)
+        self.assertNotIn("VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1", a5_src)
         res = subprocess.run(["bash", "-n", str(a5_runner)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
         a3_runner = repo_root / "infer_rsi" / "bench" / "runners" / "a3_cc_ladder.sh"
@@ -87,6 +97,43 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             (fake_runners / "a5_cc_ladder.sh").write_text("ECCPUConnector\nTASK_QUEUE_ENABLE=1\n", encoding="utf-8")
             drift = audit_runner_config_parity(Path(td))
             self.assertTrue(any("EFFECTIVE_ENV" in f["title"] for f in drift))
+
+    def test_runner_spec_json_preserves_caller_env_and_a5_ec_default_zero(self) -> None:
+        import json
+        import os
+        import re
+        import subprocess
+        import tempfile
+
+        repo_root = Path(__file__).resolve().parents[1]
+        for fname in ("a5_cc_ladder.sh", "a3_cc_ladder.sh"):
+            src = (repo_root / "infer_rsi" / "bench" / "runners" / fname).read_text(encoding="utf-8")
+            m = re.search(r"eval \"\$\(python3 - \"\$SPEC_JSON\" <<'PY'\n(.*?)\nPY\n\)\"", src, re.S)
+            self.assertIsNotNone(m, f"Missing SPEC_JSON loader in {fname}")
+            py_body = m.group(1)
+            with tempfile.TemporaryDirectory() as td:
+                spec_p = Path(td) / "spec.json"
+                spec_p.write_text(json.dumps({"run_id": "probe", "use_opt": 1}), encoding="utf-8")
+                env = dict(os.environ)
+                env["AUTO_REBIND"] = "1"
+                env["KV_CACHE_LAYOUT"] = "BLHNC"
+                env.pop("EC_CPU_BYTES", None)
+                out = subprocess.check_output(["python3", "-c", py_body, str(spec_p)], env=env, text=True)
+                self.assertIn("AUTO_REBIND=1", out, f"{fname} overwrote caller AUTO_REBIND")
+                if fname == "a5_cc_ladder.sh":
+                    self.assertIn("KV_CACHE_LAYOUT=BLHNC", out, f"{fname} overwrote caller KV_CACHE_LAYOUT")
+                    # Explicit EC_CPU_BYTES in caller env survives; omitted defaults to 0 under PRESET=s36_champion.
+                    sh_check = (
+                        "set -euo pipefail; "
+                        f"SPEC_JSON={str(spec_p)!r}; "
+                        f'eval "$(python3 - "$SPEC_JSON" <<\'PY\'\n{py_body}\nPY\n)"; '
+                        ': "${EC_CPU_BYTES:=0}"; echo "EC=$EC_CPU_BYTES"'
+                    )
+                    res_def = subprocess.check_output(["bash", "-c", sh_check], env=env, text=True).strip()
+                    self.assertEqual(res_def, "EC=0")
+                    env_custom = dict(env, EC_CPU_BYTES="2147483648")
+                    res_ovr = subprocess.check_output(["bash", "-c", sh_check], env=env_custom, text=True).strip()
+                    self.assertEqual(res_ovr, "EC=2147483648")
 
     def test_compute_mfu_mbu_bounds_and_headroom(self) -> None:
         r = compute_mfu_mbu(

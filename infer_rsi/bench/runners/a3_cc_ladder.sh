@@ -10,11 +10,13 @@ export PYTHONPATH="$LAB_ROOT:${PYTHONPATH:-}"
 python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder --repo-root "$LAB_ROOT"
 
 eval "$(python3 - "$SPEC_JSON" <<'PY'
-import json, shlex, sys
+import json, os, shlex, sys
 s = json.load(open(sys.argv[1]))
 for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind","rebind_instance","rebind_port","rebind_from","rebind_to"):
-    v = s.get(k, "")
-    print(f"{k.upper()}={shlex.quote(str(v))}")
+    env_k = k.upper()
+    raw = s.get(k, None)
+    v = str(raw) if (raw is not None and str(raw) != "") else os.environ.get(env_k, "")
+    print(f"{env_k}={shlex.quote(v)}")
 PY
 )"
 

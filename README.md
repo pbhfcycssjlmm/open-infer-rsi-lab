@@ -6,7 +6,7 @@
 
 | 核心入口 | 面向受众 | 内容摘要 |
 | :--- | :--- | :--- |
-| **1. [Agent 配置与部署指南](docs/agent_setup_guide.md)**<br/>*(配套：[仓库与证据索引](docs/series/repo-and-evidence-index.html))* | **AI Agent / 开发者** | 仓库 Fork、硬件与环境自动探测、模型部署、CC-Bench 压测、33 源前沿情报与在线控制台的完整执行手册。 |
+| **1. [Agent 配置与部署指南](docs/agent_setup_guide.md)**<br/>*(配套：[仓库与证据索引](docs/series/repo-and-evidence-index.html))* | **AI Agent / 开发者** | 仓库 Fork、硬件与环境自动探测、模型部署、CC-Bench 压测、34 源前沿情报与在线控制台的完整执行手册。 |
 | **2. [《初心、成绩与未来计划》](docs/series/index.html)** | **决策者 / 工程师 / 社区** | 商业目标与演进历程、Atlas A5 / Atlas A3 / NVIDIA H800 三平台同源实测成绩、CC-Bench v2 综合评分堆叠图、上游开源 PR 与未来计划。 |
 | **3. [《技术演进架构与研发价值观》](docs/series/architecture-and-values.html)** | **架构师 / 技术同行** | 前沿信息源筛选标准、核心开源仓库分工、自动优化工程体系与防腐化治理实践。 |
 

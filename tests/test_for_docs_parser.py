@@ -24,6 +24,14 @@ def test_parse_for_docs_reads_general_and_cockpit() -> None:
     assert "docs/series/index.html" in data["sources"]
     assert "docs/series/scorecard_data.js" in data["sources"]
     assert "docs/run_manifests_index.json" in data["sources"]
+    lb = data["cc_v2_leaderboard"]
+    for active_key in ("all_hw", "a5_main036", "a3_16die", "h800_dp8"):
+        assert active_key in lb["load_keys"], f"Missing active cohort {active_key}"
+    all_hw_rows = [r for r in data["general"]["sla_capacity"] if r.get("load_key") == "all_hw"]
+    assert len(all_hw_rows) == len(lb["all_hw_entry_ids"]) >= 3
+    # Verify per-entry concurrency resolution (not hardcoded c=96 for all_hw)
+    assert any("c=112" in r["users"] for r in all_hw_rows)
+    assert any("c=64" in r["users"] for r in all_hw_rows)
     assert len(data["general"]["sla_capacity"]) >= 6
     assert len(data["general"]["slo_zero_timeout"]) >= 3
     assert len(data["general"]["generations"]) >= 5
@@ -82,3 +90,43 @@ def test_browser_js_zip_exporter_produces_valid_minute_zip() -> None:
             assert {"inference_cloud_for_customers.md", "smart_cockpit_for_customers.md", "benchmark_datasets_and_oracle_spec.md", "MANIFEST.json"} <= names
             assert zf.testzip() is None
             assert "20261224_0042" in zf.read("smart_cockpit_for_customers.md").decode("utf-8")
+
+
+def test_console_audit_c7_catches_stale_for_docs_data() -> None:
+    import json
+    from devtools.console_audit import audit_for_docs_sync
+
+    repo_root = Path(__file__).resolve().parents[1]
+    assert audit_for_docs_sync(repo_root) == []
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        (td_p / "docs" / "series").mkdir(parents=True)
+        sc_payload = {
+            "default_load": "all_hw",
+            "entry_count": 2,
+            "loads": {
+                "all_hw": {
+                    "entries": [
+                        {"entry_id": "arm_a", "hardware_profile": "atlas_a5_950dt_8die", "concurrency": 112},
+                        {"entry_id": "arm_b", "hardware_profile": "atlas_a3_910c_16die", "concurrency": 96},
+                    ]
+                }
+            },
+        }
+        (td_p / "docs" / "series" / "scorecard_data.js").write_text(
+            "window.SCORECARD_DATA = " + json.dumps(sc_payload) + ";\n",
+            encoding="utf-8",
+        )
+        stale_fd = {
+            "cc_v2_leaderboard": {"load_keys": ["c96"]},
+            "general": {"sla_capacity": [{"load_key": "c96", "entry_id": "legacy_arm"}]},
+        }
+        (td_p / "docs" / "for_docs_data.js").write_text(
+            "window.FOR_DOCS_DATA = " + json.dumps(stale_fd) + ";\n",
+            encoding="utf-8",
+        )
+        issues = audit_for_docs_sync(td_p)
+        codes = {i["code"] for i in issues}
+        assert "FOR_DOCS_COHORT_MISSING" in codes
+        assert "FOR_DOCS_STALE_DRIFT" in codes

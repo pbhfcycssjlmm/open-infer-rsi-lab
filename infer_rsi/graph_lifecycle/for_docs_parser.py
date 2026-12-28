@@ -90,6 +90,32 @@ def _extract_cockpit_pitfalls(index_html: Path) -> list[dict[str, str]]:
     return items
 
 
+_PREFERRED_LOAD_KEYS: tuple[str, ...] = (
+    "all_hw",
+    "a5_main036",
+    "a3_16die",
+    "h800_dp8",
+    "c96",
+    "a3_c48",
+    "a3_c64",
+)
+
+
+def _resolve_entry_concurrency(entry: dict[str, Any], load_key: str) -> int | None:
+    raw = entry.get("concurrency")
+    if isinstance(raw, int) and raw > 0:
+        return raw
+    if isinstance(raw, str) and raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    m_eid = re.search(r"(?:^|_)c(\d+)(?:$|_)", str(entry.get("entry_id", "")))
+    if m_eid:
+        return int(m_eid.group(1))
+    m_lk = re.search(r"c(\d+)", load_key)
+    if m_lk:
+        return int(m_lk.group(1))
+    return None
+
+
 def parse_for_docs(repo_root: Path) -> dict[str, Any]:
     """Build structured JSON payload from `docs/series/` + `docs/run_manifests_index.json`."""
     docs_dir = repo_root / "docs"
@@ -109,29 +135,41 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
     sc_data = _load_scorecard_js(sc_js)
     sla_capacity: list[dict[str, str]] = []
     cohorts: list[tuple[str, list[dict[str, Any]]]] = []
-    if isinstance(sc_data.get("loads"), dict) and sc_data["loads"]:
-        for lk in ("c96", "a3_c48", "a3_c64"):
-            cohort = sc_data["loads"].get(lk)
-            if cohort and cohort.get("entries"):
+    loads = sc_data.get("loads")
+    if isinstance(loads, dict) and loads:
+        seen_loads: set[str] = set()
+        ordered_keys = list(_PREFERRED_LOAD_KEYS) + [k for k in loads.keys() if k not in _PREFERRED_LOAD_KEYS]
+        for lk in ordered_keys:
+            if lk in seen_loads:
+                continue
+            cohort = loads.get(lk)
+            if isinstance(cohort, dict) and cohort.get("entries"):
                 cohorts.append((lk, cohort["entries"]))
+                seen_loads.add(lk)
     if not cohorts and sc_data.get("entries"):
-        cohorts.append((str(sc_data.get("default_load") or "c96"), sc_data["entries"]))
+        cohorts.append((str(sc_data.get("default_load") or "all_hw"), sc_data["entries"]))
 
     for lk, entries in cohorts:
-        m_c = re.search(r"c(\d+)", lk)
-        conc = int(m_c.group(1)) if m_c else 96
         for e in entries:
             dims = e.get("dimensions", {})
             subs = e.get("subdatasets", [])
             n_dies = max(1, int(subs[0]["measured"].get("num_dies", 8))) if subs else 8
+            conc = _resolve_entry_concurrency(e, lk)
+            users_str = (
+                f"c={conc} ({conc // n_dies} req/die) · {e.get('total_requests', 0)} reqs"
+                if conc is not None
+                else f"{n_dies} dies · {e.get('total_requests', 0)} reqs"
+            )
             avg_tpot = sum(s["measured"]["tpot_p95_ms"] for s in subs) / max(len(subs), 1)
             avg_qps = sum(s["goodput_per_die"] for s in subs) / max(len(subs), 1)
             sla_capacity.append({
+                "load_key": lk,
+                "entry_id": str(e.get("entry_id", "")),
                 "hw": f"{e.get('hardware_profile', '')} · {e.get('topology', '')}",
                 "scene": e.get("service_label", e.get("entry_id", "")),
-                "ctx": "32K (CC-Bench v2)",
+                "ctx": f"32K (CC-Bench v2 · {lk})",
                 "sla": f"SLA 达标 {dims.get('sla', {}).get('score', 0):.1f}% · {e.get('total_errors', 0)} 错",
-                "users": f"c={conc} ({conc // n_dies} req/die) · {e.get('total_requests', 0)} reqs",
+                "users": users_str,
                 "utps": f"均值 TPOT95 {avg_tpot:.1f} ms",
                 "goodput": f"综合 {e.get('composite_score', 0):.1f} ({e.get('composite_grade', '')}) · 均 {avg_qps:.2f} QPS/die",
             })
@@ -178,12 +216,21 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
         "badge": "统一开满 1M 窗口且零饿死在线短流",
     })
 
+    all_hw_entries = (
+        sc_data.get("loads", {}).get("all_hw", {}).get("entries", [])
+        if isinstance(sc_data.get("loads"), dict)
+        else []
+    )
     return {
         "schema_version": "2.0",
         "sources": sources,
         "cc_v2_leaderboard": {
             "workload_sha": sc_data.get("workload_sha", ""),
+            "default_load": str(sc_data.get("default_load") or ""),
+            "load_keys": [lk for lk, _ in cohorts],
             "entry_count": sc_data.get("entry_count", 0),
+            "total_cohort_entries": sum(len(ents) for _, ents in cohorts),
+            "all_hw_entry_ids": [str(e.get("entry_id", "")) for e in all_hw_entries if e.get("entry_id")],
             "protocol_summary": sc_data.get("protocol_summary", ""),
         },
         "general": {

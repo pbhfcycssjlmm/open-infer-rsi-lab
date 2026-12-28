@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Mechanical Self-Audit Gate preventing rot in the All-in-One Live Console.
 
-Enforces 5 deterministic invariants wired straight into `python3 -m devtools anti-rot`:
+Enforces 7 deterministic invariants wired straight into `python3 -m devtools anti-rot`:
   C1. Catalog <-> Expected-Outcome 100% parity (zero orphan or missing bench targets).
   C2. Dataset anchor integrity (`points` & `sizing_guide` -> `dataset_cards` D1..D8).
   C3. Executive UI hygiene (zero `<canvas>`, zero raw CLI hints, inline SVG, self-healing
@@ -13,9 +13,12 @@ Enforces 5 deterministic invariants wired straight into `python3 -m devtools ant
   C6. Static HTML integrity for every checked-in `docs/**/*.html`: balanced `<script>` tags and
       `node --check` on each inline script block (catches the classic "fragment with its own
       `<script>` opener injected into an existing block" rot that silently kills all page JS).
+  C7. Single-source `docs/for_docs_data.js` <-> `docs/series/scorecard_data.js` active-cohort
+      sync guard (prevents stale/missing active leaderboards such as `all_hw`/`a5_main036`/`a3_16die`/`h800_dp8`).
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import shutil
@@ -127,6 +130,84 @@ def audit_console_anti_rot(repo_root: Path) -> list[dict[str, Any]]:
 
     # C6: Static HTML integrity for checked-in docs (script balance + inline JS syntax)
     issues.extend(audit_static_html_integrity(repo_root))
+
+    # C7: Single-source for_docs_data.js <-> scorecard_data.js active cohort sync
+    issues.extend(audit_for_docs_sync(repo_root))
+    return issues
+
+
+def _load_window_js_json(path: Path, var_name: str) -> dict[str, Any]:
+    txt = path.read_text(encoding="utf-8")
+    idx = txt.find(var_name)
+    if idx < 0:
+        raise ValueError(f"missing {var_name}")
+    eq = txt.find("=", idx)
+    body = txt[eq + 1 :].strip().rstrip(";").strip()
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError(f"{var_name} payload must be a JSON object")
+    return data
+
+
+def audit_for_docs_sync(repo_root: Path) -> list[dict[str, Any]]:
+    """C7: verify `docs/for_docs_data.js` stays in lockstep with `docs/series/scorecard_data.js`."""
+    sc_p = repo_root / "docs" / "series" / "scorecard_data.js"
+    fd_p = repo_root / "docs" / "for_docs_data.js"
+    if not sc_p.is_file() or not fd_p.is_file():
+        return []
+    issues: list[dict[str, Any]] = []
+    rel = "docs/for_docs_data.js"
+    try:
+        sc_data = _load_window_js_json(sc_p, "window.SCORECARD_DATA")
+    except Exception as exc:
+        return [_err("SCORECARD_DATA_INVALID_JSON", "docs/series/scorecard_data.js", str(exc))]
+    try:
+        fd_data = _load_window_js_json(fd_p, "window.FOR_DOCS_DATA")
+    except Exception as exc:
+        return [_err("FOR_DOCS_INVALID_JSON", rel, str(exc))]
+
+    loads = sc_data.get("loads")
+    if isinstance(loads, dict) and loads:
+        active_loads = {
+            lk: [str(e.get("entry_id", "")) for e in cohort.get("entries", []) if e.get("entry_id")]
+            for lk, cohort in loads.items()
+            if isinstance(cohort, dict) and cohort.get("entries")
+        }
+        lb = fd_data.get("cc_v2_leaderboard") or {}
+        fd_load_keys = set(lb.get("load_keys") or [])
+        missing_loads = sorted(set(active_loads.keys()) - fd_load_keys)
+        if missing_loads:
+            issues.append(
+                _err(
+                    "FOR_DOCS_COHORT_MISSING",
+                    rel,
+                    f"docs/for_docs_data.js missing active scorecard cohort(s) {missing_loads}; "
+                    "re-export via infer_rsi.graph_lifecycle.for_docs_parser.export_for_docs_js",
+                )
+            )
+        sla_rows = (fd_data.get("general") or {}).get("sla_capacity") or []
+        fd_pairs = {
+            (str(r.get("load_key", "")), str(r.get("entry_id", "")))
+            for r in sla_rows
+            if r.get("load_key") and r.get("entry_id")
+        }
+        expected_pairs = {(lk, eid) for lk, eids in active_loads.items() for eid in eids}
+        missing_pairs = sorted(expected_pairs - fd_pairs)
+        extra_pairs = sorted(fd_pairs - expected_pairs)
+        if missing_pairs or extra_pairs:
+            issues.append(
+                _err(
+                    "FOR_DOCS_STALE_DRIFT",
+                    rel,
+                    f"docs/for_docs_data.js drifted from docs/series/scorecard_data.js "
+                    f"(missing={len(missing_pairs)}, stale={len(extra_pairs)}; sample={missing_pairs[:3] or extra_pairs[:3]}); "
+                    "re-run export_for_docs_js()",
+                )
+            )
+    if shutil.which("node"):
+        cp = subprocess.run(["node", "--check", str(fd_p)], capture_output=True, text=True)
+        if cp.returncode != 0:
+            issues.append(_err("FOR_DOCS_JS_SYNTAX_ERROR", rel, cp.stderr.strip()[:240]))
     return issues
 
 

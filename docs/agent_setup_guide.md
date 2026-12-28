@@ -18,7 +18,7 @@
 2. **多轮对话与多图理解告别卡顿、机房电费直降近三成**：针对真实 Agent 多轮问答与多图分析场景，通过前缀记忆复用与智能分发，将后续轮次首字等待时间缩短 **55%–89%**，同时避免算力重复空转，实测直接砍掉近 **30% 整机功耗**（每兆瓦产出提升 **65%+**）。
 3. **闲时显存变现 + 高峰秒级扩容，彻底告别算力闲置**：业务低谷时可在数秒内从空闲卡释放上百 GiB 显存给其他任务复用；流量突增时几秒内即可满血唤醒，甚至在不停服、零报错的前提下毫秒级动态重配计算角色，无需“杀进程重启等 8 分钟”。
 4. **长上下文显存增容与 7×24 生产级长稳**：通过无损权重瘦身与自动显存池化，让 24K 长文高并发场景实测并发上限与吞吐提升 **8%–11%**、零抢占零报错，并已通过 **30,000 次连续请求 100% 零报错** 生产级长稳验证（16 卡显存平台零泄漏）。
-5. **沉淀出一套可跨卡型、跨模型复用的自动优化工程体系**：不止服务于某一款卡或模型——全套 **自动选型诊断、场景压测、智能路由网关、33 源前沿情报雷达、异构硬件知识库与可视化控制台** 均已组件化，换到 Atlas A5、NVIDIA GPU 或其他大模型同样可以快速复制调优。
+5. **沉淀出一套可跨卡型、跨模型复用的自动优化工程体系**：不止服务于某一款卡或模型——全套 **自动选型诊断、场景压测、智能路由网关、34 源前沿情报雷达、异构硬件知识库与可视化控制台** 均已组件化，换到 Atlas A5、NVIDIA GPU 或其他大模型同样可以快速复制调优。
 
 ---
 
@@ -35,7 +35,7 @@
 
 | 公开仓库 | 职责定位 | Fork 建议 |
 | :--- | :--- | :--- |
-| **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、33 源前沿情报引擎、7 域结构化零依赖 SDK、纯 Rust PD 路由网关（[`router/README.md`](../router/README.md)）与自适应四合一控制台 | **必 Fork** |
+| **1. [`pbhfcycssjlmm/open-infer-rsi-lab`](https://github.com/pbhfcycssjlmm/open-infer-rsi-lab)**（本仓） | **唯一总控入口 + 通用自动优化底座**：含方法论、原子 Skills、34 源前沿情报引擎、7 域结构化零依赖 SDK、纯 Rust PD 路由网关（[`router/README.md`](../router/README.md)）与自适应四合一控制台 | **必 Fork** |
 | **2. [`lightnateriver/open-op-wiki`（社区异构知识库）](https://github.com/lightnateriver/open-op-wiki)** | 覆盖昇腾（910B/910C/950）、NVIDIA（5090/H100）与 CPU/OS 的实证优化案例（含全套 Qwen4 A3/A5 案例）、无收益避坑账本与排障剧本 | **必 Fork** |
 | **3. [`pbhfcycssjlmm/vllm-ascend`](https://github.com/pbhfcycssjlmm/vllm-ascend)**（唯一统一分支 `feat/qwen4-35b-a3b`） | **统一昇腾推理框架分支**：严格遵循 VA 上游 `HardwareProfile` 契约，以单一分支同时覆盖 Atlas A3 (`910C`) 与 Atlas A5 (`950DT`) × `Qwen4-35B-A3B` 认证无损优化栈（原生 ACLGraph + Persistent Triton + Slab L2 KV + `kv_both`）；其他机型或模型可直接使用官方 `vLLM`/`SGLang`/`vLLM-Ascend` | **按需 Fork** |
 
@@ -69,12 +69,12 @@
 - **业务数据集确认**：询问用户是否有脱敏业务数据集；若暂无，**一次性展示我们内置的构造/获取方案供一键勾选**（完整构造脚本与理论命中率规范见 [`docs/references/benchmark_datasets_and_oracle_spec.md`](references/benchmark_datasets_and_oracle_spec.md)）：
   - `D1` 16 卡多租户 24K Zipf 洪峰构造器 · `D2` 8 卡 120 租户 15.4K Agent 构造器 · `D3` 开源 Agent 16K 三档复用相变集 · `D4` Suite 2 综合混合生产流（对话+Coding+RAG） · `D5` 极速短文 & IDE FIM 补全 · `D6` 128K–1M 超长上下文扫描 · `D7` 38K–40K 多图视觉 Agent + 工具调用 · `D8` 全量 MME 2,374 题无损精度验收集 · 开源 `FAST'25 Mooncake` 真实多轮 Agent 轨迹适配器。
 
-#### 选择题 B · 上游前沿情报订阅源（一次性展示已预配的 `S01–S33` 清单，请用户确认保持默认或增删）
+#### 选择题 B · 上游前沿情报订阅源（一次性展示已预配的 `S01–S34` 清单，请用户确认保持默认或增删）
 配置文件见 [`knowledge/intel_sources.json`](../knowledge/intel_sources.json)（同步命令 `python3 knowledge/sync_intel.py sync`）：
 
-| 类别 | 已预配订阅源（共 33 源，含自动淘汰/试用治理） |
+| 类别 | 已预配订阅源（共 34 源，含自动淘汰/试用治理） |
 | :--- | :--- |
-| **推理引擎与上游 RFC**（7 源） | `S01` vLLM · `S02` vLLM-Ascend · `S06` vLLM Recipes · `S09` SGLang · `S29` vLLM-Ascend Core RFCs · `S30` vLLM Core RFCs · `S31` vLLM-Router RFCs |
+| **推理引擎与上游 RFC**（8 源） | `S01` vLLM · `S02` vLLM-Ascend · `S06` vLLM Recipes · `S09` SGLang · `S29` vLLM-Ascend Core RFCs · `S30` vLLM Core RFCs · `S31` vLLM-Router RFCs · `S34` DeepSeek DeepInfer |
 | **路由、弹性与分层 KV 存储**（9 源） | `S08` Mooncake KV · `S19` LMCache · `S21` NVIDIA Dynamo · `S23` llm-d Router · `S24` vLLM Rust Router · `S25` vLLM AIBrix · `S26` DeepSeek 3FS · `S32` AutoKernel 950DT 4P4D · `S33` InferTurbo RouteServer |
 | **算子、剖析与加速生态**（9 源） | `S07` Ascend Official/CANN · `S14` CANNBot Skills · `S15` CANN ops-transformer · `S16` CANNBot DSL · `S17` Ascend MSTT · `S18` msserviceprofiler · `S20` Flash Linear Attention · `S22` FlashInfer · `S10` Qwen/Quant Upstream |
 | **前沿论文与评测体系**（8 源） | `S03` RSInfer · `S04` RedRSI-Serve · `S05` NVIDIA uSmith · `S11` arXiv Serving & Kernel Feed · `S12` Qwen4 1P1D TTFT Lab · `S13` InferRSI · `S27` Inference Techniques Library · `S28` InferRSI RFCs |
@@ -124,7 +124,7 @@ open-infer-rsi-lab/
 ├── infer_rsi/     # 零依赖 7 域客户 SDK（advise / bench / spec / verify / trace / elastic / ops + 统一 hardware 遥测）
 ├── router/        # 纯 Rust 零 unsafe 模块化 PD 路由网关 V2.16（详见 router/README.md）
 ├── devtools/      # 仓库维护者治理工具（docs-sync / quality-guard / pr-route / pr-registry，与客户 SDK 解耦）
-├── knowledge/     # 统一知识库路由（kb_index.json）+ 33 源前沿情报引擎（intel_sources.json / sync_intel.py）
+├── knowledge/     # 统一知识库路由（kb_index.json）+ 34 源前沿情报引擎（intel_sources.json / sync_intel.py）
 ├── configs/       # 声明式硬件/模型配置模板（workspace_profile.example.json / model_profile.example.json）
 ├── docs/          # 通用云推理白皮书、智能座舱白皮书、参考手册、错误码手册、离线控制台与技术专题
 ├── tests/         # 全量零加速卡 CPU 单元测试（数量由 CI 实际执行结果为准，由 .github/workflows/ci.yml 自动护航）

@@ -79,7 +79,7 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
             "engram_cpu_offload": ProfileDelta(True, "64GB HBM cannot hold 19.34 GiB Engram table without starving KV cache (24.46 -> 5.12 GiB)", "A3 Wave 1 KV log 2026-12-26"),
             "prefill_max_num_batched_tokens": ProfileDelta(8192, "On 910C (376 TFLOPS), 8192 splits 12K prompts into 2 chunks so Auto-SJF interleaves short requests without HoL blocking", "A3 S9 81.58A (high_mixed 85.1%) vs mbt=16384 74.05B (59.0%)"),
             "multistream_overlap_shared_expert": ProfileDelta(False, "On 910C kv_both swing dies, shared-expert overlap creates stream contention during Prefill chunks outweighing Decode TPOT gain", "A3 S22 80.71A vs S23 multistream=1 78.33B"),
-            "gdn_internal_prefill_checkpoints": ProfileDelta(False, "Internal prefill checkpoints help pure tidal (+8.7pp) but add chunk-write overhead on mixed/hotspot (-5.9pp); keep opt-in", "A3 S25 (off) 80.52A vs S22 (on) 78.77B (+1.75 pts)"),
+            "gdn_internal_prefill_checkpoints": ProfileDelta("pure_p", "Enable internal GDN prefill checkpoints exclusively on pure kv_producer dies (never kv_both swing dies) for A3 shared-prefix acceleration", "A3 16-Die S54B 69.31 C med vs S53A 68.17 C med (+1.14 pts); inverse on A5 S41 (-1.40 pts)"),
             "weight_nz_mode": ProfileDelta(0, "910C small-M W8A8_NZ can regress; keep ND unless standby/ablation verified", "open-op-wiki A3 NZ audit"),
         },
         "env": {
@@ -99,20 +99,22 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
     "atlas_a5_950dt": {
         "engine": {
             "kv_backend": ProfileDelta("memfabric_device_urma", "950DT native MemFabric DEVICE_URMA KV transfer", "A5 CC-Bench v2.1"),
-            "enable_npugraph_ex": ProfileDelta(True, "dav-3510 supports npugraph_ex for decode graph fusion", "A5 Stage F"),
+            "enable_npugraph_ex": ProfileDelta(False, "v0.36.0 dav-3510 uses native ACLGraph FULL_DECODE_ONLY (npugraph_ex=False avoids graph fallback overhead)", "A5 v0.36.0 S36 76.57B & S42 76.13B (0 err)"),
             "ec_cpu_bytes": ProfileDelta(0, "950DT ViT is 3x faster than 910C so ECCPUConnector CPU serialization hurts Decode TPOT more than caching saves", "A5 S6v4 EC=0 85.29A vs EC=2GB 81.08A (+3.85 pts); A3 inverse EC=2GB +9.06 pts"),
             "weight_nz_mode": ProfileDelta(2, "950DT FRACTAL_NZ accelerates GEMM (set 0 only on /sleep standby)", "A5 MME+CCv2.1"),
         },
         "env": {
             "VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT": ProfileDelta("1", "950DT persistent TextGR 2D-burst kernel (2.87x; +7.13 pts A5 / +8.78 pts A3)", "vllm-ascend#28171 + A5 S6v4 vs S8b"),
             "VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS": ProfileDelta("1024", "Optimal 950DT TextGR row threshold", "vllm-ascend#28171"),
+            "VLLM_ASCEND_HC_DECOMPOSED_PREFILL_MIN_ROWS": ProfileDelta("2048", "Calibrated 950DT persistent TextGR prefill crossover matching PRESET=s36_champion", "A5 v0.36.0 S36 76.57B & S42 76.13B"),
+            "VLLM_ASCEND_QSA_META_TRITON": ProfileDelta("1", "Pure AI Core Triton QSA metadata removes host sync on 950DT", "A5 v0.36.0 S42 Tput 73.24 / Eff 67.88 / mm 93.24 S (50.99 QPS)"),
             "VLLM_ASCEND_MTP_W8A8_LM_HEAD": ProfileDelta("1", "Quantized MTP lm_head on Decode", "A5 5P+3D"),
         },
         "router": {
             "prefill_affinity_max_slack": ProfileDelta(4, "c=112 optimal balance between prefix stickiness and Zipf hotspot spreading", "A5 Wave 4 bracket: slack=4 85.34A > slack=6 84.39A > slack=2 83.90A"),
-            "auto_rebind_sustain_ticks": ProfileDelta(4, "FastTidal 2s sustain matches 950DT 12-15s tidal waves (+8.3pp/+29.2% QPS tidal)", "A5 Wave 8-10: S13c 84.44A (Tput 85.6 > H800 84.9) & S14c c=120 84.08A"),
-            "auto_rebind_cooldown_secs": ProfileDelta(4, "FastTidal 4s cooldown enables responsive P<->D tracking without thrashing", "A5 Wave 8-10: S13c/S14c 0 errors"),
-            "auto_rebind_d_overload_reqs": ProfileDelta(24, "Sharp global sweet spot on 950DT between d=18 (83.13A) and d=32 (83.23A)", "A5 Wave 9-10 bracket: d=24 S13c/S14c"),
+            "auto_rebind_sustain_ticks": ProfileDelta(4, "FastTidal 2s sustain matches 950DT 12-15s tidal waves (+8.3pp/+29.2% QPS tidal)", "A5 Wave 8-10: S13c 84.44A & v0.36.0 S36/S42 ft=4/4"),
+            "auto_rebind_cooldown_secs": ProfileDelta(4, "FastTidal 4s cooldown enables responsive P<->D tracking without thrashing", "A5 Wave 8-10: S13c/S14c & v0.36.0 S36/S42 0 errors"),
+            "auto_rebind_d_overload_reqs": ProfileDelta(36, "v0.36.0 950DT inverted-U sweet spot at d_reqs=36 matching PRESET=s36_champion", "A5 v0.36.0 S36 76.57B & S42 76.13B (0 err)"),
             "decode_tpot_slo_ms": ProfileDelta(25.0, "A5 950DT decode TPOT SLA guardrail", "A5 CC-Bench v2.1"),
         },
     },
