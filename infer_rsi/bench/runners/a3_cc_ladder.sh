@@ -220,6 +220,8 @@ else
   [ "$MODE" = "pd_4p4d" ] && P_COUNT=4
   [ "$MODE" = "pd_12p4d_16die" ] && { P_COUNT=12; SWING_START=6; }
   [ "$MODE" = "pd_10p6d_16die" ] && { P_COUNT=10; SWING_START=6; }
+  [ "$MODE" = "pd_13p3d_16die" ] && { P_COUNT=13; SWING_START=7; }
+  [ "$MODE" = "pd_14p2d_16die" ] && { P_COUNT=14; SWING_START=8; }
   SWING_DEF=3; [ "$N_DIES" -ge 16 ] && SWING_DEF=6
   SWING_N_EFF="${SWING_COUNT:-$SWING_DEF}"
   for ((i=0; i<N_DIES; i++)); do
@@ -293,9 +295,9 @@ echo "READY_A3_${RUN_ID}"
 '
 
 RESET_URLS="http://127.0.0.1:${PORT}"
-if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ] || [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ] || [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
+if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ] || [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ] || [ "$MODE" = "pd_13p3d_16die" ] || [ "$MODE" = "pd_14p2d_16die" ] || [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
   N_ENG=8; [ "$MODE" = "pd_2tp2p_4d" ] && N_ENG=6; [ "$MODE" = "pd_3tp2p_2d" ] && N_ENG=5
-  [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ] && N_ENG=16
+  case "$MODE" in pd_*_16die) N_ENG=16 ;; esac
   RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); n=int('$N_ENG'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(n)))")"
   if [ "$RS_MODE" = "rust_sr_bring" ] || [ "$RS_MODE" = "rust_stock" ]; then
     if [ "$MODE" = "pd_2tp2p_4d" ]; then
@@ -304,8 +306,11 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
     elif [ "$MODE" = "pd_3tp2p_2d" ]; then
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2))"
       RD="127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4))"
-    elif [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ]; then
-      P_N=12; [ "$MODE" = "pd_10p6d_16die" ] && P_N=10
+    elif [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ] || [ "$MODE" = "pd_13p3d_16die" ] || [ "$MODE" = "pd_14p2d_16die" ]; then
+      P_N=12
+      [ "$MODE" = "pd_10p6d_16die" ] && P_N=10
+      [ "$MODE" = "pd_13p3d_16die" ] && P_N=13
+      [ "$MODE" = "pd_14p2d_16die" ] && P_N=14
       RP="$(python3 -c "b=int('$BASE_PORT'); p=int('$P_N'); print(','.join(f'127.0.0.1:{b+i}' for i in range(p)))")"
       RD="$(python3 -c "b=int('$BASE_PORT'); p=int('$P_N'); print(','.join(f'127.0.0.1:{b+i}' for i in range(p, 16)))")"
     elif [ "$MODE" = "pd_6p2d" ]; then
@@ -342,6 +347,10 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
         SWING_OFF=3; SWING_DEF=3; MIN_P_DEF=4; MIN_D_DEF=2
         if [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ]; then
           SWING_OFF=6; SWING_DEF=6; MIN_P_DEF=8; MIN_D_DEF=4
+        elif [ "$MODE" = "pd_13p3d_16die" ]; then
+          SWING_OFF=7; SWING_DEF=6; MIN_P_DEF=7; MIN_D_DEF=3
+        elif [ "$MODE" = "pd_14p2d_16die" ]; then
+          SWING_OFF=8; SWING_DEF=6; MIN_P_DEF=8; MIN_D_DEF=2
         fi
         SWING_N="${SWING_COUNT:-$SWING_DEF}"
         SWING="$(python3 -c "b=int('$BASE_PORT'); off=int('$SWING_OFF'); n=int('$SWING_N'); print(','.join(f'127.0.0.1:{b+off+i}' for i in range(n)))")"
@@ -427,9 +436,7 @@ PY
     fi
   fi
   A3_NUM_DIES=8; A3_HW_PROF="atlas_a3_910c_8die"
-  if [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ]; then
-    A3_NUM_DIES=16; A3_HW_PROF="atlas_a3_910c_16die"
-  fi
+  case "$MODE" in pd_*_16die) A3_NUM_DIES=16; A3_HW_PROF="atlas_a3_910c_16die" ;; esac
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
     --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "$A3_HW_PROF" --num-dies "$A3_NUM_DIES"
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
