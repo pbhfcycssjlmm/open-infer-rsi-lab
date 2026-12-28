@@ -55,7 +55,12 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             "PREFILL_MTP_ATTN_ONLY:=1",
             "AUTO_REBIND:=1",
             "AUTO_REBIND_D_REQS:=36",
+            "AUTO_REBIND_SUSTAIN_TICKS:=4",
+            "AUTO_REBIND_COOLDOWN:=4",
             "SPECULATIVE_TOKENS:=1",
+            "VLLM_ASCEND_QSA_META_TRITON=1",
+            "qsa_meta=",
+            '"pure_p"',
             "EFFECTIVE_ENV",
             'EC_BYTES_EFF="2147483648"',
         ):
