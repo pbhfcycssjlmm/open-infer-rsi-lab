@@ -22,9 +22,9 @@
   <article>
     <div class="prose">
       <h1 class="doc-title">初心、成绩与未来计划</h1>
-      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.76×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离对齐下，<strong>Atlas A5（v0.36.0 六轮复验均值，另收 MTP=1 冠军 S31 76.00 B / Eff 67.86 新高）在核心视觉多模态（93.9 vs 80.3，单卡承载 +39.6%）与长文 RAG（单卡承载 +22.2%）双双反超 H800 5P+3D</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die，S51B 67.69 C / 六轮封板 67.64 C 新纪录，多模态 83.3 同样反超 H800 且 7/8 子集极差 ≤6.9%）以 249–381 W/卡功耗实现 97.4%–103.5% 线性扩展与更优能效</strong>，并与 A5 同步确立<strong>昇腾双代统一 <code>MTP=1</code> 黄金甜点</strong>。</p>
+      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.78×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离对齐下，<strong>Atlas A5（v0.36.0 S35+S36 六轮冠军 75.97 B，单臂新纪录 S36 76.57 B / SLA 80.32）在核心视觉多模态（97.9 S vs 80.0 A，单卡承载 +44.6%）与长文 RAG（单卡承载 +24.4%）双双大幅反超 H800 5P+3D</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die，S54B 新纪录 69.31 C medium / 六轮封板 69.06 C medium，跨机型总榜首破 70.01 B、多模态 82.5 A 同样反超 H800 且轮间极差 ≤16.8%）以 249–381 W/卡功耗实现 97.4%–103.5% 线性扩展与更优能效</strong>。</p>
       <div class="doc-meta">
-        <span>更新日期：2026-12-28</span>
+        <span>更新日期：2026-12-29</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
         <span>写作原则：金字塔结构 · 一点只说一次 · 图表与文字零复述</span>
       </div>
@@ -50,8 +50,8 @@
             <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
               <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型总榜（真 8 卡）</button>
               <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · v0.35rc 八阶</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 十四项</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die · 17 臂)</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 二十二项</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die · 25 臂)</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 九臂</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 六阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 vs PD</button>
@@ -127,13 +127,15 @@
           <span class="run-pill" data-run-id="a5_v21_s27_main036_fullopt_pr28296_r2_c112">a5_v21_s27_main036_fullopt_pr28296_r2_c112</span>
           <span class="run-pill" data-run-id="a5_v21_s30_main036_vit3b_pdecouple_mtp0_c112">a5_v21_s30_main036_vit3b_pdecouple_mtp0_c112</span>
           <span class="run-pill" data-run-id="a5_v21_s31_main036_vit3b_pdecouple_mtp1_c112">a5_v21_s31_main036_vit3b_pdecouple_mtp1_c112</span>
-          <span class="run-pill" data-run-id="a5_v21_s31_s33_6r_mean_c112">a5_v21_s31_s33_6r_mean_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s36_main036_20261229_vit3b_pdecouple_mtp1_d36_r2_c112">a5_v21_s36_main036_20261229_vit3b_pdecouple_mtp1_d36_r2_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s35_s36_6r_mean_c112">a5_v21_s35_s36_6r_mean_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s40_main036_20261229_vit3b_pdecouple_mtp1_d36_6p2d_c112">a5_v21_s40_main036_20261229_vit3b_pdecouple_mtp1_d36_6p2d_c112</span>
           <span class="run-pill" data-run-id="a5_v21_s25_main036_pr28296_mme2374">a5_v21_s25_main036_pr28296_mme2374</span>
-          <span class="run-pill" data-run-id="a3_v21_s50c_16die_v036_s49afull_mtpopt_c96">a3_v21_s50c_16die_v036_s49afull_mtpopt_c96</span>
-          <span class="run-pill" data-run-id="a3_v21_s50e_16die_v036_s50d_r2_fa8822f_auto_c96">a3_v21_s50e_16die_v036_s50d_r2_fa8822f_auto_c96</span>
-          <span class="run-pill" data-run-id="a3_v21_s51a_16die_3f26_s50e_mtp1_auto_c96">a3_v21_s51a_16die_3f26_s50e_mtp1_auto_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s51b_16die_3f26_s51a_r2_warm_c96">a3_v21_s51b_16die_3f26_s51a_r2_warm_c96</span>
-          <span class="run-pill" data-run-id="a3_v21_s51a_s51b_6r_mean_c96">a3_v21_s51a_s51b_6r_mean_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s53a_16die_3f26_w6_aicore_c96">a3_v21_s53a_16die_3f26_w6_aicore_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s54a_16die_3f26_w7_aicore_purep_gdnckpt_c96">a3_v21_s54a_16die_3f26_w7_aicore_purep_gdnckpt_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s54b_16die_3f26_w7_aicore_purep_gdnckpt_r2_c96">a3_v21_s54b_16die_3f26_w7_aicore_purep_gdnckpt_r2_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s54a_s54b_6r_mean_c96">a3_v21_s54a_s54b_6r_mean_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s44_16die_12p4d_swing6_c96">a3_v21_s44_16die_12p4d_swing6_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s45_16die_12p4d_swing6_c112">a3_v21_s45_16die_12p4d_swing6_c112</span>
           <span class="run-pill" data-run-id="a3_v21_s30_s25_hcpers1024_c48">a3_v21_s30_s25_hcpers1024_c48</span>
@@ -148,7 +150,7 @@
         <h4>图 1 之外的三项关键补充事实（不复述榜单内已有数字）</h4>
         <ul>
           <li><strong>全量精度无损门禁（2,374 题 MME，<code>enable_thinking=false</code>，0 抽样）</strong>：Atlas A5 最新 <code>v0.36.0</code> 全套优化（<code>S25</code>）实测 <strong>2161.21</strong>（0 错、耗时 176s），较同镜像纯 Stock DP=8（<code>2153.74</code>，22 超时、470s）高 <strong>+7.47 分且快 2.67×</strong>，逐题 <code>parsed</code> 一致率 <strong>93.20%</strong>（门禁 ≥90%）、首三字一致率 <strong>84.57%</strong>（门禁 ≥80%）；Atlas A3 冠军栈（<code>S31</code>）实测 <strong>2191.74</strong>（相对冻结 G0 均值 <code>+0.46σ</code>，0 错）。</li>
-          <li><strong>跨机型同口径公平对比与昇腾双代统一 <code>MTP=1</code> 黄金甜点（全线 PD 分离 + 单臂冷起隔离）</strong>：当前总榜三款机型均采用各自实测最强 0 错 PD 分离版（NVIDIA H800 <code>5P+3D</code> 单臂冷起 <code>MTP=2</code> 峰值，另收 <code>MTP=0 + mnbt=8192 + AUTO_SJF</code> 首个 <code>conf=high / 0 错</code> 封板锚点；Atlas A5 <code>v0.36.0</code> 除 <code>S21a+S27</code> 六轮通用基线外，新收 <strong><code>S31</code>（3 桶 ViT 图 + 解耦 + <code>MTP=1</code>，独立 <code>76.00 B</code> / <code>Eff 67.86</code> 新高 / <code>TPOT95 9.74–11.61ms</code>；<code>S31+S33</code> 六轮 <code>75.62 B</code>）</strong>、<code>S30</code>（<code>MTP=0</code> <code>SLA 80.52</code> 新高、多模态 <code>100.0%</code>）与 <code>S32</code>（去 ViT 图 <code>-2.65</code> 反向实证）；Atlas A3 真 8 卡 16 Die 以 <code>PRESET=s49a_champion</code> 100% 同配升级至 <strong><code>S51B</code>（<code>67.69 C</code> 新高）/ <code>S51A+S51B</code> 六轮封板（<code>67.64 C</code>、<code>#28881</code> 压降 7/8 子集极差至 <code>≤6.9%</code>、<code>fa8822f51f</code> <code>16/16</code> 设备 Event 自标定零误回退）</strong>，与 A5 同步确立同配 <strong><code>MTP=1 &gt; MTP=2 &gt; MTP=0</code></strong> 及 <code>PREFILL_MBT=8192</code> / <code>ENGRAM_CPU_OFFLOAD=true</code> 边界），确保异构云方案中每代硬件都对齐真实天花板。</li>
+          <li><strong>跨机型同口径公平对比与双代昇腾最新突破（全线 PD 分离 + 单臂冷起隔离）</strong>：当前总榜三款机型均采用各自实测最强 0 错 PD 分离版（NVIDIA H800 <code>5P+3D</code> 单臂冷起 <code>MTP=2</code> 峰值，另收 <code>MTP=0 + mnbt=8192 + AUTO_SJF</code> 首个 <code>conf=high / 0 错</code> 封板锚点；Atlas A5 <code>v0.36.0</code> 升级 <code>2026-12-29</code> 主线并锁定潮汐阈值倒 U 峰值 <code>AUTO_REBIND_D_REQS=36</code>，创 <strong><code>S36</code>（独立 <code>76.57 B</code> / 8 场景 <code>74.46 B</code> / <code>SLA 80.32</code> / 潮汐极差 <code>1.1%</code>）与 <code>S35+S36</code> 六轮冠军（<code>75.97 B</code>）</strong>，且 <code>S37–S40</code> 完整标定 <code>d=48</code> 上界并实锤 <code>kv_both</code> 弹性卡首次 <code>D→P</code> 冷切 Prefill 根因（<code>S40 pd_6p2d</code> 热点飙至 <code>56.65</code> 新高且极差压至 <code>4.5%</code>）；Atlas A3 真 8 卡 16 Die 在统一 <code>MTP=1</code> 基座上叠加 <strong>AI_CPU→AI Core 消除（<code>S53A 68.17 C med</code>，多模态 <code>86.72 A</code>）+ 纯 Prefill 卡解耦 <code>gdn_internal_prefill_checkpoints=pure_p</code>（仅 <code>p0..p5</code> 开启避开 <code>kv_both</code> 副作用）</strong>，连破两波纪录至 <strong><code>S54B</code>（<code>69.31 C med</code> / 8 场景 <code>66.73 C</code> / <code>max_sp=16.4%</code>）与 <code>S54A+S54B</code> 六轮封板（<code>69.06 C med</code>，跨机型总榜首破 <code>70.01 B</code>）</strong>），确保异构云方案中每代硬件都对齐真实天花板。</li>
           <li><strong>极端突发与过载弹性实证（<code>CC-Elasticity Bench v1.0</code>，全 0 硬错）</strong>：① <strong>P+D 2× 双爆温备扩容（A3）</strong>：2 卡 <code>Sleep(level=1)</code> 温备经 <code>/wake_up → 1-token 预热 → 路由挂载</code> 端到端 <strong>4.55s</strong> 无感扩至 <code>5P+3D</code>，<code>912/912</code> 全 200、SLA <strong>99.12%</strong>；② <strong>2× 洪峰精准限流（A5）</strong>：TPOT 感知 <code>429</code> 拦截 <code>567</code> 笔离线请求，高优在线 <strong>100.0% SLA</strong>（TPOT95 <code>16.16ms</code>）；③ <strong>3s 高频抖动</strong>：A3/A5 均实现 <strong>0 次</strong>无效乒乓重绑。</li>
         </ul>
       </div>
@@ -424,7 +426,7 @@
 </main>
 
 <footer class="site-footer">
-  <span>高质量大模型推理云服务 · 公开演进系列（2026-12-28）</span>
+  <span>高质量大模型推理云服务 · 公开演进系列（2026-12-29）</span>
   <span>核心观点由人确立并审核 · 实测核对与渲染由 Agent 辅助</span>
 </footer>
 <script src="scorecard_data.js"></script>
