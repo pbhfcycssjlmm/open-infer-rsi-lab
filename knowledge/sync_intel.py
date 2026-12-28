@@ -265,19 +265,44 @@ def _sync_url(src: dict[str, Any], prev: dict[str, Any], proxy: str | None) -> t
         return ([summary] if changed or not prev.get("summary") else []), {"summary": summary}
 
 
-def _sync_my_prs(state: dict[str, Any], proxy: str | None, tok: str | None) -> tuple[list[str], int, int]:
+def _resolve_pr_watch_ignore_repos(reg: dict[str, Any]) -> set[str]:
+    pol = reg.get("policy") if isinstance(reg, dict) else {}
+    raw_list = pol.get("pr_watch_ignore_repos", []) if isinstance(pol, dict) else []
+    ignored = {str(r).strip().lower() for r in raw_list if str(r).strip()}
+    env_raw = os.environ.get("INTEL_PR_WATCH_IGNORE_REPOS", "")
+    for item in env_raw.split(","):
+        if item.strip():
+            ignored.add(item.strip().lower())
+    return ignored
+
+
+def _sync_my_prs(
+    state: dict[str, Any],
+    proxy: str | None,
+    tok: str | None,
+    *,
+    ignore_repos: set[str] | None = None,
+) -> tuple[list[str], int, int]:
     if not tok:
         return ["- (skipped: no GitHub token configured)"], 0, 0
+    ignored = {r.strip().lower() for r in (ignore_repos or set()) if r and r.strip()}
+    my_prs = state.setdefault("my_prs", {})
+    if ignored:
+        for stale_key in [k for k in my_prs if k.split("#", 1)[0].lower() in ignored]:
+            my_prs.pop(stale_key, None)
     user = json.loads(_http_get("https://api.github.com/user", proxy, tok))
     login = str(user.get("login", "")).strip()
     if not login:
         return ["- (skipped: could not resolve authenticated login)"], 0, 0
     q = urllib.parse.quote(f"is:pr is:open author:{login}")
     sr = json.loads(_http_get(f"https://api.github.com/search/issues?q={q}&per_page=30", proxy, tok))
-    my_prs = state.setdefault("my_prs", {})
     lines: list[str] = []
     new_ext = 0
-    items = sr.get("items", [])
+    raw_items = sr.get("items", [])
+    items = [
+        it for it in raw_items
+        if (str(it.get("repository_url", "")).split("/repos/", 1)[-1] if "/repos/" in str(it.get("repository_url", "")) else "").lower() not in ignored
+    ]
 
     def _inspect_pr(it: dict[str, Any]) -> tuple[str, dict[str, Any], list[str], int]:
         repo_url = str(it.get("repository_url", ""))
@@ -336,7 +361,7 @@ def cmd_sync(force: bool) -> int:
     digest_lines = [f"# Frontier Intel Digest ({now_s})", ""]
     errors: list[str] = []
     try:
-        pr_lines, n_prs, n_new = _sync_my_prs(state, proxy, tok)
+        pr_lines, n_prs, n_new = _sync_my_prs(state, proxy, tok, ignore_repos=_resolve_pr_watch_ignore_repos(reg))
         digest_lines.append(f"## [UPSTREAM PR WATCH] Authored Open PRs (`open={n_prs}` · `new_external={n_new}`)")
         digest_lines.extend(pr_lines + [""])
     except Exception as exc:
@@ -470,7 +495,7 @@ def cmd_watch_prs() -> int:
     state = _load_json(STATE_PATH, {"runs": [], "sources": {}})
     proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY") or reg.get("policy", {}).get("proxy") or None
     tok = _resolve_gh_token()
-    pr_lines, n_prs, n_new = _sync_my_prs(state, proxy, tok)
+    pr_lines, n_prs, n_new = _sync_my_prs(state, proxy, tok, ignore_repos=_resolve_pr_watch_ignore_repos(reg))
     STATE_PATH.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for ln in pr_lines:
         print(ln)

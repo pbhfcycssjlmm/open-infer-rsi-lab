@@ -92,6 +92,39 @@ class TestIntelSourceProtection(unittest.TestCase):
         retired = {s["id"] for s in reg["sources"] if s.get("status") == "retired"}
         self.assertFalse(retired & protected, f"protected sources must not be retired: {retired & protected}")
 
+    def test_pr_watch_filters_ignored_repos_and_prunes_cache(self) -> None:
+        from unittest.mock import patch
+
+        reg = {"policy": {"pr_watch_ignore_repos": ["Acme/Retired-Repo"]}}
+        ignored = self.mod._resolve_pr_watch_ignore_repos(reg)
+        self.assertEqual(ignored, {"acme/retired-repo"})
+        state = {
+            "my_prs": {
+                "acme/retired-repo#12": {"html_url": "https://example.com/12", "updated_at": "2026-12-01T00:00:00Z"},
+                "acme/active-repo#9": {
+                    "html_url": "https://example.com/9",
+                    "updated_at": "2026-12-28T00:00:00Z",
+                    "draft": False,
+                    "mergeable_state": "clean",
+                },
+            }
+        }
+        user_resp = json.dumps({"login": "tester"})
+        search_resp = json.dumps({
+            "items": [
+                {"number": 12, "repository_url": "https://api.github.com/repos/acme/retired-repo", "updated_at": "2026-12-01T00:00:00Z"},
+                {"number": 9, "repository_url": "https://api.github.com/repos/acme/active-repo", "updated_at": "2026-12-28T00:00:00Z"},
+            ]
+        })
+        with patch.object(self.mod, "_http_get", side_effect=[user_resp, search_resp]):
+            lines, n_prs, n_new = self.mod._sync_my_prs(state, None, "dummy-tok", ignore_repos=ignored)
+        self.assertEqual(n_prs, 1)
+        self.assertEqual(n_new, 0)
+        self.assertNotIn("acme/retired-repo#12", state["my_prs"])
+        self.assertIn("acme/active-repo#9", state["my_prs"])
+        self.assertTrue(all("retired-repo" not in ln for ln in lines))
+        self.assertTrue(any("acme/active-repo#9" in ln for ln in lines))
+
 
 if __name__ == "__main__":
     unittest.main()
