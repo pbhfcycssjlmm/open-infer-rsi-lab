@@ -78,11 +78,34 @@ if [ "${PRESET:-}" = "s49a_champion" ]; then
   : "${AUTO_REBIND_TPOT_DONOR_RATIO:=0.55}"
   : "${SPECULATIVE_TOKENS:=2}"
   : "${DISABLE_MTP:=0}"
+elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ]; then
+  : "${KV_CACHE_LAYOUT:=auto}"
+  : "${PREFILL_MBT:=8192}"
+  : "${DECODE_MBT:=8192}"
+  : "${DECODE_MAX_SEQS:=128}"
+  : "${ENGRAM_CPU_OFFLOAD:=true}"
+  : "${HC_DECOMPOSED_PERSISTENT:=1}"
+  : "${HC_DECOMPOSED_MAX_ROWS:=1024}"
+  : "${HC_DECOMPOSED_PREFILL_MIN_ROWS:=auto}"
+  : "${CUDAGRAPH_MM_ENCODER:=1}"
+  : "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=1024,4096,8192}"
+  : "${PREFILL_DECOUPLE_VIT_CG:=1}"
+  : "${AUTO_SJF_PRIORITY:=1}"
+  : "${AUTO_REBIND_TPOT_DONOR_RATIO:=0.55}"
+  : "${PREFILL_MTP_ATTN_ONLY:=1}"
+  : "${SPECULATIVE_TOKENS:=1}"
+  : "${DISABLE_MTP:=0}"
+  : "${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:=0}"
+  if [ "${PRESET}" = "s54a_champion" ]; then
+    : "${GDN_INTERNAL_PREFILL_CHECKPOINTS:=pure_p}"
+  else
+    : "${GDN_INTERNAL_PREFILL_CHECKPOINTS:=0}"
+  fi
 elif [ -n "${PRESET:-}" ]; then
   echo "ABORT: unknown PRESET=${PRESET}" >&2
   exit 2
 fi
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 
@@ -116,6 +139,7 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e HC_DECOMPOSED_PERSISTENT="${HC_DECOMPOSED_PERSISTENT:-0}" -e HC_DECOMPOSED_PREFILL_MIN_ROWS="${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" -e HC_DECOMPOSED_MAX_ROWS="${HC_DECOMPOSED_MAX_ROWS:-}" \
   -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" -e ENCODER_CUDAGRAPH_TOKEN_BUDGETS="${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-}" -e PREFILL_DECOUPLE_VIT_CG="${PREFILL_DECOUPLE_VIT_CG:-0}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" \
   -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" \
+  -e VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE="${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0}" \
   -e GDN_PREFILL_FUSED_QKV_NORM="${GDN_PREFILL_FUSED_QKV_NORM:-0}" \
   -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e SPECULATIVE_TOKENS="${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}}" -e MTP_TOKENS="${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}}" -e DISABLE_MTP="${DISABLE_MTP:-0}" -e ENABLE_PROFILER="${ENABLE_PROFILER:-0}" "$CNAME" bash -lc '
 set -euo pipefail
@@ -127,7 +151,8 @@ if [ "${KV_CACHE_LAYOUT:-BLHNC}" != "auto" ]; then export VLLM_KV_CACHE_LAYOUT="
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TRITON_CACHE_DIR=/local_cache/triton VLLM_CACHE_ROOT=/local_cache/vllm
 if [ "$USE_OPT" = "1" ]; then
   tar -xzf "$VA_TAR" -C /vllm-workspace/vllm-ascend vllm_ascend
-  export VLLM_ASCEND_MTP_BUF_OUTSIDE_COMPILE=1 VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1
+  export VLLM_ASCEND_MTP_BUF_OUTSIDE_COMPILE=1
+  export VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE="${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0}"
   export VLLM_ASCEND_QSA_META_TRITON=1 VLLM_ASCEND_MTP_W8A8_LM_HEAD=1 VLLM_ASCEND_HC_DECOMPOSED_ACLGRAPH=1 VLLM_ASCEND_MOONCAKE_KV_BOTH=1
   [ "${MTP_W8A8_MOE:-0}" = "1" ] && export VLLM_ASCEND_MTP_W8A8_MOE=1
   [ "${HC_DECOMPOSED_PERSISTENT:-0}" = "1" ] && export VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT=1
@@ -143,12 +168,16 @@ P_MBT="${PREFILL_MBT:-}"; [ -z "$P_MBT" ] && { [ "$USE_OPT" = "1" ] && P_MBT="16
 D_MBT="${DECODE_MBT:-}"; [ -z "$D_MBT" ] && { [ "$USE_OPT" = "1" ] && D_MBT="8192" || D_MBT="4096"; }
 D_MNS="${DECODE_MAX_SEQS:-}"; [ -z "$D_MNS" ] && { [ "$USE_OPT" = "1" ] && D_MNS="128" || D_MNS="64"; }
 NZ_JSON=""; [ -n "${WEIGHT_NZ_MODE:-}" ] && NZ_JSON=",\"weight_nz_mode\":${WEIGHT_NZ_MODE}"
-GDN_CKPT_JSON=""; [ "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" = "1" ] && GDN_CKPT_JSON=",\"gdn_internal_prefill_checkpoints\":true"
-ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON}}"
-ADD_B="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON}}"
+GDN_CKPT_P_JSON=""; GDN_CKPT_B_JSON=""
+case "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" in
+  1) GDN_CKPT_P_JSON=",\"gdn_internal_prefill_checkpoints\":true"; GDN_CKPT_B_JSON="$GDN_CKPT_P_JSON" ;;
+  pure_p) GDN_CKPT_P_JSON=",\"gdn_internal_prefill_checkpoints\":true" ;;
+esac
+ADD="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_P_JSON}}"
+ADD_B="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_B_JSON}}"
 ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}}"
 [ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_D="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON},\"multistream_overlap_shared_expert\":true}"
-[ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_B="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_JSON},\"multistream_overlap_shared_expert\":true}"
+[ "${MULTISTREAM_OVERLAP:-0}" = "1" ] && ADD_B="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}${NZ_JSON}${GDN_CKPT_B_JSON},\"multistream_overlap_shared_expert\":true}"
 if [ "$MODE" = "dp8" ]; then
   ENGINE_PIDS=()
   COMMON="--trust-remote-code --quantization ascend --dtype bfloat16 -tp 1 --max-model-len 32768 --enable-chunked-prefill --enable-prefix-caching --enable-mamba-shared-prefix-checkpoint --mamba-ssm-cache-dtype bfloat16 --engram-config {\"cpu_offload\":false,\"dp_shared_memory\":false} --speculative-config {\"method\":\"mtp\",\"num_speculative_tokens\":2} $POL"

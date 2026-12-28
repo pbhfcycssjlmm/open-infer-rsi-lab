@@ -62,6 +62,20 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             self.assertIn(token, a5_src, f"a5_cc_ladder.sh missing guardrail token {token!r}")
         res = subprocess.run(["bash", "-n", str(a5_runner)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
+        a3_runner = repo_root / "infer_rsi" / "bench" / "runners" / "a3_cc_ladder.sh"
+        a3_src = a3_runner.read_text(encoding="utf-8")
+        for token in (
+            'PRESET:-}" = "s53a_champion"',
+            'PRESET:-}" = "s54a_champion"',
+            "VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0",
+            "pure_p)",
+            "GDN_CKPT_P_JSON",
+            "GDN_CKPT_B_JSON",
+        ):
+            self.assertIn(token, a3_src, f"a3_cc_ladder.sh missing guardrail token {token!r}")
+        self.assertNotIn("VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE=1", a3_src)
+        res_a3 = subprocess.run(["bash", "-n", str(a3_runner)], capture_output=True, text=True, check=False)
+        self.assertEqual(res_a3.returncode, 0, f"a3 bash -n failed: {res_a3.stderr}")
         with tempfile.TemporaryDirectory() as td:
             fake_runners = Path(td) / "infer_rsi" / "bench" / "runners"
             fake_runners.mkdir(parents=True)
