@@ -143,6 +143,113 @@ def audit_repo_hygiene(repo_root: Path) -> list[dict[str, str]]:
     return findings
 
 
+def audit_tasktree_health(tree_path: Path, *, max_handle_age_hours: float = 6.0) -> list[dict[str, str]]:
+    """Audit a Task-Tree JSON document for collaboration/state-drift defects (zero external deps)."""
+    if not tree_path.is_file():
+        return []
+    try:
+        doc = json.loads(tree_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [_finding("must_fix", "TASKTREE_INVALID_JSON", "Task-Tree JSON parse failed", str(exc))]
+
+    findings: list[dict[str, str]] = []
+    nodes = doc.get("nodes") or {}
+    terminal = {"done", "cancelled"}
+    active_id = doc.get("active_node_id")
+    if active_id:
+        act = nodes.get(active_id)
+        if not isinstance(act, dict) or str(act.get("status", "")) in terminal:
+            findings.append(_finding(
+                "must_fix",
+                "TASKTREE_ACTIVE_NODE_TERMINAL",
+                f"Task-Tree active_node_id '{active_id}' is missing or terminal",
+                "Run `tt doctor --fix` to prune terminal active focus.",
+            ))
+
+    for frame in doc.get("focus_stack") or []:
+        fid = str(frame.get("node_id") or "")
+        node = nodes.get(fid)
+        if not isinstance(node, dict) or str(node.get("status", "")) in terminal:
+            findings.append(_finding(
+                "must_fix",
+                "TASKTREE_TERMINAL_IN_FOCUS_STACK",
+                f"Task-Tree terminal/missing node '{fid}' still in focus_stack",
+                "Run `tt doctor --fix` and upgrade Task-Tree so `complete_node` auto-prunes focus_stack.",
+            ))
+        elif fid != active_id and str(node.get("status", "")) == "in_progress":
+            findings.append(_finding(
+                "should_fix",
+                "TASKTREE_STACK_SUSPENDED_ACTIVE",
+                f"Suspended focus_stack frame '{fid}' still marked 'in_progress'",
+                "Preempted stack frames should be 'preempted' or 'paused', not 'in_progress'.",
+            ))
+
+    now_dt = dt.datetime.now(dt.timezone.utc)
+    for nid, node in sorted(nodes.items()):
+        if not isinstance(node, dict):
+            continue
+        st = str(node.get("status", ""))
+        for h in node.get("async_handles") or []:
+            hst = str(h.get("status", ""))
+            if hst not in ("running", "waiting"):
+                continue
+            hid = str(h.get("handle_id") or "unknown")
+            hkind = str(h.get("kind") or "")
+            if st in terminal:
+                findings.append(_finding(
+                    "should_fix",
+                    "TASKTREE_RUNNING_HANDLE_ON_TERMINAL",
+                    f"Completed node '{nid}' still holds running handle '{hid}' ({hkind})",
+                    "Migrate persistent handles to an active ops node or close finished handles.",
+                ))
+            elif hkind != "cron" and max_handle_age_hours > 0 and h.get("updated_at"):
+                try:
+                    ht = dt.datetime.fromisoformat(str(h["updated_at"]).replace("Z", "+00:00"))
+                    age_h = (now_dt - ht).total_seconds() / 3600.0
+                    if age_h > max_handle_age_hours:
+                        findings.append(_finding(
+                            "should_fix",
+                            "TASKTREE_STALE_HANDLE",
+                            f"Handle '{hid}' on '{nid}' stale for {age_h:.1f}h (>{max_handle_age_hours:.1f}h)",
+                            "Sync handle status with live Swarm/runner/relay state or mark done/failed.",
+                        ))
+                except ValueError:
+                    pass
+
+    for note in doc.get("human_inbox") or []:
+        if not str(note.get("text") or "").strip():
+            findings.append(_finding(
+                "should_fix",
+                "TASKTREE_EMPTY_INBOX_NOTE",
+                f"Human Inbox note '{note.get('note_id')}' has empty text",
+                "Run `tt doctor --fix` to drop blank acked notes and enforce non-empty inbox validation.",
+            ))
+    return findings
+
+
+def audit_tasktree_repo_hygiene(tasktree_repo: Path) -> list[dict[str, str]]:
+    """Verify sibling Task-Tree-For-Agent-And-Human repository version parity and tests."""
+    if not tasktree_repo.is_dir():
+        return []
+    findings: list[dict[str, str]] = []
+    pyproject = tasktree_repo / "pyproject.toml"
+    init_py = tasktree_repo / "task_tree" / "__init__.py"
+    if pyproject.is_file() and init_py.is_file():
+        m_proj = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
+        m_init = re.search(r'^__version__\s*=\s*"([^"]+)"', init_py.read_text(encoding="utf-8"), re.M)
+        if m_proj and m_init and m_proj.group(1) != m_init.group(1):
+            findings.append(_finding(
+                "should_fix",
+                "TASKTREE_VERSION_MISMATCH",
+                f"Task-Tree version mismatch: pyproject.toml={m_proj.group(1)} vs __init__.py={m_init.group(1)}",
+                "Keep pyproject.toml and task_tree/__init__.py versions synchronized.",
+            ))
+    tests_dir = tasktree_repo / "tests"
+    if not tests_dir.is_dir() or not list(tests_dir.glob("test_*.py")):
+        findings.append(_finding("must_fix", "TASKTREE_TESTS_MISSING", "Task-Tree repo missing unit tests", str(tests_dir)))
+    return findings
+
+
 def evaluate_auto_trigger(
     findings: list[dict[str, str]],
     *,
@@ -194,6 +301,8 @@ def run_mechanical_audit(
     scorecard_path: Path | None = None,
     digest_path: Path | None = None,
     state_file: Path | None = None,
+    tasktree_path: Path | None = None,
+    tasktree_repo: Path | None = None,
     stalled_rounds: int = 0,
     hours_since_last_audit: float | None = None,
     cooldown_hours: float = 4.0,
@@ -227,6 +336,12 @@ def run_mechanical_audit(
     d_path = digest_path or (repo_root / ".local_private" / "intel_state" / "intel_digest_latest.md")
     intel_findings, rfc_deltas = audit_intel_digest(d_path)
     findings.extend(intel_findings)
+    tt_path = tasktree_path or (repo_root / ".local_private" / "tasktree" / ".tasktree" / "tree.json")
+    if tt_path.is_file():
+        findings.extend(audit_tasktree_health(tt_path))
+    tt_repo = tasktree_repo or (repo_root.parent / "Task-Tree-For-Agent-And-Human")
+    if tt_repo.is_dir():
+        findings.extend(audit_tasktree_repo_hygiene(tt_repo))
     prev_keys = set(prev_state.get("last_finding_keys") or [])
     trigger = evaluate_auto_trigger(
         findings,

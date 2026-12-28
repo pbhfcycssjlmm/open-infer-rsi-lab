@@ -13,6 +13,8 @@ from infer_rsi.ops.self_audit import (
     audit_intel_digest,
     audit_repo_hygiene,
     audit_scorecard_payload,
+    audit_tasktree_health,
+    audit_tasktree_repo_hygiene,
     evaluate_auto_trigger,
     run_mechanical_audit,
 )
@@ -110,6 +112,46 @@ class TestSelfAudit(unittest.TestCase):
         self.assertIn("[+3 new comments]", hits[0])
         self.assertIn("@alice: Add instance continuity check.", hits[0])
         self.assertEqual(st["issue_cursors"]["10"]["comments"], 5)
+
+    def test_audit_tasktree_health_and_repo_hygiene(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tree_file = root / "tree.json"
+            tree_file.write_text(
+                json.dumps({
+                    "active_node_id": "T-1",
+                    "focus_stack": [{"node_id": "T-1"}, {"node_id": "T-2"}],
+                    "nodes": {
+                        "T-1": {
+                            "status": "done",
+                            "async_handles": [{"handle_id": "h1", "kind": "cron", "status": "running", "updated_at": "2026-12-28T01:00:00Z"}],
+                        },
+                        "T-2": {
+                            "status": "in_progress",
+                            "async_handles": [{"handle_id": "h2", "kind": "experiment", "status": "running", "updated_at": "2020-01-01T00:00:00Z"}],
+                        },
+                    },
+                    "human_inbox": [{"note_id": "N-1", "text": "", "acked": True}],
+                }),
+                encoding="utf-8",
+            )
+            findings = audit_tasktree_health(tree_file, max_handle_age_hours=6.0)
+            codes = {f["code"] for f in findings}
+            self.assertIn("TASKTREE_ACTIVE_NODE_TERMINAL", codes)
+            self.assertIn("TASKTREE_TERMINAL_IN_FOCUS_STACK", codes)
+            self.assertIn("TASKTREE_RUNNING_HANDLE_ON_TERMINAL", codes)
+            self.assertIn("TASKTREE_STALE_HANDLE", codes)
+            self.assertIn("TASKTREE_EMPTY_INBOX_NOTE", codes)
+            self.assertIn("TASKTREE_STACK_SUSPENDED_ACTIVE", codes)
+
+            tt_repo = root / "Task-Tree-For-Agent-And-Human"
+            (tt_repo / "task_tree").mkdir(parents=True)
+            (tt_repo / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
+            (tt_repo / "task_tree" / "__init__.py").write_text('__version__ = "0.2.0"\n', encoding="utf-8")
+            repo_findings = audit_tasktree_repo_hygiene(tt_repo)
+            rcodes = {f["code"] for f in repo_findings}
+            self.assertIn("TASKTREE_VERSION_MISMATCH", rcodes)
+            self.assertIn("TASKTREE_TESTS_MISSING", rcodes)
 
 
 if __name__ == "__main__":
