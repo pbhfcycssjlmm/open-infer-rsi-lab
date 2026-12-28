@@ -393,11 +393,22 @@ def cmd_sync(force: bool) -> int:
         sid = src["id"]
         if src.get("status") == "retired":
             continue
+        prev = state.setdefault("sources", {}).get(sid, {})
         last_dt = parse_utc(src.get("last_synced_utc"))
         interval = float(src.get("poll_interval_hours", 12)) * (2.0 if src.get("status") == "probation" else 1.0)
         if not force and last_dt and (now_dt - last_dt).total_seconds() < interval * 3600:
+            cached_err = prev.get("error")
+            cached_hits = prev.get("last_hits") or []
+            if cached_err:
+                digest_lines.append(f"## [{sid}] {src['name']} (`ERROR` · cached)")
+                digest_lines.append(f"- `{cached_err}`")
+            else:
+                digest_lines.append(
+                    f"## [{sid}] {src['name']} (`{src['tier']}` · `{src['status']}` · hits={len(cached_hits)} · cached)"
+                )
+                digest_lines.extend([f"- {h}" for h in cached_hits] if cached_hits else ["- (no new matching deltas)"])
+            digest_lines.append("")
             continue
-        prev = state.setdefault("sources", {}).get(sid, {})
         try:
             kind = src["kind"]
             if kind == "git_repo":

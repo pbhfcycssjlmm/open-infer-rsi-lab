@@ -1,147 +1,111 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Release Bundle, Stack Fingerprint, Warmup Gate & Hygiene SDK (``infer_rsi.ops``)."""
+from __future__ import annotations
 
-from infer_rsi.ops.bundle_manifest import (
-    PINNED_DIGEST,
-    PINNED_IMAGE,
-    REQUIRED_SUBDIRS,
-    build_bundle_manifest,
-)
-from infer_rsi.ops.device_boot_guard import (
-    check_host_ram_for_parallel_boot,
-    detect_accelerator_platform,
-    resolve_visible_device_env,
-    validate_boot_plan,
-    verify_single_engine_per_device,
-)
-from infer_rsi.ops.fingerprint import (
-    DEFAULT_INFER_RSI_FILES,
-    DEFAULT_UPSTREAM_MODULES,
-    DRIFT_IMPACT_RULES,
-    MANUAL_PATH,
-    capture_env_fingerprint,
-    diff_fingerprints,
-    format_agent_alert_card,
-)
-from infer_rsi.ops.hygiene import (
-    audit_decode_runtime_log,
-    audit_launcher_script,
-    audit_reasoning_parser_config,
-    check_image_immutability,
-    scan_sanitization,
-    verify_release_bundle,
-)
-from infer_rsi.ops.image_lifecycle import (
-    ImageRecord,
-    build_prune_commands,
-    diff_new_images,
-    discover_quay_tags,
-    load_catalog,
-    plan_pruning,
-    save_catalog,
-    upsert_image_record,
-)
-from infer_rsi.ops.nextgen_probe import (
-    NextGenProbeReport,
-    SubstrateSignal,
-    probe_nextgen_substrate,
-)
-from infer_rsi.ops.pr_backport_guard import (
-    audit_backport_manifest,
-    check_target_markers,
-    fetch_upstream_pr_head_shas,
-    is_hot_path_files,
-    load_backport_manifest,
-    update_manifest_upstream_shas,
-    verify_backport_target,
-)
-from infer_rsi.ops.run_archive import (
-    archive_run_manifest,
-    audit_and_clean_scratch,
-    audit_ladder_manifests,
-    audit_run_id_provenance,
-    audit_unregistered_scripts,
-    build_run_manifests_index,
-    check_retired_flags,
-    diff_run_manifests,
-    load_script_registry,
-    verify_registered_script,
-    verify_run_spec,
-)
-from infer_rsi.ops.static_kernel_artifact import (
-    pack_static_kernel_artifact,
-    unpack_static_kernel_artifact,
-    verify_static_kernel_artifact,
-)
-from infer_rsi.ops.warmup_gate import (
-    BUILTIN_WARMUP_PROFILES,
-    build_warmup_config_template,
-    list_warmup_profiles,
-    resolve_warmup_config,
-    run_warmup_gate,
-    wait_for_health,
-)
+import importlib
+from typing import Any
 
-__all__ = [
-    "BUILTIN_WARMUP_PROFILES",
-    "DEFAULT_INFER_RSI_FILES",
-    "DEFAULT_UPSTREAM_MODULES",
-    "DRIFT_IMPACT_RULES",
-    "ImageRecord",
-    "MANUAL_PATH",
-    "NextGenProbeReport",
-    "PINNED_DIGEST",
-    "PINNED_IMAGE",
-    "REQUIRED_SUBDIRS",
-    "SubstrateSignal",
-    "audit_decode_runtime_log",
-    "audit_launcher_script",
-    "audit_reasoning_parser_config",
-    "archive_run_manifest",
-    "audit_and_clean_scratch",
-    "audit_backport_manifest",
-    "audit_ladder_manifests",
-    "audit_run_id_provenance",
-    "audit_unregistered_scripts",
-    "build_bundle_manifest",
-    "build_prune_commands",
-    "build_run_manifests_index",
-    "build_warmup_config_template",
-    "capture_env_fingerprint",
-    "check_host_ram_for_parallel_boot",
-    "check_image_immutability",
-    "check_retired_flags",
-    "check_target_markers",
-    "detect_accelerator_platform",
-    "diff_fingerprints",
-    "diff_new_images",
-    "diff_run_manifests",
-    "discover_quay_tags",
-    "fetch_upstream_pr_head_shas",
-    "format_agent_alert_card",
-    "is_hot_path_files",
-    "list_warmup_profiles",
-    "load_backport_manifest",
-    "load_catalog",
-    "load_script_registry",
-    "pack_static_kernel_artifact",
-    "plan_pruning",
-    "probe_nextgen_substrate",
-    "resolve_visible_device_env",
-    "resolve_warmup_config",
-    "run_warmup_gate",
-    "save_catalog",
-    "scan_sanitization",
-    "unpack_static_kernel_artifact",
-    "update_manifest_upstream_shas",
-    "upsert_image_record",
-    "validate_boot_plan",
-    "verify_backport_target",
-    "verify_registered_script",
-    "verify_release_bundle",
-    "verify_run_spec",
-    "verify_single_engine_per_device",
-    "verify_static_kernel_artifact",
-    "wait_for_health",
-]
+_MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
+    "infer_rsi.ops.bundle_manifest": (
+        "PINNED_DIGEST",
+        "PINNED_IMAGE",
+        "REQUIRED_SUBDIRS",
+        "build_bundle_manifest",
+    ),
+    "infer_rsi.ops.device_boot_guard": (
+        "check_host_ram_for_parallel_boot",
+        "detect_accelerator_platform",
+        "resolve_visible_device_env",
+        "validate_boot_plan",
+        "verify_single_engine_per_device",
+    ),
+    "infer_rsi.ops.fingerprint": (
+        "DEFAULT_INFER_RSI_FILES",
+        "DEFAULT_UPSTREAM_MODULES",
+        "DRIFT_IMPACT_RULES",
+        "MANUAL_PATH",
+        "capture_env_fingerprint",
+        "diff_fingerprints",
+        "format_agent_alert_card",
+    ),
+    "infer_rsi.ops.hygiene": (
+        "audit_decode_runtime_log",
+        "audit_launcher_script",
+        "audit_reasoning_parser_config",
+        "check_image_immutability",
+        "scan_sanitization",
+        "verify_release_bundle",
+    ),
+    "infer_rsi.ops.image_lifecycle": (
+        "ImageRecord",
+        "build_prune_commands",
+        "diff_new_images",
+        "discover_quay_tags",
+        "load_catalog",
+        "plan_pruning",
+        "save_catalog",
+        "upsert_image_record",
+    ),
+    "infer_rsi.ops.nextgen_probe": (
+        "NextGenProbeReport",
+        "SubstrateSignal",
+        "probe_nextgen_substrate",
+    ),
+    "infer_rsi.ops.pr_backport_guard": (
+        "audit_backport_manifest",
+        "check_target_markers",
+        "fetch_upstream_pr_head_shas",
+        "is_hot_path_files",
+        "load_backport_manifest",
+        "update_manifest_upstream_shas",
+        "verify_backport_target",
+    ),
+    "infer_rsi.ops.run_archive": (
+        "archive_run_manifest",
+        "audit_and_clean_scratch",
+        "audit_ladder_manifests",
+        "audit_run_id_provenance",
+        "audit_unregistered_scripts",
+        "build_run_manifests_index",
+        "check_retired_flags",
+        "diff_run_manifests",
+        "load_script_registry",
+        "verify_registered_script",
+        "verify_run_spec",
+    ),
+    "infer_rsi.ops.static_kernel_artifact": (
+        "pack_static_kernel_artifact",
+        "unpack_static_kernel_artifact",
+        "verify_static_kernel_artifact",
+    ),
+    "infer_rsi.ops.warmup_gate": (
+        "BUILTIN_WARMUP_PROFILES",
+        "build_warmup_config_template",
+        "list_warmup_profiles",
+        "resolve_warmup_config",
+        "run_warmup_gate",
+        "wait_for_health",
+    ),
+}
+
+_SYMBOL_TO_MODULE: dict[str, str] = {
+    sym: mod_name
+    for mod_name, syms in _MODULE_EXPORTS.items()
+    for sym in syms
+}
+
+__all__ = sorted(_SYMBOL_TO_MODULE)
+
+
+def __getattr__(name: str) -> Any:
+    mod_name = _SYMBOL_TO_MODULE.get(name)
+    if mod_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    val = getattr(importlib.import_module(mod_name), name)
+    globals()[name] = val
+    return val
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

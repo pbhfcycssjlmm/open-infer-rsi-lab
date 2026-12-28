@@ -67,6 +67,37 @@ mkdir -p "$OUT_DIR" "$CACHE_DIR" "$ARCHIVE_DIR"
 find "$CACHE_DIR" -name '*lock*' -delete 2>/dev/null || true
 cp -f "$SPEC_JSON" "$OUT_DIR/${RUN_ID}_spec.json"
 
+if [ -n "${ENABLE_VIT_ACLGRAPH:-}" ] && [ -z "${CUDAGRAPH_MM_ENCODER:-}" ]; then
+  CUDAGRAPH_MM_ENCODER="${ENABLE_VIT_ACLGRAPH}"
+fi
+if [ "${PRESET:-}" = "s36_champion" ]; then
+  : "${KV_CACHE_LAYOUT:=BLHNC}"
+  : "${PREFILL_MBT:=16384}"
+  : "${DECODE_MBT:=8192}"
+  : "${ENABLE_NPUGRAPH_EX:=false}"
+  : "${HC_DECOMPOSED_PREFILL_MIN_ROWS:=2048}"
+  : "${PREFILL_MTP_ATTN_ONLY:=1}"
+  : "${CUDAGRAPH_MM_ENCODER:=1}"
+  : "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=1024,4096,8192}"
+  : "${PREFILL_DECOUPLE_VIT_CG:=1}"
+  : "${AUTO_REBIND:=1}"
+  : "${AUTO_REBIND_D_REQS:=36}"
+  : "${AUTO_REBIND_MIN_P:=4}"
+  : "${AUTO_REBIND_MIN_D:=2}"
+  : "${AUTO_REBIND_SUSTAIN_TICKS:=8}"
+  : "${AUTO_REBIND_COOLDOWN:=10}"
+  : "${SPECULATIVE_TOKENS:=1}"
+  : "${DISABLE_MTP:=0}"
+  [ -z "${EC_CPU_BYTES:-}" ] && EC_CPU_BYTES="2147483648"
+elif [ -n "${PRESET:-}" ]; then
+  echo "ABORT: unknown PRESET=${PRESET}" >&2
+  exit 2
+fi
+EC_BYTES_EFF="${EC_CPU_BYTES:-}"; [ -z "$EC_BYTES_EFF" ] && [ "$USE_OPT" = "1" ] && EC_BYTES_EFF="2147483648"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} use_opt=${USE_OPT} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-16384} d_mbt=${DECODE_MBT:-8192} ngex=${ENABLE_NPUGRAPH_EX:-true} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} ec_bytes=${EC_BYTES_EFF:-0} auto_rebind=${AUTO_REBIND:-0} d_reqs=${AUTO_REBIND_D_REQS:-36} min_p=${AUTO_REBIND_MIN_P:-4} min_d=${AUTO_REBIND_MIN_D:-2} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-2} dis_mtp=${DISABLE_MTP:-0}"
+echo "$EFF_ENV_LINE"
+printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
+
 EXTRA_VOLS=""
 for p in /etc/ascend_driver.conf /etc/ascend_install.info /etc/ascend_mode /etc/ascend_ub_mode /etc/hccn.conf /usr/local/bin/npu-smi /usr/local/sbin/npu-smi; do
   [ -e "$p" ] && EXTRA_VOLS="$EXTRA_VOLS -v $p:$p:ro"
@@ -104,7 +135,8 @@ PYEOF
 fi
 LOGD="/a5_kit/${OUT_DIR#${KIT:-/mnt/sfs_turbo/kit_root}/}"; mkdir -p "$LOGD"
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
-EC_ARG=""; [ -n "$EC_CPU_BYTES" ] && [ "$EC_CPU_BYTES" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_CPU_BYTES}}}"
+EC_BYTES_EFF="${EC_CPU_BYTES:-}"; [ -z "$EC_BYTES_EFF" ] && [ "$USE_OPT" = "1" ] && EC_BYTES_EFF="2147483648"
+EC_ARG=""; [ -n "$EC_BYTES_EFF" ] && [ "$EC_BYTES_EFF" != "0" ] && EC_ARG="--ec-transfer-config {\"ec_connector\":\"ECCPUConnector\",\"ec_role\":\"ec_both\",\"ec_connector_extra_config\":{\"ec_cpu_bytes\":${EC_BYTES_EFF}}}"
 SPEC_N="${SPECULATIVE_TOKENS:-2}"
 SPEC_ARG=""
 if [ "${DISABLE_MTP:-0}" != "1" ] && [ "${SPEC_N}" != "0" ]; then

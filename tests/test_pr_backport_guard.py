@@ -408,6 +408,24 @@ class TestPrBackportGuard(unittest.TestCase):
             self.assertTrue(payload["ok"])
             self.assertEqual(mock_run.call_args[0][0][:3], ["/opt/py312/bin/python3.12", "-m", "py_compile"])
 
+    def test_module_execution_emits_no_runpy_runtime_warning(self) -> None:
+        import sys
+        import infer_rsi.ops as ops_pkg
+
+        # Lazy __getattr__ keeps public exports intact.
+        self.assertTrue(callable(ops_pkg.audit_backport_manifest))
+        self.assertIn("verify_backport_target", dir(ops_pkg))
+        repo_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.run(
+            [sys.executable, "-m", "infer_rsi.ops.pr_backport_guard", "--help"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("RuntimeWarning", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

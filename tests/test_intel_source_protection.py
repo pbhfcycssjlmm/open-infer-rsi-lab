@@ -200,6 +200,132 @@ class TestIntelSourceProtection(unittest.TestCase):
         self.assertEqual(n_prs, 100)
         self.assertEqual(len([u for u in urls_called if "/search/issues" in u]), 1)
 
+    def test_non_force_sync_preserves_cached_digest_and_rfc_deltas(self) -> None:
+        from unittest.mock import patch
+        from infer_rsi.ops.self_audit import audit_intel_digest
+
+        reg = {
+            "schema_version": "1.0",
+            "policy": {"probation_empty_polls": 6, "retire_empty_polls": 12},
+            "sources": [
+                {
+                    "id": "S01",
+                    "name": "Demo PRs",
+                    "tier": "S",
+                    "kind": "github_pr_watch",
+                    "repo": "org/repo",
+                    "url": "https://github.com/org/repo",
+                    "keywords": ["gdn"],
+                    "status": "active",
+                    "ttl_days": 30,
+                    "poll_interval_hours": 6,
+                    "consecutive_empty_polls": 0,
+                    "poll_count": 0,
+                    "hit_count": 0,
+                    "useful_hit_count": 0,
+                    "last_synced_utc": None,
+                    "last_useful_hit_utc": None,
+                    "superseded_by": None,
+                },
+                {
+                    "id": "S28",
+                    "name": "Demo RFCs",
+                    "tier": "S",
+                    "kind": "github_issue_watch",
+                    "repo": "org/repo",
+                    "url": "https://github.com/org/repo",
+                    "issue_query": "label:rfc",
+                    "keywords": ["rfc"],
+                    "status": "active",
+                    "ttl_days": 30,
+                    "poll_interval_hours": 12,
+                    "consecutive_empty_polls": 0,
+                    "poll_count": 0,
+                    "hit_count": 0,
+                    "useful_hit_count": 0,
+                    "last_synced_utc": None,
+                    "last_useful_hit_utc": None,
+                    "superseded_by": None,
+                },
+            ],
+        }
+        pr_hit = "[#101](https://example.com/101) (gdn) — Optimize GDN prefill"
+        rfc_hit = "[#202](https://example.com/202) (rfc, c=9) [+3 new comments] — RFC Spec"
+
+        def _fake_github(src, prev, proxy, tok):
+            if src["id"] == "S01":
+                return [pr_hit], {"seen_keys": ["pr#101"]}
+            return [rfc_hit], {"seen_keys": ["issue#202"], "issue_cursors": {"202": {"comments": 9}}}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.mod.REG_PATH = root / "reg.json"
+            self.mod.STATE_PATH = root / "state.json"
+            self.mod.DIGEST_PATH = root / "digest.md"
+            self.mod.REG_PATH.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+            with (
+                patch.object(self.mod, "_sync_my_prs", return_value=(["- [`org/repo#1`](https://example.com/1) (cached)"], 1, 0)),
+                patch.object(self.mod, "_sync_github", side_effect=_fake_github) as mock_gh,
+            ):
+                self.assertEqual(self.mod.cmd_sync(force=True), 0)
+                self.assertEqual(mock_gh.call_count, 2)
+                d1 = self.mod.DIGEST_PATH.read_text(encoding="utf-8")
+                self.assertIn("## [S01] Demo PRs", d1)
+                self.assertIn(pr_hit, d1)
+                self.assertIn("## [S28] Demo RFCs", d1)
+                self.assertIn(rfc_hit, d1)
+
+                # Non-force sync within poll_interval_hours must NOT clear digest or RFC deltas.
+                self.assertEqual(self.mod.cmd_sync(force=False), 0)
+                self.assertEqual(mock_gh.call_count, 2)
+                d2 = self.mod.DIGEST_PATH.read_text(encoding="utf-8")
+                self.assertIn("## [S01] Demo PRs (`S` · `active` · hits=1 · cached)", d2)
+                self.assertIn(pr_hit, d2)
+                self.assertIn("## [S28] Demo RFCs (`S` · `active` · hits=1 · cached)", d2)
+                self.assertIn(rfc_hit, d2)
+                _, rfc_deltas = audit_intel_digest(self.mod.DIGEST_PATH)
+                self.assertEqual(rfc_deltas, 1)
+
+    def test_private_runtime_merge_preserves_lifecycle_keys(self) -> None:
+        priv = REPO_ROOT / ".local_private" / "scripts" / "sync_intel_private.py"
+        if not priv.is_file():
+            self.skipTest("private wrapper absent in public checkout")
+        spec = importlib.util.spec_from_file_location("sync_intel_private_under_test", priv)
+        assert spec and spec.loader
+        pmod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pmod)
+        pub = {
+            "policy": {},
+            "sources": [{
+                "id": "S07",
+                "name": "Test",
+                "status": "active",
+                "poll_count": 0,
+                "hit_count": 0,
+                "useful_hit_count": 0,
+                "consecutive_empty_polls": 0,
+                "last_synced_utc": None,
+                "last_useful_hit_utc": None,
+                "superseded_by": None,
+            }],
+        }
+        rt = {
+            "sources": [{
+                "id": "S07",
+                "status": "probation",
+                "poll_count": 14,
+                "hit_count": 9,
+                "useful_hit_count": 3,
+                "consecutive_empty_polls": 7,
+                "last_synced_utc": "2026-12-28T16:00:00Z",
+                "last_useful_hit_utc": "2026-12-25T08:00:00Z",
+                "superseded_by": "S99",
+            }],
+        }
+        merged = pmod.merge_runtime_sources(pub, rt)["sources"][0]
+        for k, expected in rt["sources"][0].items():
+            self.assertEqual(merged[k], expected, f"Runtime key {k} lost during merge")
+
 
 if __name__ == "__main__":
     unittest.main()

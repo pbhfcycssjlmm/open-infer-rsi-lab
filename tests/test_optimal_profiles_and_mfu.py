@@ -25,8 +25,11 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             if hw == "atlas_a3_910c":
                 self.assertTrue(prof["engine"]["engram_cpu_offload"])
                 self.assertEqual(prof["engine"]["prefill_max_num_batched_tokens"], 8192)
+                self.assertEqual(prof["env"]["VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE"], "0")
             else:
                 self.assertFalse(prof["engine"]["engram_cpu_offload"])
+                self.assertEqual(prof["env"]["VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE"], "1")
+            self.assertEqual(prof["engine"]["num_speculative_tokens"], 1)
             self.assertEqual(prof["env"]["TASK_QUEUE_ENABLE"], "1")
             self.assertEqual(prof["env"]["VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT"], "1")
             self.assertEqual(prof["env"]["VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY"], "1")
@@ -37,9 +40,34 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
                 self.assertEqual(prof["router"]["auto_rebind_sustain_ticks"], 8)
 
     def test_runner_config_parity_clean_after_a3_alignment(self) -> None:
+        import subprocess
+        import tempfile
+
         repo_root = Path(__file__).resolve().parents[1]
         findings = audit_runner_config_parity(repo_root)
         self.assertEqual(findings, [], f"Unexpected runner config drift: {findings}")
+        a5_runner = repo_root / "infer_rsi" / "bench" / "runners" / "a5_cc_ladder.sh"
+        a5_src = a5_runner.read_text(encoding="utf-8")
+        for token in (
+            'PRESET:-}" = "s36_champion"',
+            "ENABLE_NPUGRAPH_EX:=false",
+            "HC_DECOMPOSED_PREFILL_MIN_ROWS:=2048",
+            "PREFILL_MTP_ATTN_ONLY:=1",
+            "AUTO_REBIND:=1",
+            "AUTO_REBIND_D_REQS:=36",
+            "SPECULATIVE_TOKENS:=1",
+            "EFFECTIVE_ENV",
+            'EC_BYTES_EFF="2147483648"',
+        ):
+            self.assertIn(token, a5_src, f"a5_cc_ladder.sh missing guardrail token {token!r}")
+        res = subprocess.run(["bash", "-n", str(a5_runner)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
+        with tempfile.TemporaryDirectory() as td:
+            fake_runners = Path(td) / "infer_rsi" / "bench" / "runners"
+            fake_runners.mkdir(parents=True)
+            (fake_runners / "a5_cc_ladder.sh").write_text("ECCPUConnector\nTASK_QUEUE_ENABLE=1\n", encoding="utf-8")
+            drift = audit_runner_config_parity(Path(td))
+            self.assertTrue(any("EFFECTIVE_ENV" in f["title"] for f in drift))
 
     def test_compute_mfu_mbu_bounds_and_headroom(self) -> None:
         r = compute_mfu_mbu(

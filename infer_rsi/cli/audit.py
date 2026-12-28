@@ -9,11 +9,26 @@ from pathlib import Path
 from infer_rsi.ops.self_audit import run_mechanical_audit
 
 
+def _resolve_state_file(repo_root: Path, explicit: str | None, *, no_write_state: bool) -> Path | None:
+    if no_write_state:
+        return None
+    if explicit:
+        return Path(explicit).resolve()
+    default_state = repo_root / ".local_private" / "audits" / "audit_state.json"
+    if default_state.is_file() or default_state.parent.is_dir():
+        return default_state
+    return None
+
+
 def _cmd_audit_run(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     sc = Path(args.scorecard).resolve() if args.scorecard else None
     dg = Path(args.digest).resolve() if args.digest else None
-    sf = Path(args.state_file).resolve() if args.state_file else None
+    sf = _resolve_state_file(
+        repo_root,
+        args.state_file,
+        no_write_state=bool(getattr(args, "no_write_state", False)),
+    )
     bm = Path(args.backport_manifest).resolve() if args.backport_manifest else None
     rep = run_mechanical_audit(
         repo_root,
@@ -49,6 +64,7 @@ def register_audit_subparser(top: argparse._SubParsersAction) -> None:
     r.add_argument("--scorecard", default=None)
     r.add_argument("--digest", default=None)
     r.add_argument("--state-file", default=None)
+    r.add_argument("--no-write-state", action="store_true", help="Do not read or write the default audit_state.json.")
     r.add_argument("--backport-manifest", default=None)
     r.add_argument("--stalled-rounds", type=int, default=0)
     r.add_argument("--hours-since-last-audit", type=float, default=None)

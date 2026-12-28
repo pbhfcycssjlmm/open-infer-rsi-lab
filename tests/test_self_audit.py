@@ -501,6 +501,54 @@ class TestSelfAudit(unittest.TestCase):
             no_grace = audit_tasktree_health(tree_file, rearm_grace_minutes=0.0)
             self.assertTrue(any(f["code"] == "ORPHAN_ACTIVE_TASK" for f in no_grace))
 
+    def test_audit_cli_auto_persists_state_file_and_respects_no_write_state(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from infer_rsi.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "infer_rsi" / "ops").mkdir(parents=True)
+            (root / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json").write_text("{}", encoding="utf-8")
+            state_path = root / ".local_private" / "audits" / "audit_state.json"
+            state_path.parent.mkdir(parents=True)
+            initial = {
+                "last_mechanical_scan_utc": "2026-01-01T00:00:00Z",
+                "last_outer_audit_utc": "2026-12-28T17:56:00Z",
+                "last_finding_keys": ["stale:KEY:old"],
+            }
+            state_path.write_text(json.dumps(initial), encoding="utf-8")
+
+            # 1. --no-write-state keeps audit_state.json completely untouched.
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main(["audit", "run", "--repo-root", str(root), "--no-write-state", "--json"])
+            self.assertEqual(rc, 0)
+            after_nowrite = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(after_nowrite["last_mechanical_scan_utc"], "2026-01-01T00:00:00Z")
+            self.assertEqual(after_nowrite["last_finding_keys"], ["stale:KEY:old"])
+
+            # 2. Default invocation auto-reads and updates audit_state.json.
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                rc2 = cli_main(["audit", "run", "--repo-root", str(root), "--json"])
+            self.assertEqual(rc2, 0)
+            after_default = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertNotEqual(after_default["last_mechanical_scan_utc"], "2026-01-01T00:00:00Z")
+            self.assertEqual(after_default["last_outer_audit_utc"], "2026-12-28T17:56:00Z")
+            self.assertNotEqual(after_default["last_finding_keys"], ["stale:KEY:old"])
+
+        # 3. Clean checkout without .local_private/audits does not create .local_private/.
+        with tempfile.TemporaryDirectory() as td2:
+            root2 = Path(td2)
+            (root2 / "infer_rsi" / "ops").mkdir(parents=True)
+            (root2 / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json").write_text("{}", encoding="utf-8")
+            buf3 = io.StringIO()
+            with redirect_stdout(buf3):
+                rc3 = cli_main(["audit", "run", "--repo-root", str(root2), "--json"])
+            self.assertEqual(rc3, 0)
+            self.assertFalse((root2 / ".local_private").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

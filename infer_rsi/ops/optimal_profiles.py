@@ -35,7 +35,7 @@ COMMON_OPTIMAL_PROFILE: dict[str, Any] = {
         "ec_cpu_bytes": 2147483648,
         "scheduling_policy": "priority",
         "speculative_method": "mtp",
-        "num_speculative_tokens": 2,
+        "num_speculative_tokens": 1,
         "prefill_max_num_batched_tokens": 16384,
         "decode_max_num_batched_tokens": 8192,
         "decode_max_num_seqs": 128,
@@ -87,6 +87,7 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
             "VLLM_ASCEND_MTP_BUF_OUTSIDE_COMPILE": ProfileDelta("1", "Prevents ACLGraph recapture on MTP buffers", "A3 Stage B"),
             "VLLM_ASCEND_MTP_W8A8_LM_HEAD": ProfileDelta("1", "Quantized MTP lm_head saves 910C HBM BW", "vllm-ascend#27990"),
             "VLLM_ASCEND_HC_DECOMPOSED_PREFILL_MIN_ROWS": ProfileDelta("2048", "Calibrated 910C persistent TextGR prefill crossover (+1.94 pts, 7/8 subdatasets faster)", "vllm-ascend#28171 + A3 S22 80.71A vs S19 78.77B"),
+            "VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE": ProfileDelta("0", "On 910C (arch22), state_v_first=False boundary transpose regresses end-to-end score; gated off on A3 via HardwareProfile", "A3 16-Die S50A (vfirst=1) 62.51 vs S50B (vfirst=0) 63.06 (-0.55 pts); positive only on A5 (-31.9% GDN prefill)"),
         },
         "router": {
             "prefill_affinity_max_slack": ProfileDelta(4, "Balanced prefix affinity and Zipf hotspot spreading at c=48", "A3 S19/S22 c=48"),
@@ -153,6 +154,7 @@ def audit_runner_config_parity(repo_root: Path) -> list[dict[str, str]]:
     checks: list[tuple[str, str, str]] = [
         ("ECCPUConnector", "EC_CPU_BYTES / ECCPUConnector", "Missing multimodal vision encoder cache causes ViT recomputation."),
         ("TASK_QUEUE_ENABLE=1", "TASK_QUEUE_ENABLE=1", "Missing Ascend async task queue increases host launch overhead."),
+        ("EFFECTIVE_ENV", "EFFECTIVE_ENV launch fingerprint", "Missing EFFECTIVE_ENV fingerprint risks silent parameter omission across arms."),
     ]
     for hw_name, fname in (("atlas_a3_910c", "a3_cc_ladder.sh"), ("atlas_a5_950dt", "a5_cc_ladder.sh")):
         fpath = runners_dir / fname
