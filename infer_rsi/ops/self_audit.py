@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -143,10 +144,78 @@ def audit_repo_hygiene(repo_root: Path) -> list[dict[str, str]]:
     return findings
 
 
+def _parse_opt_int(val: Any) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return int(s)
+    except ValueError:
+        return None
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _probe_heartbeat_file(
+    hb_path_str: str, now_dt: dt.datetime, lease_min: float, handle_updated_at: str
+) -> tuple[bool, str, float | None]:
+    """Return (is_alive, reason, stale_minutes) for an external handle heartbeat file."""
+    hb_path = Path(hb_path_str).expanduser()
+    if hb_path.is_file():
+        try:
+            mt = dt.datetime.fromtimestamp(hb_path.stat().st_mtime, tz=dt.timezone.utc)
+            age_min: float | None = max(0.0, (now_dt - mt).total_seconds() / 60.0)
+        except OSError:
+            age_min = None
+        try:
+            raw = hb_path.read_text(encoding="utf-8", errors="ignore").strip()
+            if raw.startswith("{"):
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    hb_st = str(data.get("status") or "").strip().lower()
+                    if hb_st in {"done", "failed", "cancelled"}:
+                        return False, f"heartbeat reports '{hb_st}'", round(age_min, 1) if age_min is not None else 0.0
+        except (OSError, ValueError):
+            pass
+        if age_min is not None and lease_min > 0 and age_min > lease_min:
+            return False, f"heartbeat mtime stale {age_min:.1f}m (>{lease_min:.0f}m)", round(age_min, 1)
+        return True, "", None
+    if handle_updated_at and lease_min > 0:
+        try:
+            ht = dt.datetime.fromisoformat(handle_updated_at.replace("Z", "+00:00"))
+            age_min = max(0.0, (now_dt - ht).total_seconds() / 60.0)
+            if age_min > lease_min:
+                return False, f"heartbeat missing & lease expired ({age_min:.1f}m > {lease_min:.0f}m)", round(age_min, 1)
+        except ValueError:
+            pass
+    return True, "", None
+
+
 def audit_tasktree_health(
-    tree_path: Path, *, max_handle_age_hours: float = 6.0, orphan_minutes: float = 30.0
+    tree_path: Path,
+    *,
+    max_handle_age_hours: float | None = None,
+    orphan_minutes: float = 30.0,
+    default_lease_minutes: float = 45.0,
+    check_pids: bool = True,
 ) -> list[dict[str, str]]:
-    """Audit a Task-Tree JSON document for collaboration/state-drift defects (zero external deps)."""
+    """Audit a Task-Tree JSON document for state-drift & OS/lease handle liveness (zero external deps)."""
     if not tree_path.is_file():
         return []
     try:
@@ -188,11 +257,13 @@ def audit_tasktree_health(
 
     now_dt = dt.datetime.now(dt.timezone.utc)
     parent_ids = {str(n.get("parent_id")) for n in nodes.values() if isinstance(n, dict) and n.get("parent_id")}
+    fallback_lease = float(max_handle_age_hours) * 60.0 if max_handle_age_hours is not None else float(default_lease_minutes)
     for nid, node in sorted(nodes.items()):
         if not isinstance(node, dict):
             continue
         st = str(node.get("status", ""))
         handles = node.get("async_handles") or []
+        live_running = 0
         for h in handles:
             if not isinstance(h, dict):
                 continue
@@ -208,22 +279,52 @@ def audit_tasktree_health(
                     f"Completed node '{nid}' still holds running handle '{hid}' ({hkind})",
                     "Migrate persistent handles to an active ops node or close finished handles.",
                 ))
-            elif hkind != "cron" and max_handle_age_hours > 0 and h.get("updated_at"):
+                continue
+            if hst != "running":
+                continue
+            h_pid = _parse_opt_int(h.get("pid"))
+            h_lease = _parse_opt_int(h.get("lease_minutes"))
+            h_hb = str(h.get("heartbeat_file") or "").strip()
+            h_upd = str(h.get("updated_at") or "")
+            lease_min = float(h_lease) if (h_lease is not None and h_lease > 0) else fallback_lease
+            is_live = True
+            if check_pids and h_pid is not None:
+                if not _is_pid_alive(h_pid):
+                    findings.append(_finding(
+                        "should_fix",
+                        "DEAD_PID_HANDLE",
+                        f"Handle '{hid}' on '{nid}' has dead local pid={h_pid}",
+                        "Process exited according to os.kill(pid, 0); run `tt doctor --fix` to auto-reap.",
+                    ))
+                    is_live = False
+            if is_live and h_hb:
+                hb_ok, hb_reason, _ = _probe_heartbeat_file(h_hb, now_dt, lease_min, h_upd)
+                if not hb_ok:
+                    findings.append(_finding(
+                        "should_fix",
+                        "STALE_HANDLE",
+                        f"Handle '{hid}' on '{nid}' failed heartbeat probe ({hb_reason})",
+                        "Sync handle status with live runner or mark done/failed.",
+                    ))
+                    is_live = False
+            elif is_live and (h_pid is None or not check_pids) and hkind != "cron" and lease_min > 0 and h_upd:
                 try:
-                    ht = dt.datetime.fromisoformat(str(h["updated_at"]).replace("Z", "+00:00"))
-                    age_h = (now_dt - ht).total_seconds() / 3600.0
-                    if age_h > max_handle_age_hours:
+                    ht = dt.datetime.fromisoformat(h_upd.replace("Z", "+00:00"))
+                    age_min = max(0.0, (now_dt - ht).total_seconds() / 60.0)
+                    if age_min > lease_min:
                         findings.append(_finding(
                             "should_fix",
-                            "TASKTREE_STALE_HANDLE",
-                            f"Handle '{hid}' on '{nid}' stale for {age_h:.1f}h (>{max_handle_age_hours:.1f}h)",
-                            "Sync handle status with live Swarm/runner/relay state or mark done/failed.",
+                            "STALE_HANDLE",
+                            f"Handle '{hid}' on '{nid}' stale for {age_min:.1f}m (>{lease_min:.0f}m lease)",
+                            "Sync handle status with live runner/relay or bind OS PID via `tt run`.",
                         ))
+                        is_live = False
                 except ValueError:
                     pass
+            if is_live:
+                live_running += 1
         if st == "in_progress" and nid not in parent_ids:
-            has_running = any(isinstance(h, dict) and str(h.get("status", "")) == "running" for h in handles)
-            if not has_running:
+            if live_running == 0:
                 stale_suffix = ""
                 if node.get("updated_at"):
                     try:
@@ -236,8 +337,8 @@ def audit_tasktree_health(
                 findings.append(_finding(
                     "should_fix",
                     "ORPHAN_ACTIVE_TASK",
-                    f"Orphan active leaf '{nid}' has no running handle{stale_suffix}",
-                    f"Leaf '{nid}' is in_progress without a running handle; claim via `tt claim` or mark `paused`/`done`.",
+                    f"Orphan active leaf '{nid}' has no live running handle{stale_suffix}",
+                    f"Leaf '{nid}' is in_progress without a live running handle; claim via `tt claim`/`tt run` or mark `paused`/`done`.",
                 ))
 
     for note in doc.get("human_inbox") or []:

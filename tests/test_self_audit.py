@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -140,7 +144,7 @@ class TestSelfAudit(unittest.TestCase):
             self.assertIn("TASKTREE_ACTIVE_NODE_TERMINAL", codes)
             self.assertIn("TASKTREE_TERMINAL_IN_FOCUS_STACK", codes)
             self.assertIn("TASKTREE_RUNNING_HANDLE_ON_TERMINAL", codes)
-            self.assertIn("TASKTREE_STALE_HANDLE", codes)
+            self.assertIn("STALE_HANDLE", codes)
             self.assertIn("TASKTREE_EMPTY_INBOX_NOTE", codes)
             self.assertIn("TASKTREE_STACK_SUSPENDED_ACTIVE", codes)
 
@@ -194,6 +198,90 @@ class TestSelfAudit(unittest.TestCase):
             self.assertIn("T-12", titles)
             self.assertNotIn("'T-1'", titles)
             self.assertNotIn("T-10", titles)
+
+    def test_audit_tasktree_health_dead_pid_lease_heartbeat_and_cascade(self) -> None:
+        short = subprocess.Popen([sys.executable, "-c", "pass"])
+        short.wait(timeout=5)
+        dead_pid = short.pid
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hb_done = root / "hb_done.json"
+            hb_done.write_text(json.dumps({"status": "done"}), encoding="utf-8")
+            hb_fresh = root / "hb_fresh.json"
+            hb_fresh.write_text(json.dumps({"status": "running"}), encoding="utf-8")
+            hb_old = root / "hb_old.json"
+            hb_old.write_text(json.dumps({"status": "running"}), encoding="utf-8")
+            old_ts = time.time() - 7200
+            os.utime(hb_old, (old_ts, old_ts))
+
+            tree_file = root / "tree.json"
+            tree_file.write_text(
+                json.dumps({
+                    "active_node_id": "T-2",
+                    "focus_stack": [{"node_id": "T-2"}],
+                    "nodes": {
+                        "T-1": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-dead", "kind": "experiment", "status": "running", "pid": dead_pid, "updated_at": "2099-01-01T00:00:00Z"}],
+                        },
+                        "T-2": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-live", "kind": "experiment", "status": "running", "pid": os.getpid(), "updated_at": "2020-01-01T00:00:00Z"}],
+                        },
+                        "T-3": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-hb-done", "kind": "experiment", "status": "running", "heartbeat_file": str(hb_done), "updated_at": "2099-01-01T00:00:00Z"}],
+                        },
+                        "T-4": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-hb-old", "kind": "experiment", "status": "running", "lease_minutes": 10, "heartbeat_file": str(hb_old), "updated_at": "2099-01-01T00:00:00Z"}],
+                        },
+                        "T-5": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-hb-ok", "kind": "experiment", "status": "running", "heartbeat_file": str(hb_fresh), "updated_at": "2020-01-01T00:00:00Z"}],
+                        },
+                        "T-6": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-lease", "kind": "subagent", "status": "running", "lease_minutes": 15, "updated_at": "2020-01-01T00:00:00Z"}],
+                        },
+                        "T-7": {
+                            "status": "in_progress",
+                            "parent_id": None,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-cron", "kind": "cron", "status": "running", "updated_at": "2020-01-01T00:00:00Z"}],
+                        },
+                    },
+                    "human_inbox": [],
+                }),
+                encoding="utf-8",
+            )
+            findings = audit_tasktree_health(tree_file, default_lease_minutes=45.0)
+            dead = [f for f in findings if f["code"] == "DEAD_PID_HANDLE"]
+            stale = [f for f in findings if f["code"] == "STALE_HANDLE"]
+            orphans = [f for f in findings if f["code"] == "ORPHAN_ACTIVE_TASK"]
+            self.assertEqual(len(dead), 1)
+            self.assertIn("T-1", dead[0]["title"])
+            stale_titles = " | ".join(f["title"] for f in stale)
+            for nid in ("T-3", "T-4", "T-6"):
+                self.assertIn(nid, stale_titles)
+            orphan_titles = " | ".join(f["title"] for f in orphans)
+            for nid in ("T-1", "T-3", "T-4", "T-6"):
+                self.assertIn(nid, orphan_titles)
+            for healthy in ("T-2", "T-5", "T-7"):
+                self.assertNotIn(healthy, stale_titles)
+                self.assertNotIn(healthy, orphan_titles)
 
 
 if __name__ == "__main__":
