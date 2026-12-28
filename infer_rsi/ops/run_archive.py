@@ -198,6 +198,71 @@ def diff_run_manifests(
     }
 
 
+def _is_truthy(val: Any) -> bool:
+    return str(val).strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Mechanical Flag Conflict Linter: blocks mutually incompatible switches BEFORE booting NPU.
+FLAG_CONFLICT_RULES: tuple[dict[str, Any], ...] = (
+    {
+        "rule_id": "TEXTGR_NZ_STRIP_VS_PERSISTENT_PREFILL",
+        "reason": (
+            "SKIP_TEXTGR_NZ_PREFILL=1 strips FRACTAL_NZ TextGR weights needed by #28171 "
+            "eager-prefill persistent kernel (use_opt=1 / VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT=1), "
+            "causing silent fallback and -7 to -8.8 pts degradation."
+        ),
+        "predicate": lambda s: _is_truthy(s.get("skip_textgr_nz_prefill") or s.get("env_vars", {}).get("VLLM_ASCEND_SKIP_TEXTGR_NZ"))
+        and (_is_truthy(s.get("use_opt")) or _is_truthy(s.get("env_vars", {}).get("VLLM_ASCEND_HC_DECOMPOSED_PERSISTENT"))),
+    },
+    {
+        "rule_id": "A3_64GB_CUDAGRAPH_MM_ENCODER_OOM",
+        "reason": (
+            "cudagraph_mm_encoder=1 on 64GB Atlas A3 (910C) kv_both nodes at gpu_memory_utilization>=0.90 "
+            "OOMs during ViT graph capture (+274 MiB over 61.28 GiB usable HBM)."
+        ),
+        "predicate": lambda s: _is_truthy(s.get("cudagraph_mm_encoder"))
+        and ("a3" in str(s.get("hardware_profile", "")).lower() or "910c" in str(s.get("topology", "")).lower())
+        and float(s.get("gpu_memory_utilization", 0.90) or 0.90) >= 0.90,
+    },
+)
+
+
+def check_flag_conflicts(spec: dict[str, Any]) -> list[dict[str, str]]:
+    """Pre-flight conflict linter catching incompatible flag combinations before NPU boot."""
+    hits: list[dict[str, str]] = []
+    for rule in FLAG_CONFLICT_RULES:
+        try:
+            if rule["predicate"](spec):
+                hits.append({"rule_id": rule["rule_id"], "reason": rule["reason"]})
+        except Exception:
+            continue
+    return hits
+
+
+def audit_regression_confound(
+    manifest_a: dict[str, Any],
+    manifest_b: dict[str, Any],
+    *,
+    score_delta_pct: float,
+    regression_threshold_pct: float = -3.0,
+) -> dict[str, Any]:
+    """Anti-fooling gate: block attributing a >3% regression when >=2 variables changed."""
+    diff = diff_run_manifests(manifest_a, manifest_b)
+    confounded = (score_delta_pct <= regression_threshold_pct) and (diff["diff_count"] >= 2)
+    return {
+        "verdict": "FORENSIC_BISECT_REQUIRED" if confounded else "ATTRIBUTION_OK",
+        "confounded": confounded,
+        "score_delta_pct": round(float(score_delta_pct), 3),
+        "diff_count": diff["diff_count"],
+        "changed_keys": sorted(diff["diffs"].keys()),
+        "action": (
+            "DO NOT mark negative conclusion; isolate 1 variable per arm and read underlying kernel path line-by-line."
+            if confounded
+            else "Single-variable or non-regressive comparison."
+        ),
+    }
+
+
 def verify_run_spec(
     spec_path: Path | str,
     *,
@@ -205,17 +270,20 @@ def verify_run_spec(
     repo_root: Path | None = None,
     registry_path: Path = REGISTRY_PATH,
 ) -> dict[str, Any]:
-    """Pre-flight circuit-breaker: verify script registration and zero retired flags before booting NPU."""
+    """Pre-flight circuit-breaker: verify script registration, retired flags, and flag conflicts before booting NPU."""
     meta = verify_registered_script(script_id, repo_root=repo_root, registry_path=registry_path)
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     retired_hits = check_retired_flags(spec, registry_path=registry_path)
-    ok = len(retired_hits) == 0
+    conflict_hits = check_flag_conflicts(spec)
+    ok = len(retired_hits) == 0 and len(conflict_hits) == 0
+    verdict = "SPEC_PREFLIGHT_OK" if ok else ("RETIRED_FLAG_BLOCKED" if retired_hits else "FLAG_CONFLICT_BLOCKED")
     return {
         "ok": ok,
-        "verdict": "SPEC_PREFLIGHT_OK" if ok else "RETIRED_FLAG_BLOCKED",
+        "verdict": verdict,
         "script_id": script_id,
         "script_path": meta["path"],
         "retired_flag_hits": retired_hits,
+        "flag_conflict_hits": conflict_hits,
     }
 
 

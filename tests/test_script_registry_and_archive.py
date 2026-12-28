@@ -133,5 +133,21 @@ class TestScriptRegistryAndArchive(unittest.TestCase):
             self.assertEqual(rep["readonly_marked"], 1)
 
 
+    def test_flag_conflict_linter_and_regression_confound_gate(self) -> None:
+        from infer_rsi.ops.run_archive import audit_regression_confound, check_flag_conflicts
+        hits = check_flag_conflicts({"use_opt": 1, "skip_textgr_nz_prefill": 1})
+        self.assertEqual([h["rule_id"] for h in hits], ["TEXTGR_NZ_STRIP_VS_PERSISTENT_PREFILL"])
+        oom_hits = check_flag_conflicts({"hardware_profile": "atlas_a3_910c_8die", "cudagraph_mm_encoder": 1, "gpu_memory_utilization": 0.90})
+        self.assertEqual([h["rule_id"] for h in oom_hits], ["A3_64GB_CUDAGRAPH_MM_ENCODER_OOM"])
+        self.assertEqual(check_flag_conflicts({"use_opt": 1, "skip_textgr_nz_prefill": 0}), [])
+
+        ma = {"run_id": "base", "script_id": "a5_cc_ladder", "code_provenance": {"git_sha": "a"}, "hardware_fingerprint": {"hardware_profile": "atlas_a5_950dt_8die"}, "params_snapshot": {"o31": 0, "skip_nz": 0}}
+        mb = {"run_id": "cand", "script_id": "a5_cc_ladder", "code_provenance": {"git_sha": "a"}, "hardware_fingerprint": {"hardware_profile": "atlas_a5_950dt_8die"}, "params_snapshot": {"o31": 1, "skip_nz": 1}}
+        rep = audit_regression_confound(ma, mb, score_delta_pct=-7.5)
+        self.assertTrue(rep["confounded"])
+        self.assertEqual(rep["verdict"], "FORENSIC_BISECT_REQUIRED")
+        self.assertEqual(rep["diff_count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

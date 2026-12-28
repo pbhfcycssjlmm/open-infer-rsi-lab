@@ -58,10 +58,34 @@ DEFAULT_HW_RELATIVE_COST: dict[str, float] = {
 # Physical per-die roofline specs: (bf16_tflops_per_die, hbm_bw_tb_s_per_die, target_prefill_mfu_pct)
 HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
     "atlas_a3_910c_8die": (376.0, 1.60, 45.0),
+    "atlas_a3_910c_16die": (376.0, 1.60, 45.0),
     "atlas_a5_950dt_8die": (640.0, 2.40, 50.0),
     "atlas_a5_950dt_16die": (640.0, 2.40, 50.0),
     "nvidia_h800_141g_8die": (989.0, 3.35, 55.0),
 }
+
+# Physical packaging: number of logical NPU/GPU dies per physical accelerator card.
+# Atlas A3 (910C) is a dual-die module (2 dies per physical card); A5 (950DT) and H800 are 1 die/card.
+HW_DIES_PER_CARD: dict[str, int] = {
+    "atlas_a3_910c_4die": 2,
+    "atlas_a3_910c_8die": 2,
+    "atlas_a3_910c_16die": 2,
+    "atlas_a5_950dt_8die": 1,
+    "atlas_a5_950dt_16die": 1,
+    "nvidia_h800_141g_8die": 1,
+}
+
+
+def dies_per_card_for(hardware_profile: str) -> int:
+    if hardware_profile in HW_DIES_PER_CARD:
+        return HW_DIES_PER_CARD[hardware_profile]
+    if "a3_910c" in hardware_profile or "910c" in hardware_profile:
+        return 2
+    return 1
+
+
+def physical_cards_for(hardware_profile: str, num_dies: int) -> float:
+    return max(float(max(int(num_dies), 1)) / float(dies_per_card_for(hardware_profile)), 0.5)
 
 # Per-model active parameter & active weight specs: (prefill_active_b, decode_active_b, active_weight_gb)
 MODEL_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
@@ -297,14 +321,16 @@ def score_throughput(
     peer_max_per_die: float | None = None,
     sla_profile: str = "standard",
     hw_cost_factor: float = 1.0,
+    unit_mode: str = "die",
 ) -> float:
-    """Pillar 2: per-die (or per-TCO-unit) Goodput. Best-in-leaderboard=100 when peer_max_per_die given."""
+    """Pillar 2: per-die or per-physical-card (or per-TCO-unit) Goodput. Best-in-leaderboard=100 when peer_max given."""
     cost = max(float(hw_cost_factor), 1e-6)
-    per_die = (m.effective_goodput_qps / max(int(m.num_dies), 1)) * tpot_profile_factor(m, sla_profile) / cost
+    denom = physical_cards_for(m.hardware_profile, m.num_dies) if unit_mode == "card" else float(max(int(m.num_dies), 1))
+    per_unit = (m.effective_goodput_qps / denom) * tpot_profile_factor(m, sla_profile) / cost
     if peer_max_per_die is not None:
-        return _clamp(per_die / peer_max_per_die * 100.0) if peer_max_per_die > 0 else 0.0
+        return _clamp(per_unit / peer_max_per_die * 100.0) if peer_max_per_die > 0 else 0.0
     ref = a.ref_goodput_qps if (a is not None and a.calibrated and a.ref_goodput_qps > 0) else sub.ref_goodput_per_die
-    return _half_sat(per_die, ref)
+    return _half_sat(per_unit, ref)
 
 
 def score_efficiency(
@@ -341,6 +367,7 @@ def score_subdataset(
     peer_max_tok_per_mw: float | None = None,
     sla_profile: str = "standard",
     hw_cost_factor: float = 1.0,
+    unit_mode: str = "die",
 ) -> dict[str, Any]:
     """Score one commercial sub-dataset across the 3 orthogonal business pillars."""
     if sub.sub_id != m.sub_id:
@@ -356,6 +383,7 @@ def score_subdataset(
             peer_max_per_die=peer_max_per_die,
             sla_profile=sla_profile,
             hw_cost_factor=hw_cost_factor,
+            unit_mode=unit_mode,
         ),
         "efficiency": eff,
     }
@@ -365,6 +393,10 @@ def score_subdataset(
     conf = confidence_for(m)
     cost = max(float(hw_cost_factor), 1e-6)
     gp_die = m.effective_goodput_qps / max(int(m.num_dies), 1)
+    dpc = dies_per_card_for(m.hardware_profile)
+    num_cards = physical_cards_for(m.hardware_profile, m.num_dies)
+    gp_card = m.effective_goodput_qps / num_cards
+    gp_base = gp_card if unit_mode == "card" else gp_die
     return {
         "sub_id": sub.sub_id,
         "name_zh": sub.name_zh,
@@ -376,7 +408,10 @@ def score_subdataset(
         "drilldown_tech_bench": sub.drilldown_tech_bench,
         "dimensions": dims,
         "goodput_per_die": round(gp_die, 4),
-        "goodput_per_tco": round(gp_die * tpot_profile_factor(m, sla_profile) / cost, 4),
+        "goodput_per_card": round(gp_card, 4),
+        "num_cards": round(num_cards, 2),
+        "dies_per_card": dpc,
+        "goodput_per_tco": round(gp_base * tpot_profile_factor(m, sla_profile) / cost, 4),
         "sub_score": round(weighted, 2),
         "grade": grade_for(weighted),
         "confidence": conf,
@@ -414,6 +449,7 @@ def build_scorecard(
     peer_max_by_sub: dict[str, tuple[float, float]] | None = None,
     sla_profile: str = "standard",
     hw_cost_factor: float = 1.0,
+    unit_mode: str = "die",
 ) -> dict[str, Any]:
     """Aggregate commercial sub-dataset scores into one composite index + multi-dim report.
 
@@ -446,6 +482,7 @@ def build_scorecard(
                 peer_max_tok_per_mw=p_e,
                 sla_profile=sla_profile,
                 hw_cost_factor=hw_cost_factor,
+                unit_mode=unit_mode,
             )
         )
 
@@ -530,18 +567,22 @@ def build_leaderboard(
     *,
     sla_profile: str = "standard",
     hw_cost_map: dict[str, float] | None = None,
+    unit_mode: str = "die",
 ) -> dict[str, Any]:
     """Score multiple services/stages together with per-subdataset best-in-class = 100.
 
     Each item in `entries` must contain:
       `entry_id`, `service_label`, `hardware_profile`, `measurements` (list[SubMeasurement]).
-    Optional `hw_cost_map` normalizes Goodput per TCO unit (`goodput_per_die / cost_factor`),
+    Optional `hw_cost_map` normalizes Goodput per TCO unit (`goodput_per_unit / cost_factor`),
+    `unit_mode` selects `"die"` (default) or `"card"` (physical-card alignment: 1x A3 dual-die card = 2 dies),
     and `sla_profile` selects `standard`, `ultra_low_latency` (15ms TPOT), or `economy_throughput`.
     """
     if not entries:
         raise ValueError("entries must not be empty")
     if sla_profile not in SLA_PROFILES:
         raise ValueError(f"Unknown sla_profile: {sla_profile!r}")
+    if unit_mode not in ("die", "card"):
+        raise ValueError(f"Unknown unit_mode: {unit_mode!r}")
     peer_max: dict[str, tuple[float, float]] = {}
     leaders: dict[str, dict[str, Any]] = {}
     for s in subs:
@@ -552,7 +593,8 @@ def build_leaderboard(
             if m is None:
                 continue
             cost = max(float((hw_cost_map or {}).get(ent["hardware_profile"], 1.0)), 1e-6)
-            g = (m.effective_goodput_qps / max(int(m.num_dies), 1)) * tpot_profile_factor(m, sla_profile) / cost
+            denom = physical_cards_for(ent["hardware_profile"], m.num_dies) if unit_mode == "card" else float(max(int(m.num_dies), 1))
+            g = (m.effective_goodput_qps / denom) * tpot_profile_factor(m, sla_profile) / cost
             if g > best_g:
                 best_g, best_g_id = g, ent["entry_id"]
             if m.tok_per_mw > best_e:
@@ -560,6 +602,7 @@ def build_leaderboard(
         peer_max[s.sub_id] = (best_g, best_e)
         leaders[s.sub_id] = {
             "best_goodput_per_die": round(best_g, 4),
+            "best_goodput_per_unit": round(best_g, 4),
             "best_goodput_entry_id": best_g_id,
             "best_tok_per_mw": round(best_e, 1),
             "best_efficiency_entry_id": best_e_id,
@@ -575,9 +618,12 @@ def build_leaderboard(
             peer_max_by_sub=peer_max,
             sla_profile=sla_profile,
             hw_cost_factor=cost,
+            unit_mode=unit_mode,
         )
         card["entry_id"] = ent["entry_id"]
         card["hw_cost_factor"] = round(cost, 3)
+        card["unit_mode"] = unit_mode
+        card["dies_per_card"] = dies_per_card_for(ent["hardware_profile"])
         card["stacked_bar"] = build_stacked_bar(card)
         cards.append(card)
     cards.sort(key=lambda c: c["composite_score"], reverse=True)
@@ -587,6 +633,7 @@ def build_leaderboard(
         "schema_version": SCORECARD_SCHEMA_VERSION,
         "dataset_id": DATASET_ID,
         "normalization_mode": "leaderboard_best_100_tco" if hw_cost_map else "leaderboard_best_100",
+        "unit_mode": unit_mode,
         "sla_profile": sla_profile,
         "hw_cost_map": dict(hw_cost_map) if hw_cost_map else None,
         "entry_count": len(cards),
