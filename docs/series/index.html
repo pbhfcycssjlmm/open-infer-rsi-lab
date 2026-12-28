@@ -22,7 +22,7 @@
   <article>
     <div class="prose">
       <h1 class="doc-title">初心、成绩与未来计划</h1>
-      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.79×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离对齐下，<strong>Atlas A5（v0.36.0 新基座）在核心视觉多模态（95.6 vs 80.4，单卡承载 +43.7%）与长文 RAG（单卡承载 +22.3%）双双反超 H800 5P+3D</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die）以 249–381 W/卡功耗实现 97.4%–103.5% 线性扩展与更优能效</strong>，同时清晰暴露出昇腾在热点偏斜与潮汐相变上追赶 H800 的下一阶段攻关靶点。</p>
+      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.76×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离对齐下，<strong>Atlas A5（v0.36.0 六轮复验均值）在核心视觉多模态（94.4 vs 80.8，单卡承载 +39.6%）与长文 RAG（单卡承载 +22.2%）双双反超 H800 5P+3D</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die，v0.36.0 S49A 新纪录）以 249–381 W/卡功耗实现 97.4%–103.5% 线性扩展与更优能效</strong>，同时清晰暴露出昇腾在热点偏斜与潮汐相变上追赶 H800 的下一阶段攻关靶点。</p>
       <div class="doc-meta">
         <span>更新日期：2026-12-28</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
@@ -50,8 +50,8 @@
             <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
               <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型总榜（真 8 卡）</button>
               <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · v0.35rc 八阶</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 四阶</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die)</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 九项</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die · 12 臂)</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 九臂</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 六阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 vs PD</button>
@@ -124,14 +124,16 @@
           <span class="run-pill" data-run-id="a5_v21_s5_v5_5p3d_tidal_zipf033_c96">a5_v21_s5_v5_5p3d_tidal_zipf033_c96</span>
           <span class="run-pill" data-run-id="a5_v21_s18_main036_dp8_stock_c96">a5_v21_s18_main036_dp8_stock_c96</span>
           <span class="run-pill" data-run-id="a5_v21_s21a_main036_fullopt_pr28296_c112">a5_v21_s21a_main036_fullopt_pr28296_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s27_main036_fullopt_pr28296_r2_c112">a5_v21_s27_main036_fullopt_pr28296_r2_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s28_main036_pr28296_vit3b_pdecouple_c112">a5_v21_s28_main036_pr28296_vit3b_pdecouple_c112</span>
           <span class="run-pill" data-run-id="a5_v21_s25_main036_pr28296_mme2374">a5_v21_s25_main036_pr28296_mme2374</span>
-          <span class="run-pill" data-run-id="a3_v21_s43_16die_10p6d_c96">a3_v21_s43_16die_10p6d_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s49a_16die_v036_vit3b_pdecouple_c96">a3_v21_s49a_16die_v036_vit3b_pdecouple_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s48a_16die_569ec6b_autocalib_c96">a3_v21_s48a_16die_569ec6b_autocalib_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s44_16die_12p4d_swing6_c96">a3_v21_s44_16die_12p4d_swing6_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s45_16die_12p4d_swing6_c112">a3_v21_s45_16die_12p4d_swing6_c112</span>
-          <span class="run-pill" data-run-id="a3_v21_s46_16die_1227_pr28296_12p4d_c96">a3_v21_s46_16die_1227_pr28296_12p4d_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s30_s25_hcpers1024_c48">a3_v21_s30_s25_hcpers1024_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s37_1227img_qsameta_pr28296_o31_hcpers2048_c48">a3_v21_s37_1227img_qsameta_pr28296_o31_hcpers2048_c48</span>
-          <span class="run-pill" data-run-id="h800_v21_s1_dp8_c112">h800_v21_s1_dp8_c112</span>
+          <span class="run-pill" data-run-id="h800_v21_h1_repro_5p3d_c64">h800_v21_h1_repro_5p3d_c64</span>
+          <span class="run-pill" data-run-id="h800_v21_closeout_5p3d_ucg_mtp0_mnbt8k_sjf_c64">h800_v21_closeout_5p3d_ucg_mtp0_mnbt8k_sjf_c64</span>
         </div>
       </figure>
     </div>
@@ -141,7 +143,7 @@
         <h4>图 1 之外的三项关键补充事实（不复述榜单内已有数字）</h4>
         <ul>
           <li><strong>全量精度无损门禁（2,374 题 MME，<code>enable_thinking=false</code>，0 抽样）</strong>：Atlas A5 最新 <code>v0.36.0</code> 全套优化（<code>S25</code>）实测 <strong>2161.21</strong>（0 错、耗时 176s），较同镜像纯 Stock DP=8（<code>2153.74</code>，22 超时、470s）高 <strong>+7.47 分且快 2.67×</strong>，逐题 <code>parsed</code> 一致率 <strong>93.20%</strong>（门禁 ≥90%）、首三字一致率 <strong>84.57%</strong>（门禁 ≥80%）；Atlas A3 冠军栈（<code>S31</code>）实测 <strong>2191.74</strong>（相对冻结 G0 均值 <code>+0.46σ</code>，0 错）。</li>
-          <li><strong>跨机型同口径公平对比（全线 PD 分离 + 单臂冷起隔离）</strong>：当前总榜三款机型均采用各自实测最强 0 错 PD 分离版（NVIDIA H800 <code>5P+3D</code> 单臂冷起隔离 <code>#1191</code>、Atlas A5 <code>v0.36.0</code> 新基座 <code>S21a</code>、Atlas A3 真 8 卡 16 Die <code>S44/S47</code>）；H800 正继续向 <code>kv_both + FastTidal</code> 潮汐弹性与 GPU 极致摸高推进，确保异构云方案里每代硬件都对齐真实天花板。</li>
+          <li><strong>跨机型同口径公平对比与三硬件物理边界实证（全线 PD 分离 + 单臂冷起隔离）</strong>：当前总榜三款机型均采用各自实测最强 0 错 PD 分离版（NVIDIA H800 <code>5P+3D</code> 单臂冷起 <code>MTP=2</code> 峰值，另收 <code>MTP=0 + mnbt=8192 + AUTO_SJF</code> 首个 <code>conf=high / 0 错</code> 封板锚点；Atlas A5 <code>v0.36.0</code> <code>S21a+S27</code> 六轮复验均值通用冠军，另提供 <code>S28+S29</code> 3 桶 ViT ACLGraph 多模态 <code>opt-in</code> 选项；Atlas A3 真 8 卡 16 Die <code>S49A</code> <code>v0.36.0</code> 新纪录并完成 <code>MTP=2 &gt; 1 &gt; 0</code>、<code>PREFILL_MBT=8192</code> 与 64GB 卡 <code>ENGRAM_CPU_OFFLOAD=true</code> 三重边界消融），确保异构云方案中每代硬件都对齐真实天花板。</li>
           <li><strong>极端突发与过载弹性实证（<code>CC-Elasticity Bench v1.0</code>，全 0 硬错）</strong>：① <strong>P+D 2× 双爆温备扩容（A3）</strong>：2 卡 <code>Sleep(level=1)</code> 温备经 <code>/wake_up → 1-token 预热 → 路由挂载</code> 端到端 <strong>4.55s</strong> 无感扩至 <code>5P+3D</code>，<code>912/912</code> 全 200、SLA <strong>99.12%</strong>；② <strong>2× 洪峰精准限流（A5）</strong>：TPOT 感知 <code>429</code> 拦截 <code>567</code> 笔离线请求，高优在线 <strong>100.0% SLA</strong>（TPOT95 <code>16.16ms</code>）；③ <strong>3s 高频抖动</strong>：A3/A5 均实现 <strong>0 次</strong>无效乒乓重绑。</li>
         </ul>
       </div>
