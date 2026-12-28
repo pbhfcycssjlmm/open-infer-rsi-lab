@@ -62,6 +62,30 @@ done
 mkdir -p "$OUT_DIR" "$CACHE_DIR" "$ARCHIVE_DIR"
 cp -f "$SPEC_JSON" "$OUT_DIR/${RUN_ID}_spec.json"
 
+if [ "${PRESET:-}" = "s49a_champion" ]; then
+  : "${KV_CACHE_LAYOUT:=auto}"
+  : "${PREFILL_MBT:=8192}"
+  : "${DECODE_MBT:=8192}"
+  : "${DECODE_MAX_SEQS:=128}"
+  : "${ENGRAM_CPU_OFFLOAD:=true}"
+  : "${HC_DECOMPOSED_PERSISTENT:=1}"
+  : "${HC_DECOMPOSED_MAX_ROWS:=1024}"
+  : "${HC_DECOMPOSED_PREFILL_MIN_ROWS:=2048}"
+  : "${CUDAGRAPH_MM_ENCODER:=1}"
+  : "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=1024,4096,8192}"
+  : "${PREFILL_DECOUPLE_VIT_CG:=1}"
+  : "${AUTO_SJF_PRIORITY:=1}"
+  : "${AUTO_REBIND_TPOT_DONOR_RATIO:=0.55}"
+  : "${SPECULATIVE_TOKENS:=2}"
+  : "${DISABLE_MTP:=0}"
+elif [ -n "${PRESET:-}" ]; then
+  echo "ABORT: unknown PRESET=${PRESET}" >&2
+  exit 2
+fi
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0}"
+echo "$EFF_ENV_LINE"
+printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
+
 DEV_ARGS=()
 for d in ${DEVS//,/ }; do DEV_ARGS+=(--device "/dev/davinci${d}"); done
 EXTRA_VOLS=""
