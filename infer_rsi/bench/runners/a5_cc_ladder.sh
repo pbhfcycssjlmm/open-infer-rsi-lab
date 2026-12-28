@@ -83,7 +83,7 @@ done
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
 
 "$DOCKER" exec -e HOST_IP="$HOST_IP" -e KIT="$KIT" -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_TAR" \
-  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e MTP_W8A8_MOE="${MTP_W8A8_MOE:-0}" -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" -e PREFILL_MBT="${PREFILL_MBT:-16384}" -e DECODE_MBT="${DECODE_MBT:-8192}" -e ENABLE_NPUGRAPH_EX="${ENABLE_NPUGRAPH_EX:-true}" -e HC_DECOMPOSED_PREFILL_MIN_ROWS="${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" \
+  -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e OUT_DIR="$OUT_DIR" -e RUN_ID="$RUN_ID" -e EC_CPU_BYTES="$EC_CPU_BYTES" -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e MTP_W8A8_MOE="${MTP_W8A8_MOE:-0}" -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" -e ENCODER_CUDAGRAPH_TOKEN_BUDGETS="${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-}" -e PREFILL_DECOUPLE_VIT_CG="${PREFILL_DECOUPLE_VIT_CG:-0}" -e PREFILL_MBT="${PREFILL_MBT:-16384}" -e DECODE_MBT="${DECODE_MBT:-8192}" -e ENABLE_NPUGRAPH_EX="${ENABLE_NPUGRAPH_EX:-true}" -e HC_DECOMPOSED_PREFILL_MIN_ROWS="${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" \
   "$CNAME" bash -lc '
 set -euo pipefail
 export SOC_VERSION=ascend950dt_9582 OMP_NUM_THREADS=4 GBSA_PAGE_SIZE=128 ASCEND_ENABLE_USE_FABRIC_MEM=1 HCCL_BUFFSIZE=1024
@@ -134,14 +134,35 @@ else
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mns=64; mbt="$P_MBT"; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false}}"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mns=128; mbt="$D_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}}} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"; fi
     elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
-      mm_cg=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg=",\"cudagraph_mm_encoder\":true"
+      mm_cg=""
+      if [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ]; then
+        mm_cg=",\"cudagraph_mm_encoder\":true"
+        if [ -n "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-}" ]; then
+          _eb="${ENCODER_CUDAGRAPH_TOKEN_BUDGETS// /}"; _eb="${_eb#[}"; _eb="${_eb%]}"
+          [ -n "$_eb" ] && mm_cg="${mm_cg},\"encoder_cudagraph_token_budgets\":[${_eb}]"
+        fi
+      fi
       role=kv_both; eid="b$((i-3))"; lmh=1; kvonly=0; mns=128; mbt="$P_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]${mm_cg}}"
     elif [ "$i" -lt "$P_COUNT" ]; then
       gdn_ckpt=""; [ "${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" = "1" ] && gdn_ckpt=",\"gdn_internal_prefill_checkpoints\":true"
-      mm_cg_p=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg_p="--compilation-config {\"cudagraph_mm_encoder\":true}"
+      p_eager="--enforce-eager"
+      mm_cg_p=""
+      if [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ]; then
+        _eb_kv=""
+        if [ -n "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-}" ]; then
+          _eb="${ENCODER_CUDAGRAPH_TOKEN_BUDGETS// /}"; _eb="${_eb#[}"; _eb="${_eb%]}"
+          [ -n "$_eb" ] && _eb_kv=",\"encoder_cudagraph_token_budgets\":[${_eb}]"
+        fi
+        if [ "${PREFILL_DECOUPLE_VIT_CG:-0}" = "1" ]; then
+          p_eager=""
+          mm_cg_p="--kernel-config {\"enable_jit_warmup\":false} --compilation-config {\"mode\":0,\"cudagraph_mode\":\"NONE\",\"cudagraph_mm_encoder\":true${_eb_kv}}"
+        else
+          mm_cg_p="--compilation-config {\"cudagraph_mm_encoder\":true${_eb_kv}}"
+        fi
+      fi
       [ "${SKIP_TEXTGR_NZ_PREFILL:-0}" = "1" ] && P_ONLY_ENV="$P_ONLY_ENV VLLM_ASCEND_SKIP_TEXTGR_NZ=1"
       [ "${PREFILL_MTP_ATTN_ONLY:-0}" = "1" ] && P_ONLY_ENV="$P_ONLY_ENV VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY=1"
-      role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt="$P_MBT"; extra="--enforce-eager --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2${gdn_ckpt}} $mm_cg_p"
+      role=kv_producer; eid="p${i}"; lmh=0; kvonly=1; mns=64; mbt="$P_MBT"; extra="${p_eager} --additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":false},\"weight_nz_mode\":2${gdn_ckpt}} ${mm_cg_p}"
     else
       role=kv_consumer; eid="d$((i-P_COUNT))"; lmh=1; kvonly=0; mns=128; mbt="$D_MBT"; extra="--additional-config {\"ascend_compilation_config\":{\"enable_npugraph_ex\":${NGEX}},\"weight_nz_mode\":2,\"multistream_overlap_shared_expert\":true} --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,64,96,128]}"
     fi
