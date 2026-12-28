@@ -219,6 +219,21 @@ class TestScorecard(unittest.TestCase):
         self.assertEqual(ull["entries"][0]["entry_id"], "a5")
         self.assertGreater(ull["entries"][0]["dimensions"]["sla"]["score"], ull["entries"][1]["dimensions"]["sla"]["score"])
 
+    def test_qwen4_exam_profile_excludes_coding_agent_and_keeps_full8_archive(self) -> None:
+        from infer_rsi.bench.cc_scorecard import EXAM_PROFILES, ladder_for_exam
+
+        qwen4_subs = ladder_for_exam("qwen4_multimodal_online")
+        full8_subs = ladder_for_exam("full_8_suite")
+        self.assertEqual(len(qwen4_subs), 7)
+        self.assertEqual(len(full8_subs), 8)
+        self.assertNotIn("adv_code_agent", {s.sub_id for s in qwen4_subs})
+        self.assertIn("adv_code_agent", EXAM_PROFILES["qwen4_multimodal_online"]["excluded_sub_ids"])
+        meas = [_meas(s.sub_id) for s in full8_subs]
+        sc7 = build_scorecard(list(qwen4_subs), meas, hardware_profile=PROFILE, service_label="qwen4-7sub")
+        self.assertEqual(sc7["subdataset_count"], 7)
+        with self.assertRaises(ValueError):
+            ladder_for_exam("nonexistent_exam")
+
 
 if __name__ == "__main__":
     unittest.main()

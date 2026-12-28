@@ -22,7 +22,7 @@
   <article>
     <div class="prose">
       <h1 class="doc-title">初心、成绩与未来计划</h1>
-      <p class="doc-lead">结论先行：在统一严苛商业考卷（CC-Bench v2.1）下，我方全栈软件优化将昇腾推理云服务综合能力推升至社区原生基线的 <strong>2.86×–2.90×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡对齐下，<strong>Atlas A5 单卡承载反超 H800</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die）以 249–381 W/卡功耗在多模态（+14.8%）与潮汐场景（+14.5%）双双反超 H800</strong>。</p>
+      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.79×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离对齐下，<strong>Atlas A5（v0.36.0 新基座）在核心视觉多模态（95.6 vs 80.4，单卡承载 +43.7%）与长文 RAG（单卡承载 +22.3%）双双反超 H800 5P+3D</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die）以 249–381 W/卡功耗实现 97.4%–103.5% 线性扩展与更优能效</strong>，同时清晰暴露出昇腾在热点偏斜与潮汐相变上追赶 H800 的下一阶段攻关靶点。</p>
       <div class="doc-meta">
         <span>更新日期：2026-12-28</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
@@ -36,7 +36,7 @@
       <h2>一、为什么做与怎么考：业务选型决定 Benchmark 与技术路线</h2>
       <p>我们的初心只有一句：<strong>做出让客户按真实体验买单的高质量大模型推理云服务</strong>——高峰不超时、吐字不抖动、精度零暗损、同预算多扛数倍并发。围绕这一目标，三个前置决定统领全文：</p>
       <ul>
-        <li><strong>首发模型定位（业务决定研发重心）</strong>：首发 <code>Qwen4-35B-A3B</code>（35B/3B 激活 + 原生多模态 + 混合 GDN/QSA）瞄准<strong>高性价比多模态交互（智驾/座舱视觉）、极低时延在线对话、长文档 RAG 与潮汐云服务</strong>。它<strong>不是</strong>旗舰重型 Coding 模型（重型代码规划由超大推理模型承接），但考卷保留 <code>adv_code_agent</code> 守住多轮交互与前缀复用底线，且整套底层架构与路由可直接平移至后续 Coding 旗舰模型。</li>
+        <li><strong>业务决定考卷与研发重心</strong>：首发 <code>Qwen4-35B-A3B</code>（35B/3B 激活 + 原生多模态 + 混合 GDN/QSA）瞄准<strong>高性价比多模态交互（智驾/座舱视觉）、极低时延在线对话、长文档 RAG、热点洪峰与潮汐云服务</strong>，<strong>不以重型 Coding Agent 为主战场</strong>。因此正式商业考卷升级为 <strong>7 场景 <code>qwen4_multimodal_online</code>（剔除 <code>adv_code_agent</code>，原始 8 子集 Manifest 全量留档备查）</strong>，让每一分算力与优化人日都直击真实客户痛点。</li>
         <li><strong>统一考卷与物理卡对齐</strong>：<code>CC-Bench v2.1</code> 采用逐轮冷隔离盐值与同一纯 Rust 路由器，全硬件共用同一冻结 SLA 门限，按 <strong>60% SLA 达标（体验底线）· 25% 单物理卡有效承载（拒刷超 SLA 吞吐）· 15% 物理能效（tok/MW）</strong>计分；所有跨机型对比均按真实物理卡数对齐（<code>1×H800</code> vs <code>1×A5</code> vs <code>1×A3[双 Die]</code>）。</li>
         <li><strong>透明基线与三阶段递进</strong>：每条纵比阶梯均把社区最新稳态基线放第 1 步，上游发版或合入 PR 即重测并淘汰过时方案。全文按<strong>单机底座 → PD 分离集群 → 智能座舱多模态</strong>三层金字塔展开，先看全景动态总榜。</li>
       </ul>
@@ -111,7 +111,7 @@
 
         <div class="sc-verdict" id="sc-verdict"></div>
         <div class="sc-cmp-wrap" id="sc-cmp-wrap" style="display:none">
-          <div class="sc-cmp-title" id="sc-cmp-title">已选机型 8 子集横向直比矩阵</div>
+          <div class="sc-cmp-title" id="sc-cmp-title">已选机型 7 场景横向直比矩阵</div>
           <div class="tbl-wrap" style="margin:0"><table id="sc-cmp-tbl" class="sc-cmp-tbl"></table></div>
         </div>
         <div class="sc-legend" id="sc-legend"></div>
@@ -141,7 +141,7 @@
         <h4>图 1 之外的三项关键补充事实（不复述榜单内已有数字）</h4>
         <ul>
           <li><strong>全量精度无损门禁（2,374 题 MME，<code>enable_thinking=false</code>，0 抽样）</strong>：Atlas A5 最新 <code>v0.36.0</code> 全套优化（<code>S25</code>）实测 <strong>2161.21</strong>（0 错、耗时 176s），较同镜像纯 Stock DP=8（<code>2153.74</code>，22 超时、470s）高 <strong>+7.47 分且快 2.67×</strong>，逐题 <code>parsed</code> 一致率 <strong>93.20%</strong>（门禁 ≥90%）、首三字一致率 <strong>84.57%</strong>（门禁 ≥80%）；Atlas A3 冠军栈（<code>S31</code>）实测 <strong>2191.74</strong>（相对冻结 G0 均值 <code>+0.46σ</code>，0 错）。</li>
-          <li><strong>跨机型算法口径透明披露</strong>：当前总榜中 Atlas A5 / A3 已启用全套弹性 PD + Rust <code>SR-BRing</code> + <code>FastTidal</code>，NVIDIA H800 入选版为综合分最高的原生 <code>DP=8</code>（静态 PD 对照见「H800 · DP=8 vs PD」页签）；H800 动态 PD 与 GPU 专项极限调优正在并行推进，确保异构云方案中每代硬件都发挥至物理上限。</li>
+          <li><strong>跨机型同口径公平对比（全线 PD 分离 + 单臂冷起隔离）</strong>：当前总榜三款机型均采用各自实测最强 0 错 PD 分离版（NVIDIA H800 <code>5P+3D</code> 单臂冷起隔离 <code>#1191</code>、Atlas A5 <code>v0.36.0</code> 新基座 <code>S21a</code>、Atlas A3 真 8 卡 16 Die <code>S44/S47</code>）；H800 正继续向 <code>kv_both + FastTidal</code> 潮汐弹性与 GPU 极致摸高推进，确保异构云方案里每代硬件都对齐真实天花板。</li>
           <li><strong>极端突发与过载弹性实证（<code>CC-Elasticity Bench v1.0</code>，全 0 硬错）</strong>：① <strong>P+D 2× 双爆温备扩容（A3）</strong>：2 卡 <code>Sleep(level=1)</code> 温备经 <code>/wake_up → 1-token 预热 → 路由挂载</code> 端到端 <strong>4.55s</strong> 无感扩至 <code>5P+3D</code>，<code>912/912</code> 全 200、SLA <strong>99.12%</strong>；② <strong>2× 洪峰精准限流（A5）</strong>：TPOT 感知 <code>429</code> 拦截 <code>567</code> 笔离线请求，高优在线 <strong>100.0% SLA</strong>（TPOT95 <code>16.16ms</code>）；③ <strong>3s 高频抖动</strong>：A3/A5 均实现 <strong>0 次</strong>无效乒乓重绑。</li>
         </ul>
       </div>
@@ -596,8 +596,8 @@
     wrap.style.display = 'block';
     const gpLbl = curVal === 'tco' ? '每TCO QPS' : '单卡 QPS';
     const names = list.map(e => HW_SHORT[e.hardware_profile] || e.service_label).join(' vs ');
-    if (titleEl) titleEl.innerHTML = '已选机型 8 子集横向直比矩阵（' + esc(names) + '）<span>实时同口径归一 · 绿色高亮为该行最优</span>';
     const subOrder = (list[0].subdatasets || []).map(s => ({ id: s.sub_id, name: s.name_zh, tier: s.tier_zh }));
+    if (titleEl) titleEl.innerHTML = '已选机型 ' + subOrder.length + ' 场景横向直比矩阵（' + esc(names) + '）<span>实时同口径归一 · 绿色高亮为该行最优</span>';
     const entryMaps = list.map(e => { const m = {}; (e.subdatasets || []).forEach(s => { m[s.sub_id] = s; }); return m; });
     const head = '<thead><tr><th>商业子数据集</th>' + list.map(e => '<th style="text-align:right">' + esc(HW_SHORT[e.hardware_profile] || e.service_label) + '<br><span style="font-weight:500;font-size:11px;color:var(--muted)">#' + e.rank + ' · ' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</span></th>').join('') + '</tr></thead>';
     const rows = subOrder.map(sub => {

@@ -834,6 +834,39 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
 
 LADDER_BY_ID: dict[str, SubDataset] = {s.sub_id: s for s in COMPOSITE_LADDER}
 
+# Business-aligned Exam Profiles: select the exact commercial sub-datasets matching
+# the model's target production workload (raw 8-subset manifests stay archived for audit).
+EXAM_PROFILES: dict[str, dict[str, Any]] = {
+    "qwen4_multimodal_online": {
+        "name_zh": "Qwen4 多模态在线业务考卷（7 场景 · 不含 Coding Agent）",
+        "sub_ids": (
+            "basic_short_chat",
+            "basic_batch_decode",
+            "adv_longctx_rag",
+            "adv_multimodal",
+            "high_hotspot_skew",
+            "high_mixed_interference",
+            "high_tidal_phase_shift",
+        ),
+        "excluded_sub_ids": ("adv_code_agent",),
+        "rationale_zh": "Qwen4-35B-A3B 瞄准在线对话、长文 RAG、视觉多模态、热点洪峰与潮汐弹性，不以 Coding Agent 为主战场，故剔除 adv_code_agent。",
+    },
+    "full_8_suite": {
+        "name_zh": "全量 8 场景归档考卷（含 Coding Agent）",
+        "sub_ids": tuple(s.sub_id for s in COMPOSITE_LADDER),
+        "excluded_sub_ids": (),
+        "rationale_zh": "保留全部 8 商业子集，供 Coding/Agent 旗舰模型与历史全量归档对照。",
+    },
+}
+
+
+def ladder_for_exam(exam_profile: str = "qwen4_multimodal_online") -> tuple[SubDataset, ...]:
+    """Return the ordered commercial sub-dataset ladder for a named Exam Profile."""
+    prof = EXAM_PROFILES.get(exam_profile)
+    if prof is None:
+        raise ValueError(f"Unknown exam_profile: {exam_profile!r} (expected one of {tuple(EXAM_PROFILES)})")
+    return tuple(LADDER_BY_ID[sid] for sid in prof["sub_ids"])
+
 SUB_COLORS: dict[str, str] = {
     "basic_short_chat": "#94a3b8",
     "basic_batch_decode": "#64748b",

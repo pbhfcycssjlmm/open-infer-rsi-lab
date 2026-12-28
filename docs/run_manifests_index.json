@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 78,
+  "run_count": 80,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -2465,8 +2465,32 @@
       "wall_time_s": 176.05,
       "total_errors": 0,
       "notes": "A5 v0.36.0 S21a full-opt MME-2374 lossless gate PASS (+7.47 vs same-image Stock DP=8, 2.67x faster)"
+    },
+    "a3_v21_s47_16die_12p4d_o31_swing6_c96": {
+      "run_id": "a3_v21_s47_16die_12p4d_o31_swing6_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 63.55,
+      "composite_grade": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=6, MIN_P=8, MIN_D=4, kv_lease=180) + O31(PREFILL_MTP_ATTN_ONLY=1) + #28171 PersistentTextGR(2048/1024) + MBT=8192 + EC(2GB) + Auto-SJF + TPOT_DONOR(0.55)",
+      "notes": "Atlas A3 8-card 16-die S47 12P+4D SWING=6 + O31 c=96 (4896/4896 0-err, +19.6GiB KV, corroborates S44)"
+    },
+    "h800_v21_h1_repro_5p3d_c64": {
+      "run_id": "h800_v21_h1_repro_5p3d_c64",
+      "hardware_profile": "nvidia_h800_141g_8die_5p3d",
+      "script_id": "h800_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 83.35,
+      "composite_grade": "A",
+      "total_requests": 3264,
+      "total_errors": 0,
+      "topology": "8-Card H800 5P+3D NixlConnector (Single-Arm Cold-Boot Isolated @ c=64, full 3 rounds, #1191)",
+      "notes": "NVIDIA H800 5P+3D clean single-arm cold-boot baseline @ c=64 (3264/3264 0-err; 91.45 S on 7-scenario qwen4_multimodal_online exam)"
     }
   },
-  "count": 45,
-  "updated_at_utc": "2026-12-25T08:41:38Z"
+  "count": 80,
+  "updated_at_utc": "2026-12-28T07:53:33Z"
 }
