@@ -153,6 +153,48 @@ class TestSelfAudit(unittest.TestCase):
             self.assertIn("TASKTREE_VERSION_MISMATCH", rcodes)
             self.assertIn("TASKTREE_TESTS_MISSING", rcodes)
 
+    def test_audit_tasktree_health_orphan_active_task(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tree_file = Path(td) / "tree.json"
+            tree_file.write_text(
+                json.dumps({
+                    "active_node_id": "T-10",
+                    "focus_stack": [{"node_id": "T-10"}],
+                    "nodes": {
+                        "T-1": {"status": "in_progress", "parent_id": None, "async_handles": []},
+                        "T-10": {
+                            "status": "in_progress",
+                            "parent_id": "T-1",
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-live", "kind": "pr", "status": "running"}],
+                        },
+                        "T-11": {
+                            "status": "in_progress",
+                            "parent_id": "T-1",
+                            "updated_at": "2020-01-01T00:00:00Z",
+                            "async_handles": [{"handle_id": "h-done", "kind": "experiment", "status": "done"}],
+                        },
+                        "T-12": {
+                            "status": "in_progress",
+                            "parent_id": "T-1",
+                            "updated_at": "2099-01-01T00:00:00Z",
+                            "async_handles": [],
+                        },
+                    },
+                    "human_inbox": [],
+                }),
+                encoding="utf-8",
+            )
+            findings = audit_tasktree_health(tree_file, orphan_minutes=30.0)
+            orphans = [f for f in findings if f["code"] == "ORPHAN_ACTIVE_TASK"]
+            titles = " | ".join(f["title"] for f in orphans)
+            self.assertEqual(len(orphans), 2)
+            self.assertIn("T-11", titles)
+            self.assertIn("stale", titles)
+            self.assertIn("T-12", titles)
+            self.assertNotIn("'T-1'", titles)
+            self.assertNotIn("T-10", titles)
+
 
 if __name__ == "__main__":
     unittest.main()

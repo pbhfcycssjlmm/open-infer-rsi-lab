@@ -143,7 +143,9 @@ def audit_repo_hygiene(repo_root: Path) -> list[dict[str, str]]:
     return findings
 
 
-def audit_tasktree_health(tree_path: Path, *, max_handle_age_hours: float = 6.0) -> list[dict[str, str]]:
+def audit_tasktree_health(
+    tree_path: Path, *, max_handle_age_hours: float = 6.0, orphan_minutes: float = 30.0
+) -> list[dict[str, str]]:
     """Audit a Task-Tree JSON document for collaboration/state-drift defects (zero external deps)."""
     if not tree_path.is_file():
         return []
@@ -185,11 +187,15 @@ def audit_tasktree_health(tree_path: Path, *, max_handle_age_hours: float = 6.0)
             ))
 
     now_dt = dt.datetime.now(dt.timezone.utc)
+    parent_ids = {str(n.get("parent_id")) for n in nodes.values() if isinstance(n, dict) and n.get("parent_id")}
     for nid, node in sorted(nodes.items()):
         if not isinstance(node, dict):
             continue
         st = str(node.get("status", ""))
-        for h in node.get("async_handles") or []:
+        handles = node.get("async_handles") or []
+        for h in handles:
+            if not isinstance(h, dict):
+                continue
             hst = str(h.get("status", ""))
             if hst not in ("running", "waiting"):
                 continue
@@ -215,6 +221,24 @@ def audit_tasktree_health(tree_path: Path, *, max_handle_age_hours: float = 6.0)
                         ))
                 except ValueError:
                     pass
+        if st == "in_progress" and nid not in parent_ids:
+            has_running = any(isinstance(h, dict) and str(h.get("status", "")) == "running" for h in handles)
+            if not has_running:
+                stale_suffix = ""
+                if node.get("updated_at"):
+                    try:
+                        ut = dt.datetime.fromisoformat(str(node["updated_at"]).replace("Z", "+00:00"))
+                        age_min = max(0.0, (now_dt - ut).total_seconds() / 60.0)
+                        if orphan_minutes >= 0 and age_min >= orphan_minutes:
+                            stale_suffix = f" (stale {age_min:.0f}m)"
+                    except ValueError:
+                        pass
+                findings.append(_finding(
+                    "should_fix",
+                    "ORPHAN_ACTIVE_TASK",
+                    f"Orphan active leaf '{nid}' has no running handle{stale_suffix}",
+                    f"Leaf '{nid}' is in_progress without a running handle; claim via `tt claim` or mark `paused`/`done`.",
+                ))
 
     for note in doc.get("human_inbox") or []:
         if not str(note.get("text") or "").strip():
