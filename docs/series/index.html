@@ -22,32 +22,36 @@
   <article>
     <div class="prose">
       <h1 class="doc-title">初心、成绩与未来计划</h1>
-      <p class="doc-lead">我们为什么做大模型推理优化，三个阶段一路拿到哪些真成绩、哪些底层 PR 支撑了这些成绩，还有哪些坦诚不足，以及下一阶段想和大家一起做成什么。</p>
+      <p class="doc-lead">结论先行：在统一严苛商业考卷（CC-Bench v2.1）下，我方全栈软件优化将昇腾推理云服务综合能力推升至社区原生基线的 <strong>2.86×–2.90×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡对齐下，<strong>Atlas A5 单卡承载反超 H800</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die）以 249–381 W/卡功耗在多模态（+14.8%）与潮汐场景（+14.5%）双双反超 H800</strong>。</p>
       <div class="doc-meta">
         <span>更新日期：2026-12-28</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
-        <span>系列定位：总入口篇（先看综合总榜，再拆解三阶段演进）</span>
+        <span>写作原则：金字塔结构 · 一点只说一次 · 图表与文字零复述</span>
       </div>
 
       <div class="authorship-note">
-        <strong>写作与审核声明：</strong>本系列文章的核心思想、演进脉络、边界反思与取舍判断均由人亲笔确立；具体实验数据核对、图表绘制与仓库链接索引由 Agent 辅助补全；最终对外发出前已由人从头至尾完整审读一遍。本篇面向人类读者，不堆砌底层命令行与算子代码——如需源码、复现脚本与完整实测日志，请前往 <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
+        <strong>审核与索引声明：</strong>核心观点、业务取舍与边界反思由人确立并通读审核，实测核对与图表渲染由 Agent 辅助。源码、命令行复现与完整日志见 <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
       </div>
 
-      <h2>写在前面：我们的初心、对外窗口与三阶段演进总览</h2>
-      <p>把所有工作压缩成一句话，我们的初心很朴素：<strong>做出真正高质量的大模型推理云服务</strong>。客户为云推理买单时关心的从来不是孤立的单卡离线跑分，而是四件接地气的事：<strong>高峰期首字不超时、吐字节奏不抖动、任何优化绝不悄悄伤精度、以及同样一笔电费和算力预算下能稳稳多扛几倍真实用户</strong>。</p>
-      <p>因此，这篇《初心》同时承担着<strong>面向客户与开源社区的双面公开窗口</strong>：我们把<strong>社区最新稳态基础镜像的原生表现</strong>透明摆在起跑线（第 1 步），再一阶一阶严格展示我们额外研发的每一层能力带来多少真实附加提升——<strong>让客户一眼看见选择我们云服务的确定性红利，也让开源社区 Maintainer 直接看到每个 PR 在真实 8 场景端到端榜单上的含金量，从而更愿意合入我们的代码</strong>；一旦社区新镜像迭代或我们的 PR 合入主线，我们立刻按「混部 → PD 分离 → 淘汰过时优化 → 新一轮摸高」刷新基线，让性能水位真正水涨船高。</p>
-      <p>围绕这套理念，我们的研发走过三个递进阶段：<strong>第一阶段</strong>在社区主线之上打牢通用单机算子与原生图底座；<strong>第二阶段</strong>面向通用商业云价值，依托阶段一底座攻克 PD 分离、跨机路由与潮汐弹性；<strong>第三阶段</strong>进一步走进智能驾驶与智能座舱的多模态严苛场景，完成前缀卫生、视觉缓存、百万窗防头阻与零幻觉车控。下面先用一张统一考卷的综合总榜鸟瞰三阶段演进全貌，再由三章逐层拆解。</p>
+      <h2>一、为什么做与怎么考：业务选型决定 Benchmark 与技术路线</h2>
+      <p>我们的初心只有一句：<strong>做出让客户按真实体验买单的高质量大模型推理云服务</strong>——高峰不超时、吐字不抖动、精度零暗损、同预算多扛数倍并发。围绕这一目标，三个前置决定统领全文：</p>
+      <ul>
+        <li><strong>首发模型定位（业务决定研发重心）</strong>：首发 <code>Qwen4-35B-A3B</code>（35B/3B 激活 + 原生多模态 + 混合 GDN/QSA）瞄准<strong>高性价比多模态交互（智驾/座舱视觉）、极低时延在线对话、长文档 RAG 与潮汐云服务</strong>。它<strong>不是</strong>旗舰重型 Coding 模型（重型代码规划由超大推理模型承接），但考卷保留 <code>adv_code_agent</code> 守住多轮交互与前缀复用底线，且整套底层架构与路由可直接平移至后续 Coding 旗舰模型。</li>
+        <li><strong>统一考卷与物理卡对齐</strong>：<code>CC-Bench v2.1</code> 采用逐轮冷隔离盐值与同一纯 Rust 路由器，全硬件共用同一冻结 SLA 门限，按 <strong>60% SLA 达标（体验底线）· 25% 单物理卡有效承载（拒刷超 SLA 吞吐）· 15% 物理能效（tok/MW）</strong>计分；所有跨机型对比均按真实物理卡数对齐（<code>1×H800</code> vs <code>1×A5</code> vs <code>1×A3[双 Die]</code>）。</li>
+        <li><strong>透明基线与三阶段递进</strong>：每条纵比阶梯均把社区最新稳态基线放第 1 步，上游发版或合入 PR 即重测并淘汰过时方案。全文按<strong>单机底座 → PD 分离集群 → 智能座舱多模态</strong>三层金字塔展开，先看全景动态总榜。</li>
+      </ul>
     </div>
 
     <div class="wide">
       <figure class="figure-box" id="fig4-box">
         <div class="figure-head">
-          <div class="figure-title">图 1 · 全景总览：CC-Bench v2.1 综合服务能力动态榜（纯 Rust 同二进制零混杂三硬件实测）</div>
+          <div class="figure-title">图 1 · 全景总览：CC-Bench v2.1 综合服务能力动态榜（真 8 卡跨机型 × 单机型全阶纵比）</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
-              <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型总榜（各机型最优）</button>
+              <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型总榜（真 8 卡）</button>
               <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · v0.35rc 八阶</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 新镜像四阶</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 四阶</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die)</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 九臂</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 六阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 vs PD</button>
@@ -58,18 +62,18 @@
           <span class="sc-biz-label">机型组合对比（可多选）：</span>
           <button type="button" class="sc-hw-chip sc-hw-all active" data-sc-hw="all" aria-pressed="true">全机型对比</button>
           <button type="button" class="sc-hw-chip active" data-sc-hw="atlas_a5_950dt_8die" aria-pressed="true"><span class="sc-chk">✓</span>Atlas A5 (950DT)</button>
-          <button type="button" class="sc-hw-chip active" data-sc-hw="atlas_a3_910c_8die" aria-pressed="true"><span class="sc-chk">✓</span>Atlas A3 (910C)</button>
+          <button type="button" class="sc-hw-chip active" data-sc-hw="atlas_a3_910c_16die" aria-pressed="true"><span class="sc-chk">✓</span>Atlas A3 (真 8 卡 16 Die)</button>
           <button type="button" class="sc-hw-chip active" data-sc-hw="nvidia_h800_141g_8die" aria-pressed="true"><span class="sc-chk">✓</span>NVIDIA H800 (141GB)</button>
           <span class="sc-combo-hint" id="sc-combo-hint">默认全机型三方对比 · 点击任意机型自由组合（动态同口径重算）</span>
         </div>
         <div class="sc-biz-bar" aria-label="商业估值视角与统一标准在线评分口径">
           <div class="sc-biz-group" id="sc-val-toggle" role="group" aria-label="切换纯性能或单位成本性价比视角">
             <span class="sc-biz-label">对比视角：</span>
-            <button type="button" class="sc-val-btn active" data-sc-val="perf">绝对性能榜（单卡）</button>
+            <button type="button" class="sc-val-btn active" data-sc-val="perf">绝对性能榜（单物理卡）</button>
             <button type="button" class="sc-val-btn" data-sc-val="tco">商业性价比榜（单位 TCO）</button>
           </div>
           <div class="sc-biz-group" aria-label="统一标准在线评分权重">
-            <span class="sc-biz-label">统一评分口径（标准在线）：<strong>60% SLA 达标 · 25% 有效承载 · 15% 物理能效</strong></span>
+            <span class="sc-biz-label">标准在线权重：<strong>60% SLA · 25% 有效承载 · 15% 物理能效</strong>（S≥90 A≥80 B≥70 C≥55）</span>
           </div>
         </div>
         <div class="sc-tco-panel" id="sc-tco-panel" aria-label="硬件相对单价自定义滑块">
@@ -84,13 +88,13 @@
             <span class="sc-tco-val" id="tco-a5-v">0.55×</span>
           </div>
           <div class="sc-tco-item">
-            <label for="tco-a3">Atlas A3 (910C)</label>
+            <label for="tco-a3">Atlas A3 (910C 双Die卡)</label>
             <input type="range" id="tco-a3" min="0.15" max="1.20" step="0.05" value="0.35">
             <span class="sc-tco-val" id="tco-a3-v">0.35×</span>
           </div>
           <button type="button" class="sc-tco-reset" id="sc-tco-reset">重置默认比价</button>
           <div class="sc-tco-note">
-            <strong>透明 TCO 口径：</strong>吞吐维度按 <code>每单位算力成本有效吞吐 = 单卡 SLA 达标 QPS / 相对单价系数</code> 动态归一化（同硬件纵比完全不受单价影响；跨硬件横比可自由拖动滑块填入你的真实采购/云租单价实时重算）。
+            <strong>TCO 口径：</strong>吞吐维度按 <code>单物理卡有效 QPS / 相对单价系数</code> 动态归一化，可拖动滑块代入真实采购价实时重算。
           </div>
         </div>
         <div class="scope-note" id="fig4-scope"></div>
@@ -98,7 +102,7 @@
 
         <div class="sc-bar-wrap">
           <div class="sc-bar-label">
-            <span>综合服务能力动态榜（每段色块宽 = 子集难度加权得分贡献，点击横条查看多维细项）</span>
+            <span>综合服务能力动态榜（色块宽 = 子集难度加权贡献，点击横条查看多维明细）</span>
             <span class="sc-total" id="sc-total"></span>
           </div>
           <div class="sc-lb-list" id="sc-lb-list"></div>
@@ -112,69 +116,43 @@
         </div>
         <div class="sc-legend" id="sc-legend"></div>
         <div class="sc-tiers" id="sc-tiers"></div>
-
         <div class="tbl-wrap" style="margin:14px 0 8px"><table id="sc-dim-tbl"></table></div>
         <div class="tbl-wrap" style="margin:10px 0 8px"><table id="sc-sub-tbl" class="sc-sub-tbl"></table></div>
-
         <div class="run-id-strip" id="fig4-runs">
           <span>CC-Bench v2.1 实机溯源 Run-Manifest（Gate 10 机械校验）：</span>
           <span class="run-pill" data-run-id="a5_v21_s1_dp8_stock_c96">a5_v21_s1_dp8_stock_c96</span>
-          <span class="run-pill" data-run-id="a5_v21_s2_5p3d_stock_rust_stock_c96_v2">a5_v21_s2_5p3d_stock_rust_stock_c96_v2</span>
-          <span class="run-pill" data-run-id="a5_v21_s3_5p3d_opt_rust_stock_c96">a5_v21_s3_5p3d_opt_rust_stock_c96</span>
-          <span class="run-pill" data-run-id="a5_v21_s4_5p3d_rust_srbring_c96_v2">a5_v21_s4_5p3d_rust_srbring_c96_v2</span>
           <span class="run-pill" data-run-id="a5_v21_s5_v5_5p3d_tidal_zipf033_c96">a5_v21_s5_v5_5p3d_tidal_zipf033_c96</span>
           <span class="run-pill" data-run-id="a5_v21_s18_main036_dp8_stock_c96">a5_v21_s18_main036_dp8_stock_c96</span>
-          <span class="run-pill" data-run-id="a5_v21_s20_main036_fullopt_fasttidal_c112">a5_v21_s20_main036_fullopt_fasttidal_c112</span>
-          <span class="run-pill" data-run-id="a5_v21_s21b_main036_pr28296_ngex_c112">a5_v21_s21b_main036_pr28296_ngex_c112</span>
           <span class="run-pill" data-run-id="a5_v21_s21a_main036_fullopt_pr28296_c112">a5_v21_s21a_main036_fullopt_pr28296_c112</span>
-          <span class="run-pill" data-run-id="a3_v21_s1_c48">a3_v21_s1_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s2_c48">a3_v21_s2_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s3_c48">a3_v21_s3_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s4_c48">a3_v21_s4_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s5_v5_c48_adaptive_rev">a3_v21_s5_v5_c48_adaptive_rev</span>
+          <span class="run-pill" data-run-id="a5_v21_s25_main036_pr28296_mme2374">a5_v21_s25_main036_pr28296_mme2374</span>
+          <span class="run-pill" data-run-id="a3_v21_s43_16die_10p6d_c96">a3_v21_s43_16die_10p6d_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s44_16die_12p4d_swing6_c96">a3_v21_s44_16die_12p4d_swing6_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s45_16die_12p4d_swing6_c112">a3_v21_s45_16die_12p4d_swing6_c112</span>
+          <span class="run-pill" data-run-id="a3_v21_s46_16die_1227_pr28296_12p4d_c96">a3_v21_s46_16die_1227_pr28296_12p4d_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s30_s25_hcpers1024_c48">a3_v21_s30_s25_hcpers1024_c48</span>
           <span class="run-pill" data-run-id="a3_v21_s37_1227img_qsameta_pr28296_o31_hcpers2048_c48">a3_v21_s37_1227img_qsameta_pr28296_o31_hcpers2048_c48</span>
-          <span class="run-pill" data-run-id="a3_v21_s1_dp8_stock_c64">a3_v21_s1_dp8_stock_c64</span>
-          <span class="run-pill" data-run-id="a3_v21_s2_5p3d_stock_rust_stock_c64">a3_v21_s2_5p3d_stock_rust_stock_c64</span>
-          <span class="run-pill" data-run-id="a3_v21_s3_5p3d_opt_rust_stock_c64">a3_v21_s3_5p3d_opt_rust_stock_c64</span>
-          <span class="run-pill" data-run-id="a3_v21_s4_5p3d_rust_srbring_c64">a3_v21_s4_5p3d_rust_srbring_c64</span>
-          <span class="run-pill" data-run-id="a3_v21_s5_v5_c64_slack5_sustain8">a3_v21_s5_v5_c64_slack5_sustain8</span>
-          <span class="run-pill" data-run-id="h800_v21_s1_dp8_c64">h800_v21_s1_dp8_c64</span>
-          <span class="run-pill" data-run-id="h800_v21_s1_dp8_c96">h800_v21_s1_dp8_c96</span>
           <span class="run-pill" data-run-id="h800_v21_s1_dp8_c112">h800_v21_s1_dp8_c112</span>
         </div>
-
-        <figcaption class="figure-cap">
-          <strong>评分比例与背后的设计原则（全硬件统一标准在线口径，60% / 25% / 15%）：</strong>从三个正交维度综合评估云推理服务能力——<strong>① SLA 达标率（<code>60%</code>，体验底线优先）</strong>：在线 API 决定客户留存的首要指标是不超时、不卡顿、不断流，任何超 TTFT/TPOT 门限或报错请求一律判不达标，倒逼系统先守体验再谈并发；<strong>② 有效承载（<code>25%</code>，可变现容量）</strong>：只统计 SLA 达标的有效吞吐（单卡 QPS 或单位 TCO 有效 QPS），拒绝拿“超 SLA 的无效高吞吐”刷榜；<strong>③ 物理能效（<code>15%</code>，机房与电费硬约束）</strong>：按实测每兆瓦产出（<code>tok/MW</code>）衡量供电密度与长期电费。顶部仅保留<strong>「绝对性能榜 ⇄ 商业性价比榜（单位 TCO 可调单价滑块）」</strong>双视角，所有硬件共用同一把冻结门限尺子，绝不按硬件双标放水。等级带：S ≥ 90、A ≥ 80、B ≥ 70、C ≥ 55、D &lt; 55。
-        </figcaption>
       </figure>
     </div>
 
     <div class="prose">
       <div class="reflect-box">
-        <h4>如何看懂图 1 的 5 阶纯 Rust 零混杂消融因果链与商业选型结论（CC-Bench v2.1 + CC-Elasticity v1.0 实测）</h4>
+        <h4>图 1 之外的三项关键补充事实（不复述榜单内已有数字）</h4>
         <ul>
-          <li><strong>评测防污染升级（<code>CC-Bench v2.1</code>）</strong>：为彻底根除多轮前缀缓存跨轮串扰与跨语言代理运行时混杂，全量数据均升级为 <code>CC-Bench v2.1</code>（逐轮冷隔离盐值 + 全宽潮汐相变 + 同一纯 Rust 路由二进制 <code>rsi-pd-router</code> 仅切换调度策略），并在 Atlas A5、Atlas A3 与 NVIDIA 8×H800 三代硬件统一对齐 <code>CG ON + MTP=2 + max-model-len=32768</code>。</li>
-          <li><strong>同硬件纵比卖「云服务（软件红利）」与「社区新镜像抗过时证明」：步 0 社区官方基线 → 步 8 叠加与最新 <code>v0.36.0</code> 复验清晰可溯。</strong>① 在 <strong>Atlas A5 <code>v0.35.0rc1</code></strong> 上，从社区官方共址 <code>29.02 D (c=96)</code> → 原生 PD <code>69.53 C</code> → 静态 Rust <code>SR-BRing</code> <code>71.13 B</code> → 潮汐自动扩缩 <code>79.86 B</code> → 步 6 <code>EC=0 + Auto-SJF</code> <code>83.65 A (medium)</code> → <strong>步 7 <code>S13c</code>（<code>O31</code> 释放 <code>1.63GB</code> HBM + <code>FastTidal 4/4 d=24 @ c=112</code>）<code>84.02 A</code></strong> → <strong>步 8 <code>S14c (@ c=120)</code> <code>84.21 A（单卡承载 95.6 / 能效 98.9，0 错，较官方社区基线净增 +55.19 分 / 2.90×）</code></strong>；② 在社区最新主线 <strong><code>nightly-main-a5 (v0.36.0, 86f638ed2)</code></strong>（上游已吸收 <code>#26460</code>、Triton Indexer 与 <code>#28024</code>）上，点击上方<strong>「A5 · v0.36.0 新镜像四阶」</strong>可见全 0 错抗过时实证：原生 DP=8 <code>29.64 D</code> → 叠加 11 文件最小手术包（<code>#28171 + O31 + Mooncake kv_both + FastTidal</code>）<code>83.42 A (+53.78, 0 错)</code> → 叠加 <code>#28296 + ngex=true</code> <code>83.92 A</code> → <strong>单变量叠加 <code>#28296</code> QSA 原地草稿元数据刷新（<code>ngex=false</code>）达 <code>84.74 A (+1.32，较社区最新 v0.36.0 基线净增 +55.10 分 / 2.86×，全 4 臂 0 错)</code></strong>；③ 主力机型 <strong>Atlas A3 <code>c=48</code></strong> 同样 0 错从共址 <code>40.63 D</code> → <code>S9</code> <code>79.33 B</code> → <strong>步 7 <code>S26r</code>（<code>O31 + #28171 Persistent TextGR 2048/1024</code>，配套 <code>S30 81.39 A medium</code> 首例高置信度 A 级与 <code>S31</code> 全量 2,374 题 MME <code>2191.74/2800 (+0.46σ)</code> 无损认证）跃升至 <code>81.52 A</code></strong>，并在 <code>12-27</code> 新镜像 <code>S37</code> 验证 <code>#28296 + O28</code> 单变量净增 <code>+1.38 分</code>（纯解码 TPOT <code>21.9ms → 19.0ms</code>）；A3 <code>c=64</code> 满载达 <strong><code>79.01 B (medium)</code></strong>；NVIDIA 8×H800 补齐 <strong>DP=8 vs 5P+3D NixlConnector</strong> 全 8 臂 0 错实测（<code>c=64</code> 下 PD 胜共址 <code>+13.48</code> 分，高并发 <code>c=112</code> 下 DP=8 <code>83.49 A</code> 居榜首）。</li>
-          <li><strong>跨硬件横比卖「算力性价比（按物理卡数对齐 · 1×H800 vs 1×A5 vs 1×A3[双 Die 卡]）」：跨机型总榜仅展示各机型综合分最高的 0 错版本，统一采用 <code>60% SLA / 25% 单物理卡承载 / 15% 物理能效</code> 标准在线口径。</strong>① <strong>透明算法口径说明</strong>：Atlas A5 <code>S13c</code> 与 Atlas A3 <code>S26r</code> 采用我方全栈弹性 PD + Rust <code>SR-BRing</code> + <code>FastTidal</code>，NVIDIA H800 总榜入选版为综合分最高的原生 <code>DP=8 Stock @ c=112</code>（H800 同套 <code>5P+3D + Rust SR-BRing</code> 静态 PD 对照已在「H800 · DP=8 vs PD」标签页完整公开——即便同上 PD，A5 多模态仍领先 <code>2.19×</code>、长文 RAG 持平；H800 动态潮汐 <code>S5</code> 待补齐以完成 100% 同算法终极对决）；② <strong>物理卡绝对性能榜</strong>：Atlas A5 <code>S13c</code>（8 张物理卡）综合分 <strong><code>76.15 B</code></strong>，<strong>单物理卡承载（<code>85.6 A</code>）反超 H800（<code>84.9 A</code>）</strong>，多模态（<code>98.8% / 6.44 QPS/卡</code>，<code>2.65×</code> H800 混部）与潮汐（<code>49.7% / 1.19 QPS/卡 / 11.7ms TPOT</code>）大幅领先；主力机型 <strong>Atlas A3 <code>S26r</code>（实测 4 张物理卡 = 8 Die，严格按 <code>1 卡 = 2 Die</code> 折算单物理卡承载）跃升至 <code>63.89 C（SLA 71.6 / 单卡承载 43.4 / 物理能效 67.2 领先 A5 57.5）</code></strong>，在单卡功耗仅 <code>231–370 W</code> 条件下，<strong>单物理卡多模态（<code>2.77 vs 2.43 QPS/卡，1.14×</code>）与潮汐相变（<code>0.72 vs 0.62 QPS/卡，1.16×</code>）双双反超单张 H800</strong>（完整 8 卡 16 Die 整机满编实测规划中）；③ 切换至<strong>商业性价比榜（单位物理卡 TCO，支持滑块自填真实采购价）</strong>，Atlas A5 与 Atlas A3 分别领跑旗舰吞吐与普惠绿色性价比。</li>
-          <li><strong>极端弹性与高优 SLA 护航实证（<code>CC-Elasticity Bench v1.0</code>，A3 + A5 全实机 0 硬错）</strong>：① <strong>P+D 双爆秒级温备扩容（A3 4/4 PASS）</strong>：<code>4P+2D</code> + 2 卡 <code>Sleep(level=1)</code> 温备遇 2× 双爆，潮汐控制器零盲切（<code>rebind=0</code>），闭环触发 <code>POST /wake_up</code>（<code>2.79–3.13s</code>）→ 1-token 预热 → 路由 <code>/instances/add</code>（<code>1ms</code>），<strong>端到端 <code>4.547s</code> 扩至 <code>5P+3D</code></strong>，<code>912/912</code> 全 200、SLA <strong>99.12%</strong>；② <strong>过载 QoS 精准限流（A5 3/3 PASS）</strong>：2× 长文离线洪峰持续轰炸下，TPOT 感知 <code>429</code> 精准拦截 <code>567</code> 笔离线请求，高优在线业务 <strong>100.0% SLA 零违约</strong>（TTFT95 <code>961ms</code> / TPOT95 <code>16.16ms</code>）；③ <strong>3s 高频抖动防震荡</strong>：5s 持续窗 + 方向反转退避将 A3 抖动重绑由 5 次压至 <strong>0 次</strong>，A5 实现 <strong>0 次乒乓回摆</strong>。</li>
+          <li><strong>全量精度无损门禁（2,374 题 MME，<code>enable_thinking=false</code>，0 抽样）</strong>：Atlas A5 最新 <code>v0.36.0</code> 全套优化（<code>S25</code>）实测 <strong>2161.21</strong>（0 错、耗时 176s），较同镜像纯 Stock DP=8（<code>2153.74</code>，22 超时、470s）高 <strong>+7.47 分且快 2.67×</strong>，逐题 <code>parsed</code> 一致率 <strong>93.20%</strong>（门禁 ≥90%）、首三字一致率 <strong>84.57%</strong>（门禁 ≥80%）；Atlas A3 冠军栈（<code>S31</code>）实测 <strong>2191.74</strong>（相对冻结 G0 均值 <code>+0.46σ</code>，0 错）。</li>
+          <li><strong>跨机型算法口径透明披露</strong>：当前总榜中 Atlas A5 / A3 已启用全套弹性 PD + Rust <code>SR-BRing</code> + <code>FastTidal</code>，NVIDIA H800 入选版为综合分最高的原生 <code>DP=8</code>（静态 PD 对照见「H800 · DP=8 vs PD」页签）；H800 动态 PD 与 GPU 专项极限调优正在并行推进，确保异构云方案中每代硬件都发挥至物理上限。</li>
+          <li><strong>极端突发与过载弹性实证（<code>CC-Elasticity Bench v1.0</code>，全 0 硬错）</strong>：① <strong>P+D 2× 双爆温备扩容（A3）</strong>：2 卡 <code>Sleep(level=1)</code> 温备经 <code>/wake_up → 1-token 预热 → 路由挂载</code> 端到端 <strong>4.55s</strong> 无感扩至 <code>5P+3D</code>，<code>912/912</code> 全 200、SLA <strong>99.12%</strong>；② <strong>2× 洪峰精准限流（A5）</strong>：TPOT 感知 <code>429</code> 拦截 <code>567</code> 笔离线请求，高优在线 <strong>100.0% SLA</strong>（TPOT95 <code>16.16ms</code>）；③ <strong>3s 高频抖动</strong>：A3/A5 均实现 <strong>0 次</strong>无效乒乓重绑。</li>
         </ul>
       </div>
-    </div>
 
-    <div class="prose">
       <div class="stage-head">
-        <h2>第一阶段：在社区主线之上，打牢通用单机算子与原生图底座</h2>
+        <h2>第一阶段：社区主线单机算子与原生图底座</h2>
       </div>
       <div class="status-row">
-        <span class="badge badge-done">已实机验证：昇腾 Atlas A3 / A5 统一单分支（HardwareProfile）与全量 MME 无损门禁</span>
+        <span class="badge badge-done">已实机验证：MRV2 + HardwareProfile 单分支跨代统一 · 全量 MME 一票否决</span>
       </div>
-
-      <h3>我们想做什么与做了什么</h3>
-      <p>任何集群调度都建在单机引擎之上：如果静态图编译动辄卡几十秒、核心算子跑不满硬件带宽、或混合架构一上投机解码就悄悄掉精度，上层调度再漂亮也是空中楼阁。因此第一阶段我们直接立足社区主线（全面转向 MRV2 与原生 ACLGraph，跨代差异全部收口到上游标准 <code>HardwareProfile</code> 单分支），围绕真实 Profiling 暴露的物理瓶颈做可开关（opt-in）优化，并用<strong>全量 2,374 题 MME 零抽样门禁</strong>一票否决任何精度漂移——例如经 6 臂 14,244 题法医审计后，我们主动物理删除了带 -20.5 分漂移的旧标量共享门控开关，改以矢量持久化路径（<code>#28188</code>）替代。</p>
-
-      <h3>单机底座实证与对后续阶段的乘数贡献</h3>
-      <p>在 <strong>Atlas A3（910C）</strong> 上，纯原生图栈把静态图捕获耗时由 41s 缩短至 <strong>4s（10.25×）</strong>，单卡直通 1M 百万上下文，全量 MME 稳守基准均值 ±2σ 无损带（深度思考模式在 97.3% 一致性下提速 6.98×、省电 80.3%）；在 <strong>Atlas A5（950DT）</strong> 上，2D 连续突发持久算子（<code>#28171</code>）令整模型 NPU 计算耗时直降 <strong>15.2%–16.0%</strong>，QSA 多步草稿片上元数据原地刷新（<code>#28296</code>）在 MTP=2/3 双档拿到 <strong>16/16 逐字一致</strong> 与 <code>c=32</code> 吐字中位延迟 <strong>-16.41%</strong>。下表直接呈现阶段一核心 PR 的单机收益，以及它们在进入阶段二/三后对图 1 综合成绩的实际支撑作用：</p>
+      <p><strong>核心论点：</strong>上层集群调度必须建在零精度暗损、低编译延迟的单机引擎之上。我们全面面向社区 MRV2 与原生 ACLGraph，把 A2/A3/A5 跨代差异收口至上游 <code>HardwareProfile</code> 单分支，并以全量 2,374 题 MME 淘汰带漂移优化（如物理删除掉点 20.5 分的旧标量门控开关）。当单机算子逼近硬件天花板后，共址形态仍受长短互扰与单卡显存墙封顶，自然转入第二阶段 PD 分离集群。</p>
     </div>
 
     <div class="wide">
@@ -182,90 +160,69 @@
         <table>
           <thead>
             <tr>
-              <th>阶段一 · 核心社区 PR</th>
+              <th>核心社区 PR</th>
               <th>状态</th>
-              <th>单机算子 / 引擎实测贡献</th>
-              <th>对图 1 综合成绩（阶段二/三）的作用</th>
+              <th>单机算子 / 引擎实测收益</th>
+              <th>对集群综合成绩的乘数作用</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28171" target="_blank" rel="noopener">vllm-ascend#28171</a></td>
               <td><span class="badge badge-open">Open · CI 绿</span></td>
-              <td>2D 连续突发持久 Triton TextGR 算子，A5 整模型 NPU 算时 -15.2%–16.0%、高并发吞吐 +9.7%。</td>
-              <td>PD 破墙后直接压低 Decode 步长，是 7.4–8.0ms TPOT95 的核心计算底座。</td>
+              <td>2D 连续突发持久 Triton TextGR，A5 整模型算时 <strong>-15.2%–16.0%</strong>、高并发吞吐 +9.7%。</td>
+              <td>PD 破墙后直接压低 Decode 步长，支撑 7–11ms TPOT95。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28296" target="_blank" rel="noopener">vllm-ascend#28296</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26964" target="_blank" rel="noopener">#26964</a></td>
-              <td><span class="badge badge-open">关闭 #28166</span></td>
-              <td>QSA 多步草稿片上 Metadata 原地刷新（MTP=2/3 16/16 逐字一致，c=32 TPOT50 -16.41%）与本地 argmax。</td>
-              <td>消除投机解码每步 CPU-NPU 元数据往返，抬升单卡并发承载与物理能效。</td>
+              <td><span class="badge badge-open">Open · 实证</span></td>
+              <td>QSA 多步草稿片上元数据原地刷新（MTP=2/3 16/16 逐字一致，c=32 TPOT50 <strong>-16.41%</strong>）。</td>
+              <td>消除投机解码每步 CPU-NPU 往返，在最新 v0.36.0/12-27 镜像单变量再涨 +1.3 分。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28188" target="_blank" rel="noopener">vllm-ascend#28188</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/28194" target="_blank" rel="noopener">#28194</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/28220" target="_blank" rel="noopener">#28220</a></td>
               <td><span class="badge badge-open">Open · CI 绿</span></td>
-              <td>矢量持久化共享门控加法（替代掉点标量旧路径）、分块门控 RMSNorm 与 3-Tap PLE 卷积（4.47×–6.77×）。</td>
-              <td>在全量 MME 零漂移前提下削减 MoE/门控小算子启动开销，稳定低尾延。</td>
+              <td>矢量持久化共享门控加法、分块门控 RMSNorm 与 3-Tap PLE 卷积（<strong>4.47×–6.77×</strong>）。</td>
+              <td>零精度漂移前提下削减 MoE/门控小算子启动开销。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28161" target="_blank" rel="noopener">vllm-ascend#28161</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26668" target="_blank" rel="noopener">#26668</a></td>
               <td><span class="badge badge-open">Open · 实证</span></td>
-              <td>开启 A5 融合分类采样（21 档 100% 一致，最高 1.97×）与残差门控硬件对齐修复。</td>
-              <td>压低采样与动态图分发气泡，保障多并发下吐字节奏不抖动。</td>
+              <td>开启 A5 融合分类采样（21 档 100% 一致，最高 <strong>1.97×</strong>）与残差门控硬件对齐修复。</td>
+              <td>压低采样与图分发气泡，稳定多并发吐字节奏。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/26755" target="_blank" rel="noopener">vllm-ascend#26755</a> / <a href="https://github.com/vllm-project/vllm/pull/76705" target="_blank" rel="noopener">vllm#76705</a></td>
-              <td><span class="badge badge-open">Approved / CI 绿</span></td>
-              <td>消除 GDN 预填充冗余状态转置（<code>vfirst=False</code>），纯 Prefill 跳过无用 MTP 猜词校验（<code>PREFILL_MTP_KV_ONLY</code>）。</td>
-              <td>直接降低 PD 分离中纯 P 卡的 TTFT95 与显存占用，放大 Prefill 并发余量。</td>
+              <td><span class="badge badge-open">Approved / 绿</span></td>
+              <td>消除 GDN 预填充状态转置（<code>vfirst=False</code>），纯 Prefill 剪枝死 MTP 释放 <strong>1.63 GB</strong> HBM。</td>
+              <td>直接压低 PD 纯 P 卡 TTFT95 并扩容 KV Cache。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/25901" target="_blank" rel="noopener">vllm-ascend#25901</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26978" target="_blank" rel="noopener">#26978</a> / <a href="https://gitcode.com/Ascend/torchair/pull/4342" target="_blank" rel="noopener">torchair#4342</a></td>
               <td><span class="badge badge-merged">Merged / 追踪</span></td>
-              <td>修复 W4A8 MoE 非 EP 张量并行回退、统一 DFlash2 卷积与跨进程静态核缓存哈希复现。</td>
-              <td>保障多卡/多实例部署零错冷启与确定性编译缓存复用。</td>
+              <td>修复 W4A8 MoE 非 EP 回退、原生 ACLGraph 捕获 41s→<strong>4s (10.25×)</strong> 与缓存哈希复现。</td>
+              <td>保障多实例零错冷启与确定性编译缓存复用。</td>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="run-id-strip">
-        <span>阶段一单机与算子溯源 Run-Manifest（Gate 10 机械校验）：</span>
+        <span>阶段一单机溯源：</span>
         <span class="run-pill" data-run-id="a5_30_rfc28166_v2">a5_30_rfc28166_v2</span>
         <span class="run-pill" data-run-id="a5_30_rfc28166_v2_mtp3">a5_30_rfc28166_v2_mtp3</span>
       </div>
     </div>
 
     <div class="prose">
-      <div class="reflect-box">
-        <h4>阶段一的边界与演进动因</h4>
-        <p>单机算子做到极致后，我们立刻撞上了单机共址绕不开的三堵墙：长预填充阻塞短解码造成百毫秒级抖动（正如总览图 1 中共址态仅从 42.9 涨至 43.6）；多租户前缀超过单卡显存时盲路由致缓存坍塌；潮汐低谷静态进程白白烧电。由此我们自然进入第二阶段——依托阶段一底座攻克 PD 分离集群架构。</p>
-      </div>
-    </div>
-
-    <div class="prose">
       <div class="stage-head">
-        <h2>第二阶段：面向通用商业价值，在 PD 分离集群上破墙与深挖</h2>
+        <h2>第二阶段：PD 分离集群、潮汐弹性与跨厂商验证</h2>
       </div>
       <div class="status-row">
-        <span class="badge badge-done">已实机验证：昇腾 A5 8/32 卡与 A3 8/16 卡 PD 分离、53ms 零丢包热切</span>
-        <span class="badge badge-done">已实机验证：NVIDIA H800 141GB 27 轮跨厂商复测（0 错）</span>
+        <span class="badge badge-done">昇腾 A5 8/32 卡 · A3 真 8 卡 (16 Die) 97.4%–103.5% 线性扩展</span>
+        <span class="badge badge-done">NVIDIA H800 27 轮跨厂商复测（0 错）</span>
       </div>
-
-      <h3>我们想做什么与做了什么</h3>
-      <p>对外提供商业云推理服务，核心问题不再是“单卡峰值多高”，而是<strong>在严格 TTFT / TPOT SLA 红线下，每张卡、每兆瓦电费能稳扛多少真实并发用户</strong>。围绕多租户前缀坍塌、潮汐配比失衡、显存墙重算与低谷空烧四个商业痛点，我们在第一阶段底座之上构建了四项互锁的集群能力：</p>
-      <ul>
-        <li><strong>混合架构 PD 零错打通与配比帕累托标定</strong>：修通混合 Mamba/GDN 状态复制偏移与跨机 KV 拉取容错（<code>#27242/#27243/#28024</code>），并在 Atlas A5 8 卡上跨 <code>c=32/64/96</code> 完成 <code>4P+4D / 5P+3D / 6P+2D</code> 横向帕累托消融，证实 <code>4P+4D</code> 在高压潮汐遇 4P 瓶颈、<code>6P+2D</code> 在 <code>c=64</code> 遇 2D 解码饱和，从而确立 <strong><code>5P+3D</code> 为未知流量下的全并发黄金默认配比</strong>。</li>
-        <li><strong>状态非对称协同路由（<code>SR-BRing</code>，Rust 原生实现见 <code>router/src/sr_bring.rs</code>）</strong>：Prefill 侧死守前缀亲和与有界负载扇出（含 512B 共享前缀门限与在线热点自动扇出），Decode 侧直用均衡调度 <code>abc6</code> 消除无谓队列倾斜；同时在双代昇腾实机锚定了饱和拐点与纯有界负载亲和边界。</li>
-        <li><strong>原地 <code>kv_both</code> 双角色热切与两阶段优雅排空</strong>：打通双向 KV 传输后，无需冷重建即可先围栏禁新流、无锁等在途完毕、再亚毫秒切角色，支撑盘中自主潮汐补位与故障零丢包离场。</li>
-        <li><strong>二级主机内存 KV 池与秒级热休眠（<code>#27820/#27575</code>）</strong>：锁页整页拼接二级池突破单卡 HBM 墙实现最高 9× 多轮回载提速，闲时 1–3 秒热休眠释放数十 GiB 显存跑离线任务，高峰 2–5 秒满血唤醒。</li>
-      </ul>
-
-      <h3>高峰饱和压测与跨厂商实证</h3>
-      <p>除图 1 的 <code>A5 c=96/c=32</code> 与 <code>A3 c=48/c=64</code> 双代全商业子集总榜外，我们在<strong>更高并发的高峰饱和场景（<code>CC-Bench v1.1</code>，A5 <code>c=32/64/128</code> 与 A3 <code>c=32/64</code>，严守冷隔离种子与 1s 物理功耗采样）</strong>进一步拉开了架构与调度代差：A5 <code>c=128</code> 下社区共址直接崩溃、单机优化仅 0.22 QPS，而 <code>5P+3D</code> + <strong><code>SR-BRing</code> 调度</strong>达 <strong>15.61 QPS（较 <code>apc+abc6</code> 再增 +44.3%、TTFT95 降 -73.1% 至 1.96s、能效 1.24M tok/MW 增 +22.7%）</strong>，并反证其优于引擎静态 SJF（后者令长文分片饿死至 0%）；叠加 2 GiB 视觉缓存后座舱 SLA 再涨 <strong>+14pp</strong>，泊松 18 QPS 下盘中实时 <code>P→D</code> 热切仅 <strong>53 ms 且 0 丢包</strong>；在 <strong>Atlas A3（8 卡）</strong> 上，<code>CC-Bench v2</code> <code>c=48</code> 拐点与 <code>c=64</code> 满载均跑出完整四步单调递增（<code>43.8 → 83.4 → 86.5 → 88.5 A</code> 与 <code>40.2 → 75.4 → 81.1 → 82.3 A</code>，全量 0 错）。</p>
-      <p>在 <strong>NVIDIA H800 141GB（2P+2D NixlConnector，27 轮完整原始 JSON 复测、全轮 0 错）</strong> 上，同一套调度设计在满血 CUDA Graph 下同样生效：汇总 6 轮满血对照（Zipf-32 10K <code>c=64</code>），<code>sr-bring</code> 较 <code>apc+abc6</code> 有效吞吐 <strong>+32.9%（31.34 → 41.65 QPS）</strong>、TTFT95 <strong>-41.8%</strong>、TPOT95 <strong>-21.9%</strong>、能效 <strong>+26.9%</strong>；3 轮在线故障离场均在 <strong>1.4–3.0 ms</strong> 零丢包完成；并实测证伪了 H800 上 <code>MTP=2</code> 乘数假设（TPOT95 恶化 +65.7%），锁定 <strong>CUDA Graph + <code>sr-bring</code>（无 MTP）</strong> 为 H800 最优组合。</p>
-      <p class="scope-note"><strong>能效采样口径：</strong>Atlas A3 为单 NPU ID 双 Die 封装（<code>npu_id = dev // 2</code>，8 Die 对应 4 颗双芯模块，整池实测 965–1,093 W）；Atlas A5 为单 NPU ID 单 Die（8 Die 整机采样）；H800 按 4 张活跃 GPU 1s 物理功耗采样。</p>
+      <p><strong>核心论点：</strong>商业云服务的决定性杠杆在于打破单机共址墙。依托阶段一底座，我们构建了四项互锁集群能力：<strong>① 配比标定</strong>（<code>5P+3D</code> 为 8 卡通用黄金默认，16 Die 整机扩至 <code>12P+4D SWING=6 + kv_lease=180s</code>）；<strong>② 状态非对称路由</strong>（纯 Rust <code>SR-BRing</code>：Prefill 守前缀亲和与有界扇出，Decode 走均衡调度）；<strong>③ 原地 <code>kv_both</code> 双角色热切</strong>（两阶段优雅排空实现亚秒潮汐补位）；<strong>④ 二级内存 KV 池与秒级热休眠</strong>（突破单卡 HBM 墙并消除低谷空烧）。同一调度架构在 <strong>NVIDIA H800（2P+2D NixlConnector，27 轮 0 错）</strong>复测同样生效：有效吞吐 <strong>+32.9%</strong>、TTFT95 <strong>-41.8%</strong>、故障零丢包离场 <strong>1.4–3.0 ms</strong>（并实证否决 H800 上 <code>MTP=2</code>，因 TPOT 恶化 +65.7%）。</p>
     </div>
-
     <div class="wide">
       <figure class="figure-box" id="fig2-box">
         <div class="figure-head">
@@ -278,9 +235,8 @@
         <div class="figure-sub" id="fig2-sub"></div>
         <svg id="fig2-svg" viewBox="0 0 1000 356" role="img" aria-label="高峰饱和有效达标吞吐与热切实测图"></svg>
         <div class="reject-banner" id="fig2-banner"></div>
-        <div class="tbl-wrap" style="margin:14px 0 8px"><table id="cc-compare-tbl"></table></div>
         <div class="run-id-strip" id="fig2-runs">
-          <span id="fig2-runs-lbl">当前视图同源 Run-Manifest（Gate 10 机械校验）：</span>
+          <span id="fig2-runs-lbl">同源 Run-Manifest：</span>
           <span class="run-pill run-a5" data-run-id="a5_b0_stock">a5_b0_stock</span>
           <span class="run-pill run-a5" data-run-id="a5_s1_clean">a5_s1_clean</span>
           <span class="run-pill run-a5" data-run-id="a5_s2_pd_apc">a5_s2_pd_apc</span>
@@ -300,10 +256,6 @@
           <span class="run-pill" data-run-id="h800_3r_p3_control_arm1">h800_3r_p3_control_arm1</span>
           <span class="run-pill" data-run-id="h800_3r_p3_control_arm2">h800_3r_p3_control_arm2</span>
           <span class="run-pill" data-run-id="h800_3r_p3_leave_arm2">h800_3r_p3_leave_arm2</span>
-          <span class="run-pill" data-run-id="h800_3r_p0_eager_arm1">h800_3r_p0_eager_arm1</span>
-          <span class="run-pill" data-run-id="h800_3r_p0_eager_arm2">h800_3r_p0_eager_arm2</span>
-          <span class="run-pill" data-run-id="h800_3r_p2a_mtp_arm1">h800_3r_p2a_mtp_arm1</span>
-          <span class="run-pill" data-run-id="h800_3r_p2a_mtp_arm2">h800_3r_p2a_mtp_arm2</span>
         </div>
       </figure>
     </div>
@@ -313,31 +265,31 @@
         <table>
           <thead>
             <tr>
-              <th>阶段二 · 核心社区 PR / MR</th>
+              <th>阶段二 · 核心社区 PR / 工程实现</th>
               <th>状态</th>
-              <th>核心贡献与对综合成绩的支撑作用</th>
+              <th>核心贡献</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab/tree/main/router" target="_blank" rel="noopener">open-infer-rsi-lab/router (Rust)</a></td>
-              <td><span class="badge badge-done">Rust 主线 · RFC 筹备</span></td>
-              <td>纯 Rust 原生 <code>sr-bring</code> 调度与 TPOT 门控闭环自动潮汐转岗（<code>CC-Bench v2.1</code> 逐轮冷隔离零错实测：A5 <code>c=96</code> <code>82.12 A</code>、17 次零丢包实时转岗潮汐 <code>3.35×</code> 原生 PD；A3 <code>c=48</code> <code>77.51 B</code> 三项全第一、<code>c=64</code> <code>74.87 B</code> 三项全第一）；已彻底淘汰 Go 过渡代码，面向 <code>RouteServer</code> 上游 Rust 演进以中文设计 Issue / RFC 对接。</td>
+              <td><span class="badge badge-done">Rust 主线</span></td>
+              <td>纯 Rust <code>SR-BRing</code> 调度、Auto-SJF 与 TPOT 门控闭环自动潮汐转岗（17 次零丢包热切、整机 16 Die 97.4%–103.5% 线性扩展）。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/28075" target="_blank" rel="noopener">vllm-ascend#28075</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27719" target="_blank" rel="noopener">#27719</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27287" target="_blank" rel="noopener">#27287</a></td>
               <td><span class="badge badge-open">Open · CI 绿</span></td>
-              <td>在 A5（MemFabric）与 A3（Mooncake）原生打通 <code>kv_both</code> 双向角色与非对称有界负载路由原型，解锁潮汐与热切。</td>
+              <td>A5（MemFabric）与 A3（Mooncake）原生打通 <code>kv_both</code> 双角色热切与非对称有界负载原型。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27242" target="_blank" rel="noopener">vllm-ascend#27242</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27243" target="_blank" rel="noopener">#27243</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/28024" target="_blank" rel="noopener">#28024</a> / <a href="https://github.com/vllm-project/vllm/pull/75865" target="_blank" rel="noopener">vllm#75865</a></td>
               <td><span class="badge badge-open">Open</span></td>
-              <td>修复混合 Mamba 状态复制偏移、异常步泄漏与远程 KV 拉取陈旧端点故障，确保混合架构 PD 分离 0 报错运行。</td>
+              <td>修复混合 Mamba 状态复制偏移与远程 KV 拉取陈旧端点故障，保障混合架构 PD 0 错长稳。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27820" target="_blank" rel="noopener">vllm-ascend#27820</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/27575" target="_blank" rel="noopener">#27575</a> / <a href="https://github.com/vllm-project/vllm-ascend/pull/26135" target="_blank" rel="noopener">#26135</a></td>
               <td><span class="badge badge-open">Open · CI 绿</span></td>
-              <td>锁页整页拼接二级主机内存 KV 池（最高 9× 回载提速）与静态图秒级热休眠/零重编唤醒生命周期。</td>
+              <td>锁页整页拼接二级主机内存 KV 池（最高 9× 回载提速）与静态图秒级热休眠/零重编唤醒。</td>
             </tr>
           </tbody>
         </table>
@@ -349,27 +301,19 @@
         <h2>第三阶段：走向智能驾驶与智能座舱的多模态场景</h2>
       </div>
       <div class="status-row">
-        <span class="badge badge-done">已实机验证：双代昇腾公开标准基准（Auto-Bench 1.0）全达标</span>
-        <span class="badge badge-next">下一阶段计划：接入真实车企脱敏流量与高阶智驾场景</span>
+        <span class="badge badge-done">已实机验证：双代昇腾 Auto-Bench 1.0 全红线达标（16 卡车队混压 162.69 QPS，0 错）</span>
       </div>
-
-      <h3>我们想做什么与做了什么</h3>
-      <p>智能座舱与认知智驾是对推理云服务最苛刻的考场：车控指令要求亚秒首字且绝不容忍“嘴上说已打开、实际未调接口”的假执行幻觉；4–6 路 720P 环视视觉问答、整本车书直查与整日行车复盘跑在同一集群里，极易互相踩踏。我们直接把座舱多模态视觉与短长防头阻融进了图 1 的统一考卷（<code>CC-Bench v2.1</code> 逐轮冷隔离零错实测：A5 <code>c=96</code> 全栈推荐档在 <code>adv_multimodal</code> 拿 <strong>97.4 分 / 97.9% SLA</strong>、<code>high_mixed_interference</code> 拿 <strong>87.6 分 / 85.8% SLA</strong>，A3 <code>c=48</code> 拐点同样拿到 <strong>78.6 分</strong> 与 <strong>87.1 分</strong>），并在公开汽车基准上填平了车企最易踩的四个隐形坑：</p>
+      <p><strong>核心论点：</strong>智能座舱与认知智驾是 <code>Qwen4-35B-A3B</code> 的主战场——多路环视、车控亚秒响应与长日志复盘并发混跑。我们填平了车企落地最易踩的四个工程坑（具体实测红线见下图 3，正文不复述数字）：</p>
       <ul>
-        <li><strong>前缀卫生体检与对称热点扇出</strong>：将动态变化的车速、经纬度与时间戳移出系统提示词头部（多模态严格坚持“共用文本在前、动态图片在后”），避免把 90% 的共享车控工具定义缓存洗成零；双端对称扇出防止全车队共享前缀打爆单卡。</li>
-        <li><strong>统一百万（1M）上下文窗口与短长泳道隔离</strong>：按模型原生能力放开 1M 上下文，并在网关层引入短长泳道隔离，确保单车发起 512K 整日行车复盘时，同池 32 路短车控仍稳在亚秒内。</li>
-        <li><strong>车控工具调用“极速档 + 零漏调自动降级”双轨策略</strong>：避免盲目关闭深度思考导致的 36–60 例假执行幻觉，用强约束极速直出配合零漏调自动降级，兼得极速与 100% 零幻觉。</li>
-        <li><strong>跨三代模型谱系的车队分级选型实证</strong>：在昇腾双代实机同步验证 35B 混合快轨与 552B / 744B 旗舰模型，明确“快轨扛 90% 高频交互、旗舰承接复杂规划”的分级标尺。</li>
+        <li><strong>前缀卫生体检与对称热点扇出</strong>：将动态车速/经纬度/时间戳移至提示词尾部（多模态严守“共用文本在前、动态图片在后”），防止共享前缀缓存归零并避免全车队打爆单卡。</li>
+        <li><strong>统一 1M 窗口与短长泳道隔离</strong>：放开原生 1M 上下文并在网关层隔离 512K 行车复盘与高频短车控，消除巨请求队头阻塞。</li>
+        <li><strong>车控工具调用“极速直出 + 零漏调自动降级”</strong>：杜绝盲目关闭思考导致的“口头说已打开、实际未调接口”假执行幻觉，兼得低时延与 100% 零幻觉。</li>
+        <li><strong>车队分级选型标尺</strong>：同步验证 35B 混合快轨与 552B/744B 旗舰模型，确立“35B 快轨扛 90% 高频多模态交互、旗舰承接重型规划”的成本最优架构。</li>
       </ul>
-
-      <h3>综合成绩表现</h3>
-      <p>在双代昇腾（Atlas A3 16 卡与 Atlas A5 8/16 卡）公开座舱基准上，四大核心体验红线全部 0 错达标：6 路 720P 环视首字由 A3 的 831.6ms 跃至 A5 的 <strong>206.8ms（快 4.02×）</strong>；4K 车控前缀卫生治理立降 <strong>6.76× 尾延（1,753 → 259ms）</strong>；统一 1M 窗口混压 512K 巨请求时 A5 短流 P95 稳在 <strong>931.4ms 亚秒内</strong>；200 题车控 FC 双代均达 <strong>200/200（100.0%，0 幻觉）</strong>；16 卡全真车队混合并发达 <strong>162.69 QPS（0 错）</strong>。</p>
     </div>
-
     <div class="wide">
       <figure class="figure-box">
-        <div class="figure-title">图 3 · 智能座舱核心体验红线实机对照（Atlas A3 16卡 vs Atlas A5 8/16卡）</div>
-        <div class="figure-sub">覆盖车企落地最敏感的四大硬指标：多路环视首字、前缀卫生尾延、512K 混压抗头阻、以及 200 题车控零幻觉达标率（全部真机 0 错采集）。</div>
+        <div class="figure-title">图 3 · 智能座舱四大核心体验红线实机对照（Atlas A3 16 卡 vs Atlas A5 8/16 卡 · 全 0 错）</div>
         <svg viewBox="0 0 980 280" role="img" aria-label="智能座舱四维核心指标实机对照图">
           <rect x="0" y="0" width="980" height="280" fill="#ffffff"/>
           <rect x="16" y="18" width="224" height="244" rx="8" fill="#faf9f6" stroke="#e4e1d8"/>
@@ -416,7 +360,6 @@
           <text x="752" y="216" font-size="12.5" font-weight="700" fill="#0f766e">200 / 200 (100.0%, 0 幻觉)</text>
           <text x="752" y="238" font-size="11" fill="#0f766e">较纯思考档降延 55% · 双代通达</text>
         </svg>
-        <figcaption class="figure-cap">注：以上全部为昇腾 A3 / A5 公开基准实机数据；此外 16 卡跨机全真车队混合并发实测达到 162.69 QPS（0 错）。</figcaption>
       </figure>
     </div>
 
@@ -427,29 +370,29 @@
             <tr>
               <th>阶段三 · 核心社区 PR 与开源基建</th>
               <th>状态</th>
-              <th>核心贡献与对多模态/座舱体验的支撑</th>
+              <th>核心贡献</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm/pull/77194" target="_blank" rel="noopener">vllm#77194</a> / <a href="https://github.com/vllm-project/vllm/pull/75955" target="_blank" rel="noopener">vllm#75955</a></td>
-              <td><span class="badge badge-open">Approved / CI 绿</span></td>
+              <td><span class="badge badge-open">Approved / 绿</span></td>
               <td>修复多卡多图预算排序非确定性，并在启动期自动拦截缺失思考分析器导致的车控静默漏调。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/InferMatrixLab/InferRSI/pull/1507" target="_blank" rel="noopener">InferRSI#1507</a> / <a href="https://github.com/InferMatrixLab/InferRSI/pull/1513" target="_blank" rel="noopener">#1513</a></td>
-              <td><span class="badge badge-merged">已合入 Merged</span></td>
-              <td>补齐昇腾 PD 评测基线与六维集群遥测及物理功耗采集，打通透明可复现评测链路。</td>
+              <td><span class="badge badge-merged">Merged</span></td>
+              <td>补齐昇腾 PD 评测基线与六维集群遥测及物理功耗采集。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/pull/27238" target="_blank" rel="noopener">vllm-ascend#27238</a> / <a href="https://github.com/Ascend/mstt/pull/1" target="_blank" rel="noopener">Ascend/mstt#1</a></td>
               <td><span class="badge badge-open">Open · CI 绿</span></td>
-              <td>修复混合架构投机校验缓存挂载，并补齐昇腾静态图栈追踪回退。</td>
+              <td>修复混合架构投机校验缓存挂载与静态图栈追踪回退。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">open-infer-rsi-lab</a></td>
-              <td><span class="badge badge-done">开源持续更新</span></td>
-              <td>开源 CC-Bench v2 评分体系、Auto-Bench 1.0 座舱双轨基准、前缀卫生体检与 1M 泳道隔离参考实现。</td>
+              <td><span class="badge badge-done">持续更新</span></td>
+              <td>开源 CC-Bench v2.1、Auto-Bench 1.0、前缀卫生体检与 1M 泳道隔离参考实现。</td>
             </tr>
           </tbody>
         </table>
@@ -458,28 +401,32 @@
 
     <div class="prose">
       <div class="reflect-box">
-        <h4>坦诚不足与下一阶段愿景</h4>
-        <p>我们很清楚，目前拿到的还只是公开考卷与 8–32 卡规模的实机答卷，距离规模化量产仍有三段路：<strong>缺少大规模脱敏的真实车企线上车队流量</strong>；引擎、网关与评测还停留在工程形态，需进一步沉淀为<strong>声明式 SLA 自动选型与自愈的云产品形态</strong>；以及<strong>百卡、千卡异构大集群（昇腾 A3/A5 与 NVIDIA GPU 并行演进）的长周期运营锤炼</strong>。我们非常欢迎手握真实业务场景的伙伴、社区开发者与 Agent 优化同行一起联合实证。</p>
+        <h4>坦诚不足与下一阶段计划（3 条硬目标）</h4>
+        <ul>
+          <li><strong>真实业务闭环</strong>：接入车企脱敏线上流量与更多多模态/极低时延真实场景，检验公开考卷之外的长尾边界；</li>
+          <li><strong>异构算力各自摸顶与统一调度</strong>：并行把 NVIDIA H800、Atlas A5、Atlas A3 各自推至物理极限（含吸收 <code>npugraph_ex</code> 融合优势并反哺社区），形成百卡/千卡异构云的声明式 SLA 自动选型与自愈产品；</li>
+          <li><strong>多模型无缝复用</strong>：在 <code>Qwen4-35B-A3B</code> 饱和交付后，将整套方法论直接复用到重型 Coding / 推理旗舰模型。</li>
+        </ul>
       </div>
 
       <div class="agent-callout">
-        <strong>致读者与你的 Agent：</strong>所有最新实测数据、源码、负结果排雷与复现入口都会第一时间同步至核心 GitHub 仓库，欢迎加入上游信息源持续跟踪。延伸阅读：<a href="architecture-and-values.html">技术演进架构与研发价值观</a> · <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
+        延伸阅读：<a href="architecture-and-values.html">技术演进架构与研发价值观</a> · <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
       </div>
     </div>
   </article>
 </main>
 
 <footer class="site-footer">
-  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-25）</span>
-  <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
+  <span>高质量大模型推理云服务 · 公开演进系列（2026-12-28）</span>
+  <span>核心观点由人确立并审核 · 实测核对与渲染由 Agent 辅助</span>
 </footer>
 <script src="scorecard_data.js"></script>
 <script>
 (function(){
   const DATA = {
     a5: {
-      sub2: 'Atlas A5（8 卡 · 镜像 <code>648228eb5ba7</code> · 单分支 · 冷隔离种子 <code>20261224+c</code> · 全程 0 错，除 Stock c=128 崩溃）：左图对比共址、PD 基础路由与 RouteServer V6 随并发的有效达标吞吐；右图汇总高峰能效、ECCPU 座舱增益与 53ms 零丢包热切。',
-      rejectBanner: '门禁否决与消融反例（绝不隐瞒）：  × FUSED_SHARED_GATE（全量 MME 掉 20.5 分，已物理删除）   |   × 引擎静态 SJF（c=128 跌至 7.90 QPS、Slice B 饿死至 0%，路由软快车道领先 +97.6%）',
+      sub2: 'Atlas A5（8 卡 · 冷隔离种子 · 除 Stock c=128 崩溃外全程 0 错）：左图展示随并发的有效达标吞吐曲线，右图汇总峰值、能效、视觉缓存与 53ms 零丢包热切。',
+      rejectBanner: '门禁否决与消融反例：× FUSED_SHARED_GATE（全量 MME 掉 20.5 分，已物理删除） | × 引擎静态 SJF（c=128 跌至 7.90 QPS，长文饿死至 0%）',
       concs: ['c=32', 'c=64', 'c=128'], yMax2: 18, yTicks2: [0, 4, 8, 12, 16],
       series: [
         {name:'RouteServer V6 (全栈)', color:'#0f766e', pts:[9.08, 14.12, 15.61], dx:[0, 26, 0], dy:[-10, 17, -10]},
@@ -490,20 +437,12 @@
         {k:'c=128 饱和达标吞吐', v:'15.61 QPS (+44.3%)', d:'TTFT95 7,272 → 1,957 ms (-73.1%) · 全程 0 错', c:'#0f766e'},
         {k:'物理能效 (npu-smi 1s)', v:'1.237M tok/MW (+22.7%)', d:'基础 PD 1.008M → V6 1.237M（6.06× 于单机）', c:'#163a5f'},
         {k:'ECCPU 视觉缓存 (c=64)', v:'座舱 SLA 54% → 68%', d:'真实 PNG 座舱分片 +14pp · 综合 14.58 QPS', c:'#1d4ed8'},
-        {k:'泊松 18 QPS 实时热切', v:'53 ms 零丢包 (80.5% SLA)', d:'b1 prefill→decode 在途 0 丢包（两阶段优雅排空）', c:'#0f766e'}
-      ],
-      rows: [
-        ['原生基线 (DP8 Stock)', '0.08 (3.8%)', '0.49 (14.0%)', '崩溃 (240/240)', '139.7 ms', '101.7K', '共址互扰锁死 SLA，c=128 崩溃'],
-        ['阶段一 · 单机优化 (DP8)', '0.07 (3.8%)', '0.13 (4.5%)', '0.22 (5.0%)', '217.6 ms', '204.2K', 'c=128 零错存活，但共址墙不可逾越'],
-        ['阶段二 · 底座×5P+3D (apc)', '7.52 (63.1%)', '14.64 (64.0%)', '10.82 (42.9%)', '11.2 ms', '1.008M', 'PD 分离瞬间破墙，吐字尾延降 12×'],
-        ['阶段三 · 5P+3D RS V6', '9.08 (+20.7%)', '14.12 (62.0%)', '15.61 (+44.3%)', '12.6 ms', '1.237M', 'c=128 TTFT95 -73.1%，峰值最优'],
-        ['阶段三 · RS V6 + ECCPU', '8.08 (64.4%)', '14.58 (65.0%)', '14.71 (45.0%)', '12.3 ms', '1.201M', '座舱 +14pp；泊松 80.5% SLA + 53ms 热切'],
-        ['反例 · 引擎静态 SJF', '8.58 (65.6%)', '13.58 (63.0%)', '7.90 (31.7%)', '11.1 ms', '1.003M', '反例：冷饱和饿死长文分片至 0%']
+        {k:'泊松 18 QPS 实时热切', v:'53 ms 零丢包 (80.5% SLA)', d:'b1 prefill→decode 两阶段优雅排空 0 丢包', c:'#0f766e'}
       ]
     },
     a3: {
-      sub2: 'Atlas A3（910C 空闲 8 卡 · 镜像 <code>d773baee928a</code> · 单分支 · 冷隔离种子 <code>20261224+c</code> · 全程 0 错）：左图对比共址与 5P+3D 91× 跃升；右图汇总 1.81M tok/MW 能效与未饱和小池跨代拐点。',
-      rejectBanner: '跨代物理拐点实证（诚实标注）：  未饱和冷流 5-P 小池（apc 本身 TTFT95=1.67s）预留快车道会减少冷 P 并发；Decode 侧 sr-bring 仍压低 TPOT95（25.1→24.1ms），饱和或热点洪峰再启软快车道',
+      sub2: 'Atlas A3（910C 8 Die · 冷隔离种子 · 全程 0 错）：左图展示共址到 5P+3D 91× 跃升，右图汇总物理能效与未饱和小池跨代拐点。',
+      rejectBanner: '跨代物理拐点实证：未饱和冷流 5-P 小池预留快车道会压缩冷 P 并发；Decode 侧 sr-bring 仍降 TPOT95（25.1→24.1ms），饱和/热点再启软快车道',
       concs: ['c=32', 'c=64'], yMax2: 7, yTicks2: [0, 1.5, 3, 4.5, 6],
       series: [
         {name:'5P+3D 基础路由 (apc)', color:'#0f766e', pts:[4.44, 5.46], dx:[0, 0], dy:[-10, -10]},
@@ -515,13 +454,6 @@
         {k:'首字与吐字尾延暴降', v:'TTFT95 1,673 ms (-71.5%)', d:'TPOT95 135.0 → 25.1 ms (-81.4%)', c:'#163a5f'},
         {k:'物理能效 (npu-smi 1s)', v:'1.810M tok/MW (3.41×)', d:'整池仅 1,092 W · 3.41× 于 Stock (531K)', c:'#1d4ed8'},
         {k:'跨代调度拐点定论', v:'Decode 更优 / 冷 P 勿预留', d:'sr-bring Decode 更低抖动；未饱和冷 P 选 apc', c:'#9a5b13'}
-      ],
-      rows: [
-        ['原生基线 (DP8 Stock)', '0.06 (3.3%)', '0.06 (1.9%)', '—', '135.0 ms', '531.0K', '共址长短互扰，首字 5.88s / 吐字 135ms'],
-        ['阶段一 · 单机优化 (DP8)', '0.06 (3.3%)', '0.07 (2.5%)', '—', '161.7 ms', '505.7K', '首字尾延降 16.6%，但共址墙不变'],
-        ['阶段二 · 底座×5P+3D (apc)', '4.44 (64.2%)', '5.46 (52.5%)', '—', '25.1 ms', '1.810M', 'A3 8 卡同源最优点：91× Stock、3.41× 能效'],
-        ['拐点 · 5P+3D RS V6', '3.38 (53.3%)', '3.85 (39.4%)', '—', '24.1 ms', '1.465M', 'Decode TPOT 更优，但未饱和冷 P 勿预留'],
-        ['复核 · 5P+3D 缩快道', '2.18 (34.2%)', '2.73 (28.1%)', '—', '24.2 ms', '1.348M', '二次验证：未饱和冷流小池 P 侧直用 apc 最优']
       ]
     }
   };
@@ -530,7 +462,7 @@
     document.querySelectorAll('.hw-btn').forEach(b=>b.classList.toggle('active', b.dataset.hw===hw));
     document.getElementById('fig2-sub').innerHTML = d.sub2;
     document.getElementById('fig2-banner').textContent = d.rejectBanner;
-    document.getElementById('fig2-runs-lbl').textContent = (hw==='a5' ? 'Atlas A5' : 'Atlas A3') + ' 同源 Run-Manifest（Gate 10 机械校验）：';
+    document.getElementById('fig2-runs-lbl').textContent = (hw==='a5' ? 'Atlas A5' : 'Atlas A3') + ' 同源 Run-Manifest：';
     document.querySelectorAll('.run-a5').forEach(el=>el.classList.toggle('run-group-hidden', hw!=='a5'));
     document.querySelectorAll('.run-a3').forEach(el=>el.classList.toggle('run-group-hidden', hw!=='a3'));
     const w2=1000, h2=356, lpL=56, lpR=536, lpT=60, lpB=306, lpw=lpR-lpL, lph=lpB-lpT;
@@ -568,9 +500,6 @@
       s2 += `<text x="580" y="${y+59}" font-size="11" fill="#3d434f">${cd.d}</text>`;
     });
     document.getElementById('fig2-svg').innerHTML = s2;
-    document.getElementById('cc-compare-tbl').innerHTML =
-      '<thead><tr><th>演进阶段</th><th style="text-align:right">c=32 达标吞吐</th><th style="text-align:right">c=64 达标吞吐</th><th style="text-align:right">c=128 达标吞吐</th><th style="text-align:right">高并发 TPOT95</th><th style="text-align:right">物理能效</th><th>结论</th></tr></thead><tbody>' +
-      d.rows.map(r=>'<tr><td><strong>'+r[0]+'</strong></td><td class="num">'+r[1]+'</td><td class="num">'+r[2]+'</td><td class="num">'+r[3]+'</td><td class="num">'+r[4]+'</td><td class="num">'+r[5]+'</td><td>'+r[6]+'</td></tr>').join('') + '</tbody>';
   }
   document.querySelectorAll('.hw-btn').forEach(b=>b.addEventListener('click', ()=>render(b.dataset.hw)));
   render('a5');
@@ -584,62 +513,51 @@
   let curLoad = (loadsWrap && loadsWrap.loads && loadsWrap.loads.all_hw) ? 'all_hw' : ((loadsWrap && loadsWrap.default_load) || 'c96');
   const getRaw = () => (loadsWrap && loadsWrap.loads[curLoad]) || rawRoot;
   if (!Array.isArray(getRaw().entries) || !getRaw().entries.length) return;
-  const ALL_HWS = ['atlas_a5_950dt_8die', 'atlas_a3_910c_8die', 'nvidia_h800_141g_8die'];
+  const ALL_HWS = ['atlas_a5_950dt_8die', 'atlas_a3_910c_16die', 'nvidia_h800_141g_8die'];
   const HW_SHORT = {
     atlas_a5_950dt_8die: 'Atlas A5 (950DT)',
+    atlas_a3_910c_16die: 'Atlas A3 (真 8 卡)',
     atlas_a3_910c_8die: 'Atlas A3 (910C)',
     nvidia_h800_141g_8die: 'NVIDIA H800'
   };
   let selectedHws = new Set(ALL_HWS);
   let curId = getRaw().entries[0].entry_id;
-  let curVal = 'perf', curSla = 'standard';
-  const defCost = { nvidia_h800_141g_8die: 1.00, atlas_a5_950dt_8die: 0.55, atlas_a3_910c_8die: 0.35 };
+  let curVal = 'perf';
+  const defCost = { nvidia_h800_141g_8die: 1.00, atlas_a5_950dt_8die: 0.55, atlas_a3_910c_16die: 0.35, atlas_a3_910c_8die: 0.35 };
   const curCost = Object.assign({}, defCost);
-  const SLA_CFG = {
-    standard: { label: '标准在线（默认 · 冻结实测）', tpotLim: null, w: { sla: 0.60, throughput: 0.25, efficiency: 0.15 } },
-    ultra_low_latency: { label: '极速交互（TPOT ≤ 15ms · 座舱/语音）', tpotLim: 15.0, w: { sla: 0.60, throughput: 0.25, efficiency: 0.15 } },
-    economy_throughput: { label: '绿色高吞吐（批量/TCO · 35/40/25）', tpotLim: null, w: { sla: 0.35, throughput: 0.40, efficiency: 0.25 } }
-  };
+  const W = { sla: 0.60, throughput: 0.25, efficiency: 0.15 };
   const gradeOf = s => s >= 90 ? 'S' : s >= 80 ? 'A' : s >= 70 ? 'B' : s >= 55 ? 'C' : 'D';
-  const tpotFac = (m, lim) => (!lim || !m.tpot_p95_ms || m.tpot_p95_ms <= lim) ? 1.0 : Math.min(1.0, Math.pow(lim / m.tpot_p95_ms, 2));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
   function computeViewEntries(raw){
-    const prof = SLA_CFG[curSla] || SLA_CFG.standard;
-    const isTco = curVal === 'tco';
-    const useCard = raw.unit_mode === 'card';
+    const isTco = curVal === 'tco', useCard = raw.unit_mode === 'card';
     const rawEntries = raw.entries || [];
-    const baseEntries = curLoad === 'all_hw'
-      ? rawEntries.filter(e => selectedHws.has(e.hardware_profile))
-      : rawEntries;
+    const baseEntries = curLoad === 'all_hw' ? rawEntries.filter(e => selectedHws.has(e.hardware_profile)) : rawEntries;
     const maxG = {}, maxE = {};
     baseEntries.forEach(e => {
       const cf = isTco ? (curCost[e.hardware_profile] || 1.0) : 1.0;
       (e.subdatasets || []).forEach(s => {
         const m = s.measured || {};
         const gBase = useCard ? (s.goodput_per_card || s.goodput_per_die || 0) : (s.goodput_per_die || 0);
-        const g = gBase * tpotFac(m, prof.tpotLim) / cf;
+        const g = gBase / cf;
         if ((maxG[s.sub_id] || 0) < g) maxG[s.sub_id] = g;
         if ((maxE[s.sub_id] || 0) < (m.tok_per_mw || 0)) maxE[s.sub_id] = (m.tok_per_mw || 0);
       });
     });
     const out = baseEntries.map(e => {
       const cf = isTco ? (curCost[e.hardware_profile] || 1.0) : 1.0;
-      const origSegs = (e.stacked_bar && e.stacked_bar.segments) || [];
-      const colMap = {}; origSegs.forEach(g => { colMap[g.sub_id] = g.color; });
+      const colMap = {}; ((e.stacked_bar && e.stacked_bar.segments) || []).forEach(g => { colMap[g.sub_id] = g.color; });
       let dsum = 0, csum = 0, wSla = 0, wThru = 0, wEff = 0, effW = 0;
       const subs = (e.subdatasets || []).map(s => {
-        const m = s.measured || {}, f = tpotFac(m, prof.tpotLim);
-        const slaS = Math.min(100, Math.max(0, (m.sla_pass_rate || 0) * f * 100));
+        const m = s.measured || {};
+        const slaS = Math.min(100, Math.max(0, (m.sla_pass_rate || 0) * 100));
         const gBase = useCard ? (s.goodput_per_card || s.goodput_per_die || 0) : (s.goodput_per_die || 0);
-        const gMetric = gBase * f / cf;
+        const gMetric = gBase / cf;
         const thruS = maxG[s.sub_id] > 0 ? Math.min(100, gMetric / maxG[s.sub_id] * 100) : 0;
         const effS = (m.tok_per_mw || 0) > 0 && maxE[s.sub_id] > 0 ? Math.min(100, m.tok_per_mw / maxE[s.sub_id] * 100) : null;
-        const w = prof.w;
-        const ws = w.sla + w.throughput + (effS !== null ? w.efficiency : 0);
-        const subS = (w.sla * slaS + w.throughput * thruS + (effS !== null ? w.efficiency * effS : 0)) / ws;
-        dsum += s.difficulty; csum += s.difficulty * subS;
-        wSla += s.difficulty * slaS; wThru += s.difficulty * thruS;
+        const ws = W.sla + W.throughput + (effS !== null ? W.efficiency : 0);
+        const subS = (W.sla * slaS + W.throughput * thruS + (effS !== null ? W.efficiency * effS : 0)) / ws;
+        dsum += s.difficulty; csum += s.difficulty * subS; wSla += s.difficulty * slaS; wThru += s.difficulty * thruS;
         if (effS !== null) { wEff += s.difficulty * effS; effW += s.difficulty; }
         return Object.assign({}, s, { _sla_view: slaS, _thru_view: thruS, _eff_view: effS, _g_metric: gMetric, sub_score: subS, grade: gradeOf(subS) });
       });
@@ -650,13 +568,13 @@
       const tiers = Object.keys(tierMap).sort().map(k => { const sc = tierMap[k].num / tierMap[k].den; return { tier_zh: tierMap[k].tier_zh, score: sc, grade: gradeOf(sc) }; });
       const slaTot = dsum > 0 ? wSla / dsum : 0, thruTot = dsum > 0 ? wThru / dsum : 0, effTot = effW > 0 ? wEff / effW : null;
       const dims = [
-        { name_zh: curSla === 'ultra_low_latency' ? '极速 SLA 达标 (≤15ms)' : 'SLA 达标率', weight: prof.w.sla, score: slaTot, grade: gradeOf(slaTot), verdict_zh: (curSla === 'ultra_low_latency' ? '按实测 TPOT95 相对 15ms 极速红线重算：' : '实测 SLA 达标：') + slaTot.toFixed(1) + ' 分。' },
-        { name_zh: isTco ? '单位 TCO 有效吞吐' : (useCard ? '单物理卡承载 (A3 1卡=2Die)' : '单 Die 并发承载'), weight: prof.w.throughput, score: thruTot, grade: gradeOf(thruTot), verdict_zh: (isTco ? '按单物理卡单价系数 ' + cf.toFixed(2) + '× 折算每单位成本有效吞吐：' : (useCard ? '按单张物理卡有效 Goodput 归一化（H800/A5 1卡=1Die，A3 1卡=2Die）：' : '按单 Die 有效 Goodput 归一化：')) + thruTot.toFixed(1) + ' 分。' },
-        { name_zh: '物理能效', weight: prof.w.efficiency, score: effTot, grade: effTot === null ? '—' : gradeOf(effTot), verdict_zh: effTot === null ? '未采集功耗' : ('按实测每兆瓦产出 tok/MW 归一化：' + effTot.toFixed(1) + ' 分。') }
+        { name_zh: 'SLA 达标率', weight: W.sla, score: slaTot, grade: gradeOf(slaTot), verdict_zh: '实测 SLA 达标：' + slaTot.toFixed(1) + ' 分。' },
+        { name_zh: isTco ? '单位 TCO 有效吞吐' : (useCard ? '单物理卡承载 (A3 1卡=2Die)' : '单 Die 并发承载'), weight: W.throughput, score: thruTot, grade: gradeOf(thruTot), verdict_zh: (isTco ? '按单卡单价系数 ' + cf.toFixed(2) + '× 折算：' : (useCard ? '按单物理卡有效 Goodput 归一化：' : '按单 Die 有效 Goodput 归一化：')) + thruTot.toFixed(1) + ' 分。' },
+        { name_zh: '物理能效', weight: W.efficiency, score: effTot, grade: effTot === null ? '—' : gradeOf(effTot), verdict_zh: effTot === null ? '未采集功耗' : ('按实测 tok/MW 归一化：' + effTot.toFixed(1) + ' 分。') }
       ];
       const bestSub = subs.reduce((a, b) => (b.sub_score > a.sub_score ? b : a), subs[0]);
       const worstSub = subs.reduce((a, b) => (b.sub_score < a.sub_score ? b : a), subs[0]);
-      const dynVerdict = '综合服务能力指数 ' + comp.toFixed(1) + ' 分（' + gradeOf(comp) + ' 级 · 总计 ' + (e.total_requests || 0) + ' 请求、报错 ' + (e.total_errors || 0) + ' 次 · 置信度 ' + (e.confidence || '—') + '）。' + (bestSub && worstSub ? ('最强子集「' + bestSub.name_zh + '」' + bestSub.sub_score.toFixed(1) + ' 分，最弱子集「' + worstSub.name_zh + '」' + worstSub.sub_score.toFixed(1) + ' 分。') : '');
+      const dynVerdict = '综合 ' + comp.toFixed(1) + ' 分（' + gradeOf(comp) + ' 级 · ' + (e.total_requests || 0) + ' 请求 / ' + (e.total_errors || 0) + ' 错）。' + (bestSub && worstSub ? ('最强「' + bestSub.name_zh + '」' + bestSub.sub_score.toFixed(1) + ' 分，最弱「' + worstSub.name_zh + '」' + worstSub.sub_score.toFixed(1) + ' 分。') : '');
       return Object.assign({}, e, { _cost_factor: cf, composite_score: comp, composite_grade: gradeOf(comp), verdict_zh: dynVerdict, subdatasets: subs, stacked_bar: { segments: segs }, tiers: tiers, dimensions: dims });
     });
     out.sort((a, b) => b.composite_score - a.composite_score);
@@ -668,110 +586,51 @@
     const h800 = list.find(e => e.hardware_profile === 'nvidia_h800_141g_8die');
     const refEntry = h800 || list[0];
     if (!refEntry) return { label: 'vs 基准', map: null };
-    const mp = {};
-    (refEntry.subdatasets || []).forEach(s => { mp[s.sub_id] = s._g_metric || 0; });
-    const label = h800 ? 'vs H800' : ('vs ' + (HW_SHORT[refEntry.hardware_profile] || '组合榜首'));
-    return { label, map: mp };
+    const mp = {}; (refEntry.subdatasets || []).forEach(s => { mp[s.sub_id] = s._g_metric || 0; });
+    return { label: h800 ? 'vs H800' : ('vs ' + (HW_SHORT[refEntry.hardware_profile] || '组合榜首')), map: mp };
   }
-
   function renderCompareMatrix(list){
-    const wrap = document.getElementById('sc-cmp-wrap');
-    const tbl = document.getElementById('sc-cmp-tbl');
-    const titleEl = document.getElementById('sc-cmp-title');
+    const wrap = document.getElementById('sc-cmp-wrap'), tbl = document.getElementById('sc-cmp-tbl'), titleEl = document.getElementById('sc-cmp-title');
     if (!wrap || !tbl) return;
-    if (curLoad !== 'all_hw' || list.length < 2) {
-      wrap.style.display = 'none';
-      return;
-    }
+    if (curLoad !== 'all_hw' || list.length < 2) { wrap.style.display = 'none'; return; }
     wrap.style.display = 'block';
-    const isTco = curVal === 'tco';
-    const gpLbl = isTco ? '每TCO QPS' : '单卡 QPS';
+    const gpLbl = curVal === 'tco' ? '每TCO QPS' : '单卡 QPS';
     const names = list.map(e => HW_SHORT[e.hardware_profile] || e.service_label).join(' vs ');
-    if (titleEl) {
-      titleEl.innerHTML = '已选机型 8 子集横向直比矩阵（' + esc(names) + '）<span>按当前组合实时同口径归一 · 绿色高亮为该行最优</span>';
-    }
+    if (titleEl) titleEl.innerHTML = '已选机型 8 子集横向直比矩阵（' + esc(names) + '）<span>实时同口径归一 · 绿色高亮为该行最优</span>';
     const subOrder = (list[0].subdatasets || []).map(s => ({ id: s.sub_id, name: s.name_zh, tier: s.tier_zh }));
-    const entryMaps = list.map(e => {
-      const m = {};
-      (e.subdatasets || []).forEach(s => { m[s.sub_id] = s; });
-      return m;
-    });
-    const head = '<thead><tr><th>商业子数据集</th>' + list.map(e =>
-      '<th style="text-align:right">' + esc(HW_SHORT[e.hardware_profile] || e.service_label) +
-      '<br><span style="font-weight:500;font-size:11px;color:var(--muted)">#' + e.rank + ' · ' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</span></th>'
-    ).join('') + '</tr></thead>';
+    const entryMaps = list.map(e => { const m = {}; (e.subdatasets || []).forEach(s => { m[s.sub_id] = s; }); return m; });
+    const head = '<thead><tr><th>商业子数据集</th>' + list.map(e => '<th style="text-align:right">' + esc(HW_SHORT[e.hardware_profile] || e.service_label) + '<br><span style="font-weight:500;font-size:11px;color:var(--muted)">#' + e.rank + ' · ' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</span></th>').join('') + '</tr></thead>';
     const rows = subOrder.map(sub => {
-      const cells = entryMaps.map(mp => mp[sub.id]);
-      const bestScore = Math.max(...cells.map(c => c ? c.sub_score : -1));
+      const cells = entryMaps.map(mp => mp[sub.id]), bestScore = Math.max(...cells.map(c => c ? c.sub_score : -1));
       return '<tr><td><strong>' + esc(sub.name) + '</strong><span class="sc-cmp-cell-sub">' + esc(sub.tier) + '</span></td>' +
         cells.map(c => {
           if (!c) return '<td class="num">—</td>';
-          const m = c.measured || {};
-          const win = Math.abs(c.sub_score - bestScore) < 0.05;
-          return '<td class="num' + (win ? ' sc-cmp-win' : '') + '"><strong>' + c.sub_score.toFixed(1) + ' (' + esc(c.grade) + ')</strong>' +
-            '<span class="sc-cmp-cell-sub">SLA ' + c._sla_view.toFixed(1) + '% · ' + c._g_metric.toFixed(2) + ' ' + gpLbl + ' · ' + (m.tpot_p95_ms || 0).toFixed(1) + 'ms</span></td>';
+          const m = c.measured || {}, win = Math.abs(c.sub_score - bestScore) < 0.05;
+          return '<td class="num' + (win ? ' sc-cmp-win' : '') + '"><strong>' + c.sub_score.toFixed(1) + ' (' + esc(c.grade) + ')</strong><span class="sc-cmp-cell-sub">SLA ' + c._sla_view.toFixed(1) + '% · ' + c._g_metric.toFixed(2) + ' ' + gpLbl + ' · ' + (m.tpot_p95_ms || 0).toFixed(1) + 'ms</span></td>';
         }).join('') + '</tr>';
     }).join('');
     const bestComp = Math.max(...list.map(e => e.composite_score));
     const sumRow = '<tr style="background:var(--surface-tint)"><td><strong>综合服务能力总分</strong><span class="sc-cmp-cell-sub">60% SLA · 25% 承载 · 15% 能效</span></td>' +
-      list.map(e => {
-        const win = Math.abs(e.composite_score - bestComp) < 0.05;
-        return '<td class="num' + (win ? ' sc-cmp-win' : '') + '"><strong>' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</strong>' +
-          '<span class="sc-cmp-cell-sub">SLA ' + e.dimensions[0].score.toFixed(1) + ' · 承载 ' + e.dimensions[1].score.toFixed(1) + ' · 能效 ' + (e.dimensions[2].score === null ? 'n/a' : e.dimensions[2].score.toFixed(1)) + '</span></td>';
-      }).join('') + '</tr>';
+      list.map(e => '<td class="num' + (Math.abs(e.composite_score - bestComp) < 0.05 ? ' sc-cmp-win' : '') + '"><strong>' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</strong><span class="sc-cmp-cell-sub">SLA ' + e.dimensions[0].score.toFixed(1) + ' · 承载 ' + e.dimensions[1].score.toFixed(1) + ' · 能效 ' + (e.dimensions[2].score === null ? 'n/a' : e.dimensions[2].score.toFixed(1)) + '</span></td>').join('') + '</tr>';
     tbl.innerHTML = head + '<tbody>' + rows + sumRow + '</tbody>';
   }
 
   function renderDetail(d, list){
     curId = d.entry_id;
-    const isTco = curVal === 'tco', prof = SLA_CFG[curSla] || SLA_CFG.standard, refInfo = cohortRefInfo(list || [d]), refMp = refInfo.map;
+    const isTco = curVal === 'tco', refInfo = cohortRefInfo(list || [d]), refMp = refInfo.map;
     document.querySelectorAll('#sc-lb-list .sc-lb-row').forEach(el => el.classList.toggle('active', el.dataset.entryId === curId));
-    document.getElementById('fig4-sub').innerHTML =
-      '当前查看：<strong>' + esc(d.service_label) + '</strong> · 硬件：<code>' + esc(d.hardware_profile) +
-      '</code>' + (d.topology ? ' · 拓扑：<code>' + esc(d.topology) + '</code>' : '') +
-      (isTco ? ' · 单价系数：<code>' + d._cost_factor.toFixed(2) + '×</code>' : '') + ' · 有效请求 ' + esc(d.total_requests) + '（0 错）';
+    document.getElementById('fig4-sub').innerHTML = '当前查看：<strong>' + esc(d.service_label) + '</strong> · 硬件：<code>' + esc(d.hardware_profile) + '</code>' + (d.topology ? ' · 拓扑：<code>' + esc(d.topology) + '</code>' : '') + (isTco ? ' · 单价系数：<code>' + d._cost_factor.toFixed(2) + '×</code>' : '') + ' · 有效请求 ' + esc(d.total_requests) + '（' + (d.total_errors || 0) + ' 错）';
     document.getElementById('sc-total').textContent = d.composite_score.toFixed(1) + ' / 100 · ' + d.composite_grade + ' 级';
-    const viewTag = (isTco ? '商业性价比(TCO)' : '绝对性能') + ' · ' + prof.label;
-    document.getElementById('sc-verdict').innerHTML =
-      '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span><span>[' + esc(viewTag) + '] ' + esc(d.verdict_zh) + '</span>';
-
-    const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
-    document.getElementById('sc-legend').innerHTML = segs.map(g =>
-      '<div class="sc-leg-item" style="gap:8px"><span class="sc-dot" style="background:' + g.color + '"></span>' +
-      '<span style="white-space:nowrap"><strong>' + esc(g.name_zh) + '</strong> · ' + esc(g.tier_zh) + '</span>' +
-      '<span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;white-space:nowrap">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>'
-    ).join('');
-
-    const tiersArr = Array.isArray(d.tiers) ? d.tiers : Object.values(d.tiers || {});
-    document.getElementById('sc-tiers').innerHTML = tiersArr.map(t =>
-      '<div class="sc-tier"><div class="sc-tier-name">' + esc(t.tier_zh) + '</div>' +
-      '<div class="sc-tier-score">' + t.score.toFixed(1) + ' <span style="font-size:12px;color:var(--muted)">' + esc(t.grade) + ' 级</span></div></div>'
-    ).join('');
-
-    const dimsArr = Array.isArray(d.dimensions) ? d.dimensions : Object.values(d.dimensions || {});
-    document.getElementById('sc-dim-tbl').innerHTML =
-      '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th><th style="text-align:right">得分</th><th style="text-align:right">等级</th><th>文字评价（基于实测数值）</th></tr></thead><tbody>' +
-      dimsArr.map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td>' +
-        '<td class="num">' + (x.weight ? (x.weight*100).toFixed(0) + '%' : '—') + '</td>' +
-        '<td class="num">' + (x.score === null ? 'n/a' : x.score.toFixed(1)) + '</td>' +
-        '<td class="num">' + esc(x.grade || '—') + '</td>' +
-        '<td class="sc-dim-verdict">' + esc(x.verdict_zh) + '</td></tr>').join('') + '</tbody>';
-
-    const gpCol = isTco ? '每TCO QPS' : '单卡 QPS';
-    document.getElementById('sc-sub-tbl').innerHTML =
-      '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA 达标</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">' + esc(refInfo.label) + '</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">子集得分</th></tr></thead><tbody>' +
+    document.getElementById('sc-verdict').innerHTML = '<span class="sc-grade">' + esc(d.composite_grade) + ' 级 · ' + d.composite_score.toFixed(1) + '</span><span>[' + (isTco ? '商业性价比 TCO' : '绝对性能') + '] ' + esc(d.verdict_zh) + '</span>';
+    const segs = (d.stacked_bar && d.stacked_bar.segments) || [];
+    document.getElementById('sc-legend').innerHTML = segs.map(g => '<div class="sc-leg-item" style="gap:8px"><span class="sc-dot" style="background:' + g.color + '"></span><span style="white-space:nowrap"><strong>' + esc(g.name_zh) + '</strong> · ' + esc(g.tier_zh) + '</span><span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;white-space:nowrap">' + g.sub_score.toFixed(1) + ' 分 · 贡献 ' + g.contribution.toFixed(2) + '</span></div>').join('');
+    document.getElementById('sc-tiers').innerHTML = (d.tiers || []).map(t => '<div class="sc-tier"><div class="sc-tier-name">' + esc(t.tier_zh) + '</div><div class="sc-tier-score">' + t.score.toFixed(1) + ' <span style="font-size:12px;color:var(--muted)">' + esc(t.grade) + ' 级</span></div></div>').join('');
+    document.getElementById('sc-dim-tbl').innerHTML = '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th><th style="text-align:right">得分</th><th style="text-align:right">等级</th><th>评价</th></tr></thead><tbody>' + (d.dimensions || []).map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td><td class="num">' + (x.weight ? (x.weight*100).toFixed(0) + '%' : '—') + '</td><td class="num">' + (x.score === null ? 'n/a' : x.score.toFixed(1)) + '</td><td class="num">' + esc(x.grade || '—') + '</td><td class="sc-dim-verdict">' + esc(x.verdict_zh) + '</td></tr>').join('') + '</tbody>';
+    const gpCol = isTco ? '每TCO QPS' : (getRaw().unit_mode === 'card' ? '单卡 QPS' : '单Die QPS');
+    document.getElementById('sc-sub-tbl').innerHTML = '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">' + esc(refInfo.label) + '</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">得分</th></tr></thead><tbody>' +
       (d.subdatasets || []).map(s => {
-        const m = s.measured || {};
-        const refV = refMp && refMp[s.sub_id] > 0 ? (s._g_metric / refMp[s.sub_id]) : null;
-        const refCell = refV === null ? '—' : ('<span class="' + (refV >= 1.0 ? 'sc-ratio-win' : 'sc-ratio-ref') + '">' + refV.toFixed(2) + '×</span>');
-        return '<tr><td><strong>' + esc(s.name_zh) + '</strong></td><td>' + esc(s.tier_zh) + '</td>' +
-          '<td class="num">' + s._sla_view.toFixed(1) + '%</td>' +
-          '<td class="num">' + s._g_metric.toFixed(2) + '</td>' +
-          '<td class="num">' + refCell + '</td>' +
-          '<td class="num">' + (m.ttft_p95_ms || 0).toFixed(0) + ' ms</td>' +
-          '<td class="num">' + (m.tpot_p95_ms || 0).toFixed(1) + ' ms</td>' +
-          '<td class="num">' + ((m.tok_per_mw || 0)/1000).toFixed(1) + 'K</td>' +
-          '<td class="num"><strong>' + s.sub_score.toFixed(1) + '</strong> (' + esc(s.grade) + ')</td></tr>';
+        const m = s.measured || {}, refV = refMp && refMp[s.sub_id] > 0 ? (s._g_metric / refMp[s.sub_id]) : null;
+        return '<tr><td><strong>' + esc(s.name_zh) + '</strong></td><td>' + esc(s.tier_zh) + '</td><td class="num">' + s._sla_view.toFixed(1) + '%</td><td class="num">' + s._g_metric.toFixed(2) + '</td><td class="num">' + (refV === null ? '—' : ('<span class="' + (refV >= 1.0 ? 'sc-ratio-win' : 'sc-ratio-ref') + '">' + refV.toFixed(2) + '×</span>')) + '</td><td class="num">' + (m.ttft_p95_ms || 0).toFixed(0) + ' ms</td><td class="num">' + (m.tpot_p95_ms || 0).toFixed(1) + ' ms</td><td class="num">' + ((m.tok_per_mw || 0)/1000).toFixed(1) + 'K</td><td class="num"><strong>' + s.sub_score.toFixed(1) + '</strong> (' + esc(s.grade) + ')</td></tr>';
       }).join('') + '</tbody>';
   }
 
@@ -783,98 +642,52 @@
     document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.classList.toggle('active', b.dataset.scLoad === curLoad));
     document.querySelectorAll('#sc-hw-toggle .sc-hw-chip').forEach(b => {
       const hw = b.dataset.scHw;
-      if (hw === 'all') {
-        b.classList.toggle('active', isAllHwSelected);
-        b.setAttribute('aria-pressed', String(isAllHwSelected));
-      } else {
-        const on = curLoad === 'all_hw' ? selectedHws.has(hw) : list.some(e => e.hardware_profile === hw);
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-pressed', String(on));
-        const chk = b.querySelector('.sc-chk');
-        if (chk) chk.textContent = on ? '✓' : '○';
+      if (hw === 'all') { b.classList.toggle('active', isAllHwSelected); b.setAttribute('aria-pressed', String(isAllHwSelected)); }
+      else {
+        const on = curLoad === 'all_hw' ? selectedHws.has(hw) : list.some(e => e.hardware_profile === hw || (hw === 'atlas_a3_910c_16die' && e.hardware_profile === 'atlas_a3_910c_8die'));
+        b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+        const chk = b.querySelector('.sc-chk'); if (chk) chk.textContent = on ? '✓' : '○';
       }
     });
     const hintEl = document.getElementById('sc-combo-hint');
-    if (hintEl) {
-      if (curLoad !== 'all_hw') {
-        hintEl.textContent = '当前为单机型阶段纵比 · 点击任意机型筹码立即返回多机型组合对比';
-      } else if (isAllHwSelected) {
-        hintEl.textContent = '当前：全机型三方对比（默认）· 点击任意机型可自由增减对比组合';
-      } else {
-        const activeNames = ALL_HWS.filter(h => selectedHws.has(h)).map(h => HW_SHORT[h]).join(' + ');
-        hintEl.textContent = '当前组合：' + activeNames + '（' + selectedHws.size + '/' + ALL_HWS.length + ' 款 · 动态同口径重算）';
-      }
-    }
+    if (hintEl) hintEl.textContent = curLoad !== 'all_hw' ? '当前为单机型阶段纵比 · 点击任意机型筹码返回多机型对比' : (isAllHwSelected ? '默认全机型三方对比 · 点击任意机型自由组合' : ('当前组合：' + ALL_HWS.filter(h => selectedHws.has(h)).map(h => HW_SHORT[h]).join(' + ') + '（动态同口径重算）'));
     document.querySelectorAll('#sc-val-toggle .sc-val-btn').forEach(b => b.classList.toggle('active', b.dataset.scVal === curVal));
-    document.querySelectorAll('#sc-sla-toggle .sc-sla-btn').forEach(b => b.classList.toggle('active', b.dataset.scSla === curSla));
     document.getElementById('sc-tco-panel').classList.toggle('open', curVal === 'tco');
     const scopeEl = document.getElementById('fig4-scope');
-    const prof = SLA_CFG[curSla] || SLA_CFG.standard;
-    const comboLabel = curLoad === 'all_hw'
-      ? (isAllHwSelected ? '全机型对比（A5 + A3 + H800）' : ('自定义组合对比（' + ALL_HWS.filter(h => selectedHws.has(h)).map(h => HW_SHORT[h]).join(' vs ') + '）'))
-      : (raw.load_label || '');
-    const modePrefix = curVal === 'tco'
-      ? ('[商业性价比 TCO：H800=' + curCost.nvidia_h800_141g_8die.toFixed(2) + '× / A5=' + curCost.atlas_a5_950dt_8die.toFixed(2) + '× / A3=' + curCost.atlas_a3_910c_8die.toFixed(2) + '× · ' + prof.label + '] ')
-      : (curSla !== 'standard' ? ('[绝对性能 · ' + prof.label + '] ') : '');
+    const comboLabel = curLoad === 'all_hw' ? (isAllHwSelected ? '全机型对比（A5 + A3 真 8 卡 + H800）' : ('组合对比（' + ALL_HWS.filter(h => selectedHws.has(h)).map(h => HW_SHORT[h]).join(' vs ') + '）')) : (raw.load_label || '');
+    const modePrefix = curVal === 'tco' ? ('[商业性价比 TCO：H800=' + curCost.nvidia_h800_141g_8die.toFixed(2) + '× / A5=' + curCost.atlas_a5_950dt_8die.toFixed(2) + '× / A3=' + curCost.atlas_a3_910c_16die.toFixed(2) + '×] ') : '';
     if (scopeEl) {
-      const dynScope = (curLoad === 'all_hw' && !isAllHwSelected)
-        ? (list.map(e => '#' + e.rank + ' ' + (HW_SHORT[e.hardware_profile] || e.service_label) + ' ' + e.composite_score.toFixed(1) + ' (' + e.composite_grade + ')').join(' vs ') +
-           ' · 已按所选机型按单物理卡（A3 1卡=2Die）实时同口径归一化；点击「全机型对比」恢复三方同台。')
-        : (raw.scope_zh || '');
+      const dynScope = (curLoad === 'all_hw' && !isAllHwSelected) ? (list.map(e => '#' + e.rank + ' ' + (HW_SHORT[e.hardware_profile] || e.service_label) + ' ' + e.composite_score.toFixed(1) + ' (' + e.composite_grade + ')').join(' vs ') + ' · 已按单物理卡实时同口径归一化。') : (raw.scope_zh || '');
       if (dynScope) scopeEl.innerHTML = '<strong>' + esc(modePrefix + comboLabel) + '：</strong>' + esc(dynScope);
     }
     const wrap = document.getElementById('sc-lb-list');
     wrap.innerHTML = list.map(d => {
-      const segs = (d.stacked_bar && d.stacked_bar.segments) || d.segments || [];
-      const barHtml = segs.map(g => {
-        const tip = g.name_zh + '（' + g.tier_zh + '）：' + g.sub_score.toFixed(1) + ' 分，贡献 ' + g.contribution.toFixed(2);
-        return '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color +
-          '" title="' + esc(tip) + '">' + (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>';
-      }).join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
-      const pill = curVal === 'tco'
-        ? '<span class="sc-pill-tag">单价 ' + d._cost_factor.toFixed(2) + '× · TCO吞吐 ' + d.dimensions[1].score.toFixed(1) + '</span>'
-        : (curSla === 'ultra_low_latency' ? '<span class="sc-pill-tag">15ms SLA ' + d.dimensions[0].score.toFixed(1) + '</span>' : '');
-      return '<div class="sc-lb-row' + (d.entry_id === curId ? ' active' : '') + '" data-entry-id="' + esc(d.entry_id) + '">' +
-        '<div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + pill + '</span>' +
-        '<span class="sc-lb-meta">' + d.composite_score.toFixed(1) + ' / 100 (' + esc(d.composite_grade) + ') · ' + (d.total_errors || 0) + ' 错</span></div>' +
-        '<div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
+      const barHtml = ((d.stacked_bar && d.stacked_bar.segments) || []).map(g => '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color + '" title="' + esc(g.name_zh + '：' + g.sub_score.toFixed(1) + ' 分') + '">' + (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>').join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
+      const pill = curVal === 'tco' ? '<span class="sc-pill-tag">单价 ' + d._cost_factor.toFixed(2) + '× · TCO吞吐 ' + d.dimensions[1].score.toFixed(1) + '</span>' : '';
+      return '<div class="sc-lb-row' + (d.entry_id === curId ? ' active' : '') + '" data-entry-id="' + esc(d.entry_id) + '"><div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + pill + '</span><span class="sc-lb-meta">' + d.composite_score.toFixed(1) + ' / 100 (' + esc(d.composite_grade) + ') · ' + (d.total_errors || 0) + ' 错</span></div><div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
     }).join('');
-    wrap.querySelectorAll('.sc-lb-row').forEach(el => {
-      el.addEventListener('click', () => { const found = list.find(x => x.entry_id === el.dataset.entryId); if (found) renderDetail(found, list); });
-    });
+    wrap.querySelectorAll('.sc-lb-row').forEach(el => el.addEventListener('click', () => { const f = list.find(x => x.entry_id === el.dataset.entryId); if (f) renderDetail(f, list); }));
     renderCompareMatrix(list);
     renderDetail(list.find(x => x.entry_id === curId) || list[0], list);
   }
   document.querySelectorAll('#sc-load-toggle .sc-load-btn').forEach(b => b.addEventListener('click', () => { curLoad = b.dataset.scLoad; renderList(); }));
   document.querySelectorAll('#sc-val-toggle .sc-val-btn').forEach(b => b.addEventListener('click', () => { curVal = b.dataset.scVal; renderList(); }));
-  [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_8die']].forEach(([id, hw]) => {
+  [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_16die']].forEach(([id, hw]) => {
     const inp = document.getElementById(id), valEl = document.getElementById(id + '-v');
-    if (inp) inp.addEventListener('input', () => { curCost[hw] = parseFloat(inp.value); valEl.textContent = curCost[hw].toFixed(2) + '×'; renderList(); });
+    if (inp) inp.addEventListener('input', () => { const v = parseFloat(inp.value); curCost[hw] = v; if (hw === 'atlas_a3_910c_16die') curCost.atlas_a3_910c_8die = v; valEl.textContent = v.toFixed(2) + '×'; renderList(); });
   });
   const resetBtn = document.getElementById('sc-tco-reset');
   if (resetBtn) resetBtn.addEventListener('click', () => {
     Object.assign(curCost, defCost);
-    [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_8die']].forEach(([id, hw]) => {
-      document.getElementById(id).value = curCost[hw].toFixed(2);
-      document.getElementById(id + '-v').textContent = curCost[hw].toFixed(2) + '×';
-    });
+    [['tco-h800','nvidia_h800_141g_8die'],['tco-a5','atlas_a5_950dt_8die'],['tco-a3','atlas_a3_910c_16die']].forEach(([id, hw]) => { document.getElementById(id).value = curCost[hw].toFixed(2); document.getElementById(id + '-v').textContent = curCost[hw].toFixed(2) + '×'; });
     renderList();
   });
   document.querySelectorAll('#sc-hw-toggle .sc-hw-chip').forEach(b => b.addEventListener('click', () => {
     const hw = b.dataset.scHw;
-    if (hw === 'all') {
-      curLoad = 'all_hw';
-      selectedHws = new Set(ALL_HWS);
-    } else {
-      if (curLoad !== 'all_hw') {
-        curLoad = 'all_hw';
-        selectedHws = new Set(ALL_HWS);
-      }
-      if (selectedHws.has(hw)) {
-        if (selectedHws.size > 1) selectedHws.delete(hw);
-      } else {
-        selectedHws.add(hw);
-      }
+    if (hw === 'all') { curLoad = 'all_hw'; selectedHws = new Set(ALL_HWS); }
+    else {
+      if (curLoad !== 'all_hw') { curLoad = 'all_hw'; selectedHws = new Set(ALL_HWS); }
+      if (selectedHws.has(hw)) { if (selectedHws.size > 1) selectedHws.delete(hw); } else { selectedHws.add(hw); }
     }
     renderList();
   }));

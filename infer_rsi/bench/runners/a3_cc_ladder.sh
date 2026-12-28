@@ -20,10 +20,32 @@ PY
 
 CNAME="ccbench-a3-${RUN_ID}"
 RS_PID=""
+RUN_START_EPOCH="$(date +%s)"
 cleanup() {
   [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }
   docker stop -t 15 "$CNAME" >/dev/null 2>&1 || true
   docker rm -f "$CNAME" >/dev/null 2>&1 || true
+  python3 - "$RUN_START_EPOCH" <<'PYCLEAN' 2>/dev/null || true
+import glob, os, sys
+t0 = int(sys.argv[1]) - 5
+in_use = set()
+for pid in os.listdir("/proc"):
+    if not pid.isdigit():
+        continue
+    try:
+        with open(f"/proc/{pid}/maps") as f:
+            for ln in f:
+                if "/dev/shm/vllm_ec_" in ln:
+                    in_use.add(ln.split("/dev/shm/", 1)[1].strip().split()[0])
+    except Exception:
+        pass
+for p in glob.glob("/dev/shm/vllm_ec_*.mmap"):
+    try:
+        if os.path.basename(p) not in in_use and os.path.getmtime(p) >= t0:
+            os.unlink(p)
+    except Exception:
+        pass
+PYCLEAN
   echo "CLEANED_${CNAME}_OK $(date -Is)"
 }
 trap cleanup EXIT
@@ -62,7 +84,7 @@ docker run -d --name "$CNAME" --net=host --ipc=host --privileged --shm-size=64g 
 
 docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e DEVS="$DEVS" -e PORT="$PORT" -e BASE_PORT="$BASE_PORT" -e SCHED_POLICY="$SCHED_POLICY" -e RUN_ID="$RUN_ID" \
-  -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-3}" -e STANDBY_SLEEP_MODE="${STANDBY_SLEEP_MODE:-0}" \
+  -e AUTO_REBIND="${AUTO_REBIND:-0}" -e SWING_COUNT="${SWING_COUNT:-}" -e STANDBY_SLEEP_MODE="${STANDBY_SLEEP_MODE:-0}" \
   -e EC_CPU_BYTES="${EC_CPU_BYTES:-}" -e ENGRAM_CPU_OFFLOAD="${ENGRAM_CPU_OFFLOAD:-}" \
   -e PREFILL_MBT="${PREFILL_MBT:-}" -e DECODE_MBT="${DECODE_MBT:-}" -e DECODE_MAX_SEQS="${DECODE_MAX_SEQS:-}" \
   -e TASK_QUEUE_ENABLE="${TASK_QUEUE_ENABLE:-1}" -e KV_CACHE_DTYPE="${KV_CACHE_DTYPE:-}" \
@@ -164,17 +186,23 @@ else
     done
   else
   COMMON="-tp 1 $COMMON_BASE"
+  N_DIES="${#DEV_ARR[@]}"
   P_COUNT=5
+  SWING_START=3
   [ "$MODE" = "pd_6p2d" ] && P_COUNT=6
   [ "$MODE" = "pd_4p4d" ] && P_COUNT=4
-  for i in 0 1 2 3 4 5 6 7; do
+  [ "$MODE" = "pd_12p4d_16die" ] && { P_COUNT=12; SWING_START=6; }
+  [ "$MODE" = "pd_10p6d_16die" ] && { P_COUNT=10; SWING_START=6; }
+  SWING_DEF=3; [ "$N_DIES" -ge 16 ] && SWING_DEF=6
+  SWING_N_EFF="${SWING_COUNT:-$SWING_DEF}"
+  for ((i=0; i<N_DIES; i++)); do
     p=$((BASE_PORT+i)); PORTS+=("$p"); kp=$((BASE_PORT+10000+i*10)); dev="${DEV_ARR[$i]}"; kvonly=0; mns="$D_MNS"
     if [ "$USE_OPT" = "0" ]; then
       if [ "$i" -lt "$P_COUNT" ]; then role=kv_producer; eid="p${i}"; mbt=8192; mns=64; extra="--enforce-eager --additional-config $ADD"
       else role=kv_consumer; eid="d$((i-P_COUNT))"; mbt=4096; mns=64; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64]}"; fi
-    elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge 3 ] && [ "$i" -lt $((3 + ${SWING_COUNT:-3})) ]; then
+    elif [ "${AUTO_REBIND:-0}" = "1" ] && [ "$i" -ge "$SWING_START" ] && [ "$i" -lt $((SWING_START + SWING_N_EFF)) ]; then
       mm_cg=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg=",\"cudagraph_mm_encoder\":true"
-      role=kv_both; eid="b$((i-3))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]${mm_cg}}"
+      role=kv_both; eid="b$((i-SWING_START))"; kvonly=0; mbt="$P_MBT"; extra="--additional-config $ADD_D --compilation-config {\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"decode_cudagraph_capture_request_sizes\":[1,2,4,8,16,32,48,64,96,128]${mm_cg}}"
     else
       if [ "$i" -lt "$P_COUNT" ]; then
         mm_cg_p=""; [ "${CUDAGRAPH_MM_ENCODER:-0}" = "1" ] && mm_cg_p="--compilation-config {\"cudagraph_mm_encoder\":true}"
@@ -193,7 +221,9 @@ else
       [ "${PREFILL_MTP_ATTN_ONLY:-0}" = "1" ] && P_ONLY_ENV="$P_ONLY_ENV VLLM_ASCEND_PREFILL_MTP_ATTN_ONLY=1"
       [ "${SKIP_TEXTGR_NZ_PREFILL:-0}" = "1" ] && P_ONLY_ENV="$P_ONLY_ENV VLLM_ASCEND_SKIP_TEXTGR_NZ=1"
     fi
-    KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":120}}"
+    KV_LEASE="${KV_LEASE_DURATION:-120}"
+    [ "$N_DIES" -ge 16 ] && [ -z "${KV_LEASE_DURATION:-}" ] && KV_LEASE=180
+    KV="{\"kv_connector\":\"MooncakeConnectorV2\",\"kv_role\":\"${role}\",\"kv_port\":${kp},\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"kv_lease_duration\":${KV_LEASE}}}"
     env ${SLEEP_ENV} ${P_ONLY_ENV} ASCEND_RT_VISIBLE_DEVICES="${dev}" VLLM_ASCEND_PREFILL_MTP_KV_ONLY="${kvonly}" VLLM_CACHE_ROOT="/local_cache/vllm_${eid}" \
     vllm serve /models/qwen4 --served-model-name qwen4-35b-a3b --host 127.0.0.1 --port "$p" $COMMON $SLEEP_FLAG \
       --max-num-seqs "$mns" --max-num-batched-tokens "$mbt" --gpu-memory-utilization 0.90 $extra --kv-transfer-config "$KV" > "/run_out/${RUN_ID}_${eid}.log" 2>&1 &
@@ -215,8 +245,9 @@ echo "READY_A3_${RUN_ID}"
 '
 
 RESET_URLS="http://127.0.0.1:${PORT}"
-if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ] || [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
+if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ] || [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ] || [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
   N_ENG=8; [ "$MODE" = "pd_2tp2p_4d" ] && N_ENG=6; [ "$MODE" = "pd_3tp2p_2d" ] && N_ENG=5
+  [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ] && N_ENG=16
   RESET_URLS="$(python3 -c "b=int('$BASE_PORT'); n=int('$N_ENG'); print(','.join(f'http://127.0.0.1:{b+i}' for i in range(n)))")"
   if [ "$RS_MODE" = "rust_sr_bring" ] || [ "$RS_MODE" = "rust_stock" ]; then
     if [ "$MODE" = "pd_2tp2p_4d" ]; then
@@ -225,6 +256,10 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
     elif [ "$MODE" = "pd_3tp2p_2d" ]; then
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2))"
       RD="127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4))"
+    elif [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ]; then
+      P_N=12; [ "$MODE" = "pd_10p6d_16die" ] && P_N=10
+      RP="$(python3 -c "b=int('$BASE_PORT'); p=int('$P_N'); print(','.join(f'127.0.0.1:{b+i}' for i in range(p)))")"
+      RD="$(python3 -c "b=int('$BASE_PORT'); p=int('$P_N'); print(','.join(f'127.0.0.1:{b+i}' for i in range(p, 16)))")"
     elif [ "$MODE" = "pd_6p2d" ]; then
       RP="127.0.0.1:$((BASE_PORT)),127.0.0.1:$((BASE_PORT+1)),127.0.0.1:$((BASE_PORT+2)),127.0.0.1:$((BASE_PORT+3)),127.0.0.1:$((BASE_PORT+4)),127.0.0.1:$((BASE_PORT+5))"
       RD="127.0.0.1:$((BASE_PORT+6)),127.0.0.1:$((BASE_PORT+7))"
@@ -256,11 +291,15 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
         --enable-dual-ledger-prefix --enable-adaptive-prefill-cost
         --link-backoff-secs 15)
       if [ "${AUTO_REBIND:-0}" = "1" ]; then
-        SWING_N="${SWING_COUNT:-3}"
-        SWING="$(python3 -c "b=int('$BASE_PORT'); n=int('$SWING_N'); print(','.join(f'127.0.0.1:{b+3+i}' for i in range(n)))")"
+        SWING_OFF=3; SWING_DEF=3; MIN_P_DEF=4; MIN_D_DEF=2
+        if [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ]; then
+          SWING_OFF=6; SWING_DEF=6; MIN_P_DEF=8; MIN_D_DEF=4
+        fi
+        SWING_N="${SWING_COUNT:-$SWING_DEF}"
+        SWING="$(python3 -c "b=int('$BASE_PORT'); off=int('$SWING_OFF'); n=int('$SWING_N'); print(','.join(f'127.0.0.1:{b+off+i}' for i in range(n)))")"
         RUST_FLAGS+=(--decode-tpot-slo-ms "${AUTO_REBIND_TPOT_SLO:-35.0}"
           --auto-rebind-enabled --auto-rebind-swing-endpoints "$SWING"
-          --auto-rebind-min-p "${AUTO_REBIND_MIN_P:-4}" --auto-rebind-min-d "${AUTO_REBIND_MIN_D:-2}" --auto-rebind-interval-ms 500
+          --auto-rebind-min-p "${AUTO_REBIND_MIN_P:-$MIN_P_DEF}" --auto-rebind-min-d "${AUTO_REBIND_MIN_D:-$MIN_D_DEF}" --auto-rebind-interval-ms 500
           --auto-rebind-sustain-ticks "${AUTO_REBIND_SUSTAIN_TICKS:-8}" --auto-rebind-cooldown-secs "${AUTO_REBIND_COOLDOWN:-10}"
           --auto-rebind-drain-cooldown-mult "${AUTO_REBIND_DRAIN_COOLDOWN_MULT:-0}"
           --auto-rebind-tpot-donor-ratio "${AUTO_REBIND_TPOT_DONOR_RATIO:-0}"
@@ -339,8 +378,12 @@ PY
 )"
     fi
   fi
+  A3_NUM_DIES=8; A3_HW_PROF="atlas_a3_910c_8die"
+  if [ "$MODE" = "pd_12p4d_16die" ] || [ "$MODE" = "pd_10p6d_16die" ]; then
+    A3_NUM_DIES=16; A3_HW_PROF="atlas_a3_910c_16die"
+  fi
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
-    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a3_910c_8die" --num-dies 8
+    --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "$A3_HW_PROF" --num-dies "$A3_NUM_DIES"
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
     --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-0}"
     --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-4}"

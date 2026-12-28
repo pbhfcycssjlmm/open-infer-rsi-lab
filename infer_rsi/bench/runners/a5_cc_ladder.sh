@@ -24,10 +24,32 @@ CNAME="${CONTAINER_PREFIX:-ccbench-a5}-${NODE_ID}-${RUN_ID}"
 HOST_IP="$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || hostname -I 2>/dev/null | awk '{print $1}' || echo 127.0.0.1)"
 [ -n "$HOST_IP" ] || HOST_IP="127.0.0.1"
 RS_PID=""
+RUN_START_EPOCH="$(date +%s)"
 cleanup() {
   [ -n "${RS_PID:-}" ] && kill -0 "$RS_PID" 2>/dev/null && { kill "$RS_PID" 2>/dev/null || true; sleep 0.5; kill -9 "$RS_PID" 2>/dev/null || true; }
   "$DOCKER" stop -t 15 "$CNAME" >/dev/null 2>&1 || true
   "$DOCKER" rm -f "$CNAME" >/dev/null 2>&1 || true
+  python3 - "$RUN_START_EPOCH" <<'PYCLEAN' 2>/dev/null || true
+import glob, os, sys
+t0 = int(sys.argv[1]) - 5
+in_use = set()
+for pid in os.listdir("/proc"):
+    if not pid.isdigit():
+        continue
+    try:
+        with open(f"/proc/{pid}/maps") as f:
+            for ln in f:
+                if "/dev/shm/vllm_ec_" in ln:
+                    in_use.add(ln.split("/dev/shm/", 1)[1].strip().split()[0])
+    except Exception:
+        pass
+for p in glob.glob("/dev/shm/vllm_ec_*.mmap"):
+    try:
+        if os.path.basename(p) not in in_use and os.path.getmtime(p) >= t0:
+            os.unlink(p)
+    except Exception:
+        pass
+PYCLEAN
   echo "CLEANED_${CNAME}_OK $(date -Is)"
 }
 trap cleanup EXIT

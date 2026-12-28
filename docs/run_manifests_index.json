@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 73,
+  "run_count": 78,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -2404,6 +2404,67 @@
         "total_requests": 5712,
         "total_errors": 0
       }
+    },
+    "a3_v21_s43_16die_10p6d_c96": {
+      "run_id": "a3_v21_s43_16die_10p6d_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 62.99,
+      "composite_grade": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 10P+6D Elastic(SWING=6, MIN_P=8, MIN_D=4) + Opt + O31 + #28171 PersistentTextGR(2048/1024) + MBT=8192 + EC(2GB) + Auto-SJF + TPOT_DONOR(0.55)",
+      "notes": "Atlas A3 8-card 16-die 10P+6D SWING=6 kv_lease=180 c=96 (4896/4896 0-err)"
+    },
+    "a3_v21_s44_16die_12p4d_swing6_c96": {
+      "run_id": "a3_v21_s44_16die_12p4d_swing6_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 63.65,
+      "composite_grade": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=6, MIN_P=8, MIN_D=4, kv_lease=180) + Opt + O31 + #28171 PersistentTextGR(2048/1024) + MBT=8192 + EC(2GB) + Auto-SJF + TPOT_DONOR(0.55)",
+      "notes": "Atlas A3 8-card 16-die 12P+4D SWING=6 kv_lease=180 c=96 (4896/4896 0-err, 97.4-103.5% linear scaling)"
+    },
+    "a3_v21_s45_16die_12p4d_swing6_c112": {
+      "run_id": "a3_v21_s45_16die_12p4d_swing6_c112",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 61.88,
+      "composite_grade": "C",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=6, MIN_P=8, MIN_D=4, kv_lease=180) + Opt + O31 + #28171 PersistentTextGR(2048/1024) + MBT=8192 + EC(2GB) + Auto-SJF + TPOT_DONOR(0.55)",
+      "notes": "Atlas A3 8-card 16-die 12P+4D SWING=6 kv_lease=180 c=112 (5712/5712 0-err, peak Tput/Card & Eff)"
+    },
+    "a3_v21_s46_16die_1227_pr28296_12p4d_c96": {
+      "run_id": "a3_v21_s46_16die_1227_pr28296_12p4d_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 62.93,
+      "composite_grade": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=6, MIN_P=8, MIN_D=4, kv_lease=180) + 12-27 Image + #28296 QSA Draft Decode + O31 + #28171 PersistentTextGR(2048/1024) + MBT=8192 + EC(2GB) + Auto-SJF + TPOT_DONOR(0.55)",
+      "notes": "Atlas A3 8-card 16-die 12-27 image + #28296 12P+4D SWING=6 c=96 (4896/4896 0-err, high_tidal 53.3%)"
+    },
+    "a5_v21_s25_main036_pr28296_mme2374": {
+      "run_id": "a5_v21_s25_main036_pr28296_mme2374",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "mme_2374_full",
+      "mme_score": 2161.21,
+      "stock_same_image_mme": 2153.74,
+      "parsed_agree_pct": 93.2,
+      "prefix3_agree_pct": 84.57,
+      "wall_time_s": 176.05,
+      "total_errors": 0,
+      "notes": "A5 v0.36.0 S21a full-opt MME-2374 lossless gate PASS (+7.47 vs same-image Stock DP=8, 2.67x faster)"
     }
   },
   "count": 45,
