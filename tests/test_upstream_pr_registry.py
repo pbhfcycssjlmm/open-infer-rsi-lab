@@ -55,6 +55,10 @@ class TestUpstreamPRRegistry(unittest.TestCase):
             },
         )
         self.assertIn("Official-Tracked", summary["badge"])
+        all_refs = {f"{e.repo}#{e.number}" for e in FLAGSHIP_UPSTREAM_ENTRIES}
+        self.assertIn("vllm-project/vllm-ascend#29137", all_refs)
+        rs_states = {e.state for e in FLAGSHIP_UPSTREAM_ENTRIES if e.repo == "InferTurbo/RouteServer"}
+        self.assertNotIn(UpstreamPRState.OPEN_CI_GREEN, rs_states)
 
 
 if __name__ == "__main__":

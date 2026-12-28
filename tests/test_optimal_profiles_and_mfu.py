@@ -30,6 +30,7 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
                 self.assertEqual(prof["engine"]["prefill_max_num_batched_tokens"], 8192)
                 self.assertEqual(prof["engine"]["gdn_internal_prefill_checkpoints"], "pure_p")
                 self.assertEqual(prof["env"]["VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE"], "0")
+                self.assertEqual(prof["router"]["swing_count"], 2)
             else:
                 self.assertFalse(prof["engine"]["engram_cpu_offload"])
                 self.assertEqual(prof["env"]["VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE"], "1")
@@ -71,6 +72,8 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             "EFFECTIVE_ENV",
             'EC_CPU_BYTES:=0',
             'EC_BYTES_EFF="${EC_CPU_BYTES:-0}"',
+            'QSA_META_TRITON:=1',
+            'swing=${SWING_COUNT:-3}',
         ):
             self.assertIn(token, a5_src, f"a5_cc_ladder.sh missing guardrail token {token!r}")
         self.assertNotIn("2147483648", a5_src)
@@ -82,6 +85,12 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
         for token in (
             'PRESET:-}" = "s53a_champion"',
             'PRESET:-}" = "s54a_champion"',
+            'PRESET:-}" = "s57_champion"',
+            'SWING_COUNT:=2',
+            'swing=${SWING_COUNT:-auto}',
+            'min_p=${AUTO_REBIND_MIN_P:-auto}',
+            'min_d=${AUTO_REBIND_MIN_D:-auto}',
+            'ec_bytes=${EC_CPU_BYTES:-auto}',
             "VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0",
             "pure_p)",
             "GDN_CKPT_P_JSON",

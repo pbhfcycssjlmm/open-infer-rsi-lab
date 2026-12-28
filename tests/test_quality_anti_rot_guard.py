@@ -17,6 +17,7 @@ from devtools.quality_guard import (
     audit_layer_inversion_and_code_hygiene,
     audit_patch_lifecycle,
     audit_repo_anti_rot,
+    audit_run_manifests_index_integrity,
     audit_unit_tests_anti_tautology,
     audit_upstream_architecture_half_life,
     audit_upstream_pr_preflight,
@@ -182,6 +183,20 @@ class TestQualityAndAntiRotGuard(unittest.TestCase):
             rc2 = devtools_cli_main(["console-audit", "--json"])
         self.assertEqual(rc2, 0)
         self.assertTrue(json.loads(buf2.getvalue())["ok"])
+
+    def test_run_manifests_index_integrity_catches_count_mismatch_and_duplicate_key(self) -> None:
+        self.assertEqual(audit_run_manifests_index_integrity(resolve_repo_root()), [])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "docs").mkdir()
+            (root / "docs" / "run_manifests_index.json").write_text(
+                json.dumps({"schema_version": "1.0", "run_count": 1, "count": 2, "runs": {"a": {}, "b": {}}}),
+                encoding="utf-8",
+            )
+            issues = audit_run_manifests_index_integrity(root)
+            checks = {i["check"] for i in issues}
+            self.assertIn("RUN_MANIFESTS_COUNT_MISMATCH", checks)
+            self.assertIn("RUN_MANIFESTS_DUPLICATE_COUNT_KEY", checks)
 
 
 if __name__ == "__main__":

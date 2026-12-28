@@ -80,7 +80,7 @@ if [ "${PRESET:-}" = "s49a_champion" ]; then
   : "${AUTO_REBIND_TPOT_DONOR_RATIO:=0.55}"
   : "${SPECULATIVE_TOKENS:=2}"
   : "${DISABLE_MTP:=0}"
-elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ]; then
+elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ] || [ "${PRESET:-}" = "s57_champion" ]; then
   : "${KV_CACHE_LAYOUT:=auto}"
   : "${PREFILL_MBT:=8192}"
   : "${DECODE_MBT:=8192}"
@@ -98,7 +98,10 @@ elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ];
   : "${SPECULATIVE_TOKENS:=1}"
   : "${DISABLE_MTP:=0}"
   : "${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:=0}"
-  if [ "${PRESET}" = "s54a_champion" ]; then
+  if [ "${PRESET}" = "s57_champion" ]; then
+    : "${SWING_COUNT:=2}"
+    : "${GDN_INTERNAL_PREFILL_CHECKPOINTS:=pure_p}"
+  elif [ "${PRESET}" = "s54a_champion" ]; then
     : "${GDN_INTERNAL_PREFILL_CHECKPOINTS:=pure_p}"
   else
     : "${GDN_INTERNAL_PREFILL_CHECKPOINTS:=0}"
@@ -107,7 +110,7 @@ elif [ -n "${PRESET:-}" ]; then
   echo "ABORT: unknown PRESET=${PRESET}" >&2
   exit 2
 fi
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} ec_bytes=${EC_CPU_BYTES:-auto} swing=${SWING_COUNT:-auto} min_p=${AUTO_REBIND_MIN_P:-auto} min_d=${AUTO_REBIND_MIN_D:-auto} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 

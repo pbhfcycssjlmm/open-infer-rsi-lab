@@ -1195,8 +1195,8 @@ window.FOR_DOCS_DATA = {
         "dim": "多模态与长上下文",
         "v34": "短窗截断、视觉重复编码",
         "v35_tr": "无泳道隔离（512K 拖垮短流）",
-        "nextgen": "统一 1M 窗口 + 泳道隔离 + 2 GiB ECCPU 视觉缓存",
-        "gain": "座舱 SLA +14pp，短流亚秒 0 错"
+        "nextgen": "统一 1M 窗口 + 泳道隔离 + A3 2 GiB ECCPU / A5 EC=0 视觉策略",
+        "gain": "座舱 SLA +14pp，A5 EC=0 净胜 +3.85 pts，短流亚秒 0 错"
       },
       {
         "dim": "评测与防腐化治理",
@@ -1209,31 +1209,31 @@ window.FOR_DOCS_DATA = {
     "sizing_guide": [
       {
         "profile": "未知通用混合在线流量（默认推荐）",
-        "topo": "Atlas A5 8 卡 · 5P+3D URMA + Opt + SR-BRing + ECCPU",
+        "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, d_reqs=36) + MTP=1 + 纯 AI Core + EC=0",
         "ds": "D4",
-        "ref": "CC-Bench v2 c=96 拐点总榜 #1（91.2 S · 0 错）"
+        "ref": "CC-Bench v2.1 v0.36.0 c=112 S35+S36 6r 75.97 B / S36 76.57 B / S42 Tput&Eff 新高（0 错）"
       },
       {
         "profile": "重 Prefill 突发 / 潮汐相变业务",
-        "topo": "Atlas A5 8 卡 · 6P+2D URMA + Opt + SR-BRing + ECCPU",
+        "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0",
         "ds": "D3",
-        "ref": "潮汐相变抗压首选，P 侧满载不丢首字"
+        "ref": "S40 初始 6P+2D 75.94 B / S47 实证 Tier-3 强依赖 6P+2D Prefill 产能（禁锁 MIN_D=3）"
       },
       {
-        "profile": "高性价比主力云推理（Atlas A3 320 核）",
-        "topo": "Atlas A3 8 卡 · 5P+3D Mooncake + Opt + SR-BRing",
+        "profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）",
+        "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 倒 U 峰顶) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU",
         "ds": "D2",
-        "ref": "CC-Bench v2 c=48 拐点 88.5 A（三维度全第一 · 0 错）"
+        "ref": "CC-Bench v2.1 c=96 S57B 69.69 C / 6r 69.53 C（跨机型总榜 70.64 B · 0 错）"
       },
       {
         "profile": "长文 RAG / 多模态视觉 / 重 Decode 业务",
-        "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D + ECCPU 视觉缓存",
+        "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 3 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）",
         "ds": "D1",
-        "ref": "RAG 100.0 S · 多模态 98.1 S · c=128 多模态 +95.3% QPS"
+        "ref": "A5 多模态 97.8 S（+44.6% vs H800 5P+3D）· RAG 99.8 S（+24.4% vs H800）"
       },
       {
         "profile": "智能座舱 1M 混跑与零幻觉车控",
-        "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨",
+        "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨（A3 开 2 GiB ECCPU / A5 关 EC=0）",
         "ds": "D6",
         "ref": "200/200 FC 零幻觉、A5 短流 931ms 亚秒"
       }
@@ -1347,9 +1347,9 @@ window.FOR_DOCS_DATA = {
       },
       {
         "dim": "跨机全真车队混合并发",
-        "a3": "CC-Bench v2 c=48 88.5 A / c=64 82.3 A (0 错)",
-        "a5": "CC-Bench v2 c=96 91.2 S (0 错)",
-        "insight": "双代昇腾在拐点档均走出一致 4 步单调递增"
+        "a3": "CC-Bench v2.1 16-Die S57A+S57B 6r 69.53 C / S57B 69.69 C (all_hw 70.64 B, 0 错)",
+        "a5": "CC-Bench v2.1 v0.36.0 S35+S36 6r 75.97 B / S36 76.57 B / S42 AI Core 76.13 B (0 错)",
+        "insight": "双代昇腾同考卷 0 错封榜，A5 多模态/RAG 反超 H800 5P+3D"
       }
     ]
   }

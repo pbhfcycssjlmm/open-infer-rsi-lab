@@ -93,6 +93,7 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
             "prefill_affinity_max_slack": ProfileDelta(4, "Balanced prefix affinity and Zipf hotspot spreading at c=48", "A3 S19/S22 c=48"),
             "auto_rebind_cooldown_secs": ProfileDelta(10, "Matches 910C drain latency", "A3 v5 12 rebinds 0 err"),
             "auto_rebind_d_overload_reqs": ProfileDelta(32, "Prevents premature P->D flips on 910C at c=48 (d=24 starved hotspot/tidal prefill)", "A3 S19/S22 d=32 vs S21r d=24"),
+            "swing_count": ProfileDelta(2, "Tightening 16-Die kv_both swing cards to 2 unlocks 10 pure_p dies with gdn_ckpt + PureMtpOpt + 1.53 GiB KV; 4-point inverted-U peaks at SWING=2", "A3 16-Die SWING=6(68.72 6r) -> 3(68.89) -> 2(S57A+S57B 6r 69.53 C / S57B 69.69 C) -> 1(S58A 68.93 C, -0.76)"),
             "decode_tpot_slo_ms": ProfileDelta(35.0, "A3 910C decode TPOT SLA guardrail", "A3 CC-Bench v2.1"),
         },
     },

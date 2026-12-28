@@ -24,7 +24,7 @@
       <h1 class="doc-title">开源仓库、研发进度与 Agent 查阅索引</h1>
       <p class="doc-lead">前两篇文章只谈思考、设计与综合成绩。所有代码实现、开关说明、压测脚本、数据集透明口径与最新实验更新，全部沉淀在下面这几个公开仓库里——建议直接交给你的 Agent 按图索骥，也可以长期订阅为你的上游优质信息源。</p>
       <div class="doc-meta">
-        <span>更新日期：2026-12-25</span>
+        <span>更新日期：2026-12-29</span>
         <span>系列定位：人机共享索引页（极简路标，不重复抄写细节）</span>
       </div>
 
@@ -50,17 +50,22 @@
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/vllm-ascend" target="_blank" rel="noopener">pbhfcycssjlmm/vllm-ascend</a></td>
               <td>统一单分支引擎与算子 opt-in 优化栈（<code>feat/qwen4-35b-a3b</code>，基于 <code>HardwareProfile</code> 统一覆盖 A3 / A5）</td>
-              <td>与社区主线平滑对齐的引擎改动、全部 opt-in 开关生命周期表（<code>FEATURE_LIFECYCLE.json</code>）、零卡单元测试以及对应上游 PR 补丁（含最新 <a href="https://github.com/vllm-project/vllm-ascend/pull/28296" target="_blank" rel="noopener">#28296</a>）。</td>
+              <td>与社区主线平滑对齐的引擎改动、全部 opt-in 开关生命周期表（<code>FEATURE_LIFECYCLE.json</code>）、零卡单元测试以及对应上游 PR 补丁（含 <a href="https://github.com/vllm-project/vllm-ascend/pull/28296" target="_blank" rel="noopener">#28296</a> 与最新 GDN 免排序分区 <a href="https://github.com/vllm-project/vllm-ascend/pull/29137" target="_blank" rel="noopener">#29137</a>）。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">pbhfcycssjlmm/open-infer-rsi-lab</a></td>
-              <td>研发控制面、商业综合评测体系（<code>CC-Bench v1.1</code> / <code>CC-Bench v2</code>）、Run-Manifest 溯源索引与公开文档总仓</td>
-              <td>注册式实验 Runner（<code>SCRIPT_REGISTRY.json</code>）、<code>cc_scorecard.py</code> / <code>cc_stage_score.py</code>、<code>docs/run_manifests_index.json</code> 公开溯源索引、<code>docs/agent_setup_guide.md</code>（Agent 配置指南）与 RouteServer V6 补丁。</td>
+              <td>研发控制面、商业综合评测体系（<code>CC-Bench v1.1</code> / <code>CC-Bench v2.1</code>）、纯 Rust 路由器、Run-Manifest 溯源索引与公开文档总仓</td>
+              <td>注册式实验 Runner（<code>SCRIPT_REGISTRY.json</code>）、<code>cc_scorecard.py</code> / <code>cc_stage_score.py</code>、<code>docs/run_manifests_index.json</code> 公开溯源索引、<code>docs/live_console.html</code>、<code>docs/agent_setup_guide.md</code> 与纯 Rust 路由 <code>router/</code>。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://github.com/lightnateriver/open-op-wiki" target="_blank" rel="noopener">lightnateriver/open-op-wiki</a></td>
               <td>跨硬件/跨模型机理与负结果排雷知识库</td>
-              <td>每一条实机验证的硬件性能拐点（含 A3/A5 <code>sr-bring</code> 饱和分界与冷热种子公平性避坑）、排障 Playbook 及被否决/回滚的负结果记录。</td>
+              <td>每一条实机验证的硬件性能拐点（含三硬件 <code>MTP×HBM</code>、<code>SWING=2</code> 四点倒 U、A5 <code>S47</code> 证伪 <code>MIN_D=3</code>、<code>gdn_ckpt</code> 并发密度拐点）、排障 Playbook 及负结果排雷记录。</td>
+            </tr>
+            <tr>
+              <td class="ref"><a href="https://github.com/pbhfcycssjlmm/Task-Tree-For-Agent-And-Human" target="_blank" rel="noopener">pbhfcycssjlmm/Task-Tree-For-Agent-And-Human</a></td>
+              <td>Git 原生人机共享活任务树与异步 Handle 控制面</td>
+              <td>支持 Focus/Interrupt 抢占栈、压缩后零丢失续跑、Human Inbox 留言与 Live Web UI 的通用多 Agent 任务调度引擎。</td>
             </tr>
             <tr>
               <td class="ref"><a href="https://gitcode.com/InferTurbo/mallm" target="_blank" rel="noopener">InferTurbo/mallm</a> &amp; <a href="https://gitcode.com/InferTurbo/RouteServer" target="_blank" rel="noopener">RouteServer</a></td>
@@ -74,7 +79,7 @@
 
     <div class="prose">
       <h2>二、当前研发进度总览（已完成 vs 进行中 vs 下一阶段）</h2>
-      <p>我们的实验与开源提交每天都在推进，下面坦诚标出截至 2026-12-25 的研发状态；进行中的项目一旦完成真机封板，会直接更新进上述 GitHub 仓库：</p>
+      <p>我们的实验与开源提交每天都在推进，下面坦诚标出截至 2026-12-29 的研发状态；进行中的项目一旦完成真机封板，会直接更新进上述 GitHub 仓库：</p>
     </div>
 
     <div class="wide">
@@ -109,9 +114,9 @@
               <td>已完成 NVIDIA H800 141GB（HBM3e 实测 4.242 TB/s · NV18 478 GB/s，2P+2D NIXL）<strong>27 轮完整原始 JSON 复测</strong>（5 配置 × 3 轮，全轮次 0 错，4 张活跃 GPU 功耗采样）：汇总 6 轮满血 CUDA Graph（<code>P1 CG</code> + <code>P3-control</code>，Zipf-32 10K <code>c=64</code>），<code>sr-bring</code> 相比 <code>apc+abc6</code> 有效吞吐 +32.9%（31.34 → 41.65 QPS，区间 36.20–47.41）、TTFT95 -41.8%、TPOT95 -21.9%、能效 +26.9%；3 轮 <code>P3-leave</code> 在线离场 1.4–3.0 ms 且 0 丢包；3 轮 <code>P2A MTP=2</code> 证伪乘数假设（TPOT95 +65.7%、能效 -46.3%）。9 份 3 轮验证 Run-Manifest（<code>h800_3r_*</code>）已归档并纳入 Gate 10 溯源。</td>
             </tr>
             <tr>
-              <td><strong>阶段二 · <code>CC-Bench v2</code> 8 商业子集综合评分体系（A5 / A3 / NVIDIA）</strong></td>
-              <td><span class="badge badge-done">A5 &amp; A3 双代实机完赛</span> <span class="badge badge-wip">NVIDIA 补齐中</span></td>
-              <td>已完成纯黑盒 8 商业子集（含 P↔D 潮汐相变）+ 三支柱业务打分（SLA 60% / 单卡并发承载 25% / 物理能效 15%，同榜最优 = 100）+ 子集间清 APC 隔离执行器 + 三阶段算力上限闭环探测（<code>saturation-probe</code>）。<strong>Atlas A5</strong>（<code>c=96</code> 拐点 <code>38.2 D → 83.6 A → 90.0 A → 91.2 S</code> + <code>c=32</code> 轻载）与 <strong>320 核 Atlas A3</strong>（<code>c=48</code> 拐点 <code>43.8 D → 83.4 A → 86.5 A → 88.5 A</code> + <code>c=64</code> 满载 <code>40.2 D → 75.4 B → 81.1 A → 82.3 A</code>，全量 0 错）双代四步黄金消融均已上线 <a href="index.html#fig4-box">《初心》图 1</a> 动态总览与 Gate 10 溯源；NVIDIA 侧正按新版口径补齐。</td>
+              <td><strong>阶段二 · <code>CC-Bench v2.1</code> 7 场景三硬件同考卷封榜（H800 / A5 / A3）</strong></td>
+              <td><span class="badge badge-done">三硬件真 8 卡全量封榜</span></td>
+              <td>已完成纯黑盒 7 场景多模态在线考卷（剔除无关 Coding Agent，原始 8 子集全量留档）+ 三支柱业务打分（SLA 60% / 单物理卡有效承载 25% / 物理能效 15%）+ 逐轮冷隔离盐值与纯 Rust 统一路由。<strong>NVIDIA 8×H800</strong> 封板（<code>H1</code> 单臂冷起峰值 <code>83.38 A</code>，<code>closeout</code> 首个 <code>conf=high / 0 错</code> 锚点 <code>79.90 B</code>，跨机型总榜 <code>91.33 S</code>）；<strong>Atlas A5 8×950DT（<code>v0.36.0</code>）</strong> 二十八项消融（<code>S35+S36</code> 六轮冠军 <code>75.97 B</code> / <code>S36</code> 单臂峰值 <code>76.57 B</code> / <code>S42</code> 纯 AI Core 吞吐与能效双新高 <code>76.13 B</code>，跨机型总榜 <code>79.12 B</code>，核心视觉多模态 <code>97.8 S</code> 与长文 RAG <code>99.8 S</code> 反超 H800 5P+3D）；<strong>Atlas A3 真 8 卡 16-Die</strong> 三十三臂跃升（<code>SWING=2</code> 四点倒 U 峰顶 <code>S57B</code> <code>69.69 C</code> / <code>S57A+S57B</code> 六轮总冠 <code>69.53 C</code>，跨机型总榜跃至 <code>70.64 B</code>，全量 0 错），全部上线 <a href="index.html#fig4-box">《初心》图 1</a> 动态总览与 Gate 10 溯源。</td>
             </tr>
             <tr>
               <td><strong>阶段三 · 智能座舱公开基准（Auto-Bench 1.0）</strong></td>
@@ -159,7 +164,7 @@
 </main>
 
 <footer class="site-footer">
-  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-25）</span>
+  <span>高质量大模型推理云服务 · 新一代公开文档系列（2026-12-29）</span>
   <span>核心思想由人确立并全篇通读审核 · 细节索引由 Agent 辅助核对</span>
 </footer>
 </body>

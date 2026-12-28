@@ -222,6 +222,43 @@ def audit_unit_tests_anti_tautology(files: list[tuple[str, str]]) -> list[dict[s
     return issues
 
 
+def audit_run_manifests_index_integrity(repo_root: Path) -> list[dict[str, Any]]:
+    """Verify `docs/run_manifests_index.json` has `run_count == len(runs)` and no duplicate `count` key."""
+    idx_path = repo_root / "docs" / "run_manifests_index.json"
+    if not idx_path.is_file():
+        return []
+    rel = "docs/run_manifests_index.json"
+    try:
+        data = json.loads(idx_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [_issue("error", "RUN_MANIFESTS_INDEX_INVALID_JSON", rel, str(exc))]
+    if not isinstance(data, dict):
+        return [_issue("error", "RUN_MANIFESTS_INDEX_SCHEMA", rel, "Root must be a JSON object")]
+    runs = data.get("runs")
+    if not isinstance(runs, dict):
+        return [_issue("error", "RUN_MANIFESTS_INDEX_SCHEMA", rel, "`runs` must be a JSON object")]
+    issues: list[dict[str, Any]] = []
+    if data.get("run_count") != len(runs):
+        issues.append(
+            _issue(
+                "error",
+                "RUN_MANIFESTS_COUNT_MISMATCH",
+                rel,
+                f"run_count={data.get('run_count')!r} != len(runs)={len(runs)}",
+            )
+        )
+    if "count" in data:
+        issues.append(
+            _issue(
+                "error",
+                "RUN_MANIFESTS_DUPLICATE_COUNT_KEY",
+                rel,
+                "Duplicate top-level `count` key detected; use canonical `run_count` only.",
+            )
+        )
+    return issues
+
+
 def audit_repo_anti_rot(repo_root: Path) -> dict[str, Any]:
     """Run mechanical anti-rot governance across infer-rsi patches, SDK layers, and CPU UTs."""
     pack_dir = repo_root / "tools/mm_bench/qwen4_lossless_pack"
@@ -247,6 +284,7 @@ def audit_repo_anti_rot(repo_root: Path) -> dict[str, Any]:
     from infer_rsi.ops.run_archive import audit_run_id_provenance, audit_unregistered_scripts
     issues.extend(audit_unregistered_scripts(repo_root))
     issues.extend(audit_run_id_provenance(repo_root))
+    issues.extend(audit_run_manifests_index_integrity(repo_root))
 
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] != "error"]

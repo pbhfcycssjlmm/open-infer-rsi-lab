@@ -91,13 +91,14 @@ if [ "${PRESET:-}" = "s36_champion" ]; then
   : "${SPECULATIVE_TOKENS:=1}"
   : "${DISABLE_MTP:=0}"
   : "${EC_CPU_BYTES:=0}"
+  : "${QSA_META_TRITON:=1}"
 elif [ -n "${PRESET:-}" ]; then
   echo "ABORT: unknown PRESET=${PRESET}" >&2
   exit 2
 fi
 EC_BYTES_EFF="${EC_CPU_BYTES:-0}"
 VFIRST_FALSE_EFF="${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-1}"
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} use_opt=${USE_OPT} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-16384} d_mbt=${DECODE_MBT:-8192} ngex=${ENABLE_NPUGRAPH_EX:-true} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} ec_bytes=${EC_BYTES_EFF} auto_rebind=${AUTO_REBIND:-0} d_reqs=${AUTO_REBIND_D_REQS:-36} ft=${AUTO_REBIND_SUSTAIN_TICKS:-8}/${AUTO_REBIND_COOLDOWN:-10} min_p=${AUTO_REBIND_MIN_P:-4} min_d=${AUTO_REBIND_MIN_D:-2} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} qsa_meta=${QSA_META_TRITON:-0} vfirst_f=${VFIRST_FALSE_EFF} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-2} dis_mtp=${DISABLE_MTP:-0}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} use_opt=${USE_OPT} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-16384} d_mbt=${DECODE_MBT:-8192} ngex=${ENABLE_NPUGRAPH_EX:-true} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} ec_bytes=${EC_BYTES_EFF} auto_rebind=${AUTO_REBIND:-0} swing=${SWING_COUNT:-3} d_reqs=${AUTO_REBIND_D_REQS:-36} ft=${AUTO_REBIND_SUSTAIN_TICKS:-8}/${AUTO_REBIND_COOLDOWN:-10} min_p=${AUTO_REBIND_MIN_P:-4} min_d=${AUTO_REBIND_MIN_D:-2} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} qsa_meta=${QSA_META_TRITON:-0} vfirst_f=${VFIRST_FALSE_EFF} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-2} dis_mtp=${DISABLE_MTP:-0}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 

@@ -130,3 +130,57 @@ def test_console_audit_c7_catches_stale_for_docs_data() -> None:
         codes = {i["code"] for i in issues}
         assert "FOR_DOCS_COHORT_MISSING" in codes
         assert "FOR_DOCS_STALE_DRIFT" in codes
+
+
+def test_sizing_guide_has_no_a5_eccpu_and_console_audit_c8_catches_stale_live_console() -> None:
+    import json
+    from devtools.console_audit import audit_live_console_export_sync
+
+    repo_root = Path(__file__).resolve().parents[1]
+    fd = parse_for_docs(repo_root)
+    for row in fd["general"]["sizing_guide"]:
+        if "Atlas A5" in row["topo"]:
+            assert "ECCPU" not in row["topo"], f"Atlas A5 sizing row must not recommend ECCPU: {row}"
+
+    assert audit_live_console_export_sync(repo_root) == []
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        (td_p / "docs" / "series").mkdir(parents=True)
+        sc_payload = {
+            "default_load": "all_hw",
+            "entry_count": 1,
+            "loads": {
+                "all_hw": {
+                    "entries": [
+                        {
+                            "entry_id": "arm_a",
+                            "hardware_profile": "atlas_a5_950dt_8die",
+                            "concurrency": 112,
+                            "subdatasets": [{"measured": {"num_dies": 8, "tpot_p95_ms": 12.0}, "goodput_per_die": 2.5}],
+                        }
+                    ]
+                }
+            },
+        }
+        (td_p / "docs" / "series" / "scorecard_data.js").write_text(
+            "window.SCORECARD_DATA = " + json.dumps(sc_payload) + ";\n",
+            encoding="utf-8",
+        )
+        stale_boot = {
+            "overview": {
+                "for_docs": {
+                    "cc_v2_leaderboard": {"load_keys": ["c96"]},
+                    "general": {"sla_capacity": [{"load_key": "c96", "entry_id": "old"}], "sizing_guide": []},
+                }
+            }
+        }
+        (td_p / "docs" / "live_console.html").write_text(
+            "<script>const BOOT = " + json.dumps(stale_boot) + ";\n</script>\n",
+            encoding="utf-8",
+        )
+        issues = audit_live_console_export_sync(td_p)
+        codes = {i["code"] for i in issues}
+        assert "CONSOLE_EXPORT_COHORT_DRIFT" in codes
+        assert "CONSOLE_EXPORT_ENTRIES_DRIFT" in codes
+        assert "CONSOLE_EXPORT_SIZING_DRIFT" in codes

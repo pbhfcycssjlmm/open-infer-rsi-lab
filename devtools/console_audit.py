@@ -15,6 +15,8 @@ Enforces 7 deterministic invariants wired straight into `python3 -m devtools ant
       `<script>` opener injected into an existing block" rot that silently kills all page JS).
   C7. Single-source `docs/for_docs_data.js` <-> `docs/series/scorecard_data.js` active-cohort
       sync guard (prevents stale/missing active leaderboards such as `all_hw`/`a5_main036`/`a3_16die`/`h800_dp8`).
+  C8. Standalone `docs/live_console.html` embedded `BOOT.overview.for_docs` freshness & lockstep
+      sync guard against live `parse_for_docs()` (catches stale HTML exports and outdated sizing_guide).
 """
 from __future__ import annotations
 
@@ -133,6 +135,9 @@ def audit_console_anti_rot(repo_root: Path) -> list[dict[str, Any]]:
 
     # C7: Single-source for_docs_data.js <-> scorecard_data.js active cohort sync
     issues.extend(audit_for_docs_sync(repo_root))
+
+    # C8: Standalone docs/live_console.html embedded BOOT.overview.for_docs sync
+    issues.extend(audit_live_console_export_sync(repo_root))
     return issues
 
 
@@ -208,6 +213,67 @@ def audit_for_docs_sync(repo_root: Path) -> list[dict[str, Any]]:
         cp = subprocess.run(["node", "--check", str(fd_p)], capture_output=True, text=True)
         if cp.returncode != 0:
             issues.append(_err("FOR_DOCS_JS_SYNTAX_ERROR", rel, cp.stderr.strip()[:240]))
+    return issues
+
+
+def audit_live_console_export_sync(repo_root: Path) -> list[dict[str, Any]]:
+    """C8: verify checked-in `docs/live_console.html` BOOT.overview.for_docs matches live SSOT."""
+    export_rel = "docs/live_console.html"
+    export_p = repo_root / export_rel
+    if not export_p.is_file():
+        return []
+    txt = export_p.read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"const BOOT\s*=\s*(\{.*?\});\s*\n", txt, re.S)
+    if not m:
+        return [_err("CONSOLE_EXPORT_BOOT_MISSING", export_rel, "Missing embedded `const BOOT = {...};` payload in docs/live_console.html")]
+    try:
+        boot = json.loads(m.group(1).replace("<\\/", "</"))
+    except Exception as exc:
+        return [_err("CONSOLE_EXPORT_BOOT_INVALID_JSON", export_rel, f"Invalid embedded BOOT JSON: {exc}")]
+
+    from infer_rsi.graph_lifecycle.for_docs_parser import parse_for_docs
+
+    live_fd = parse_for_docs(repo_root)
+    exp_fd = (boot.get("overview") or {}).get("for_docs") or {}
+    issues: list[dict[str, Any]] = []
+
+    live_lks = list((live_fd.get("cc_v2_leaderboard") or {}).get("load_keys") or [])
+    exp_lks = list((exp_fd.get("cc_v2_leaderboard") or {}).get("load_keys") or [])
+    if set(live_lks) != set(exp_lks):
+        issues.append(
+            _err(
+                "CONSOLE_EXPORT_COHORT_DRIFT",
+                export_rel,
+                f"Embedded load_keys={exp_lks} != live {live_lks}; re-run `infer-rsi elastic dashboard --export-html docs/live_console.html`",
+            )
+        )
+
+    def _pairs(fd: dict[str, Any]) -> set[tuple[str, str]]:
+        return {
+            (str(r.get("load_key", "")), str(r.get("entry_id", "")))
+            for r in ((fd.get("general") or {}).get("sla_capacity") or [])
+            if r.get("load_key") and r.get("entry_id")
+        }
+
+    live_pairs, exp_pairs = _pairs(live_fd), _pairs(exp_fd)
+    if live_pairs != exp_pairs:
+        issues.append(
+            _err(
+                "CONSOLE_EXPORT_ENTRIES_DRIFT",
+                export_rel,
+                f"Embedded scorecard entries drifted (missing={len(live_pairs - exp_pairs)}, stale={len(exp_pairs - live_pairs)}); "
+                "re-run `infer-rsi elastic dashboard --export-html docs/live_console.html`",
+            )
+        )
+
+    if (live_fd.get("general") or {}).get("sizing_guide") != (exp_fd.get("general") or {}).get("sizing_guide"):
+        issues.append(
+            _err(
+                "CONSOLE_EXPORT_SIZING_DRIFT",
+                export_rel,
+                "Embedded sizing_guide drifted from for_docs_parser.py; re-run `infer-rsi elastic dashboard --export-html docs/live_console.html`",
+            )
+        )
     return issues
 
 
