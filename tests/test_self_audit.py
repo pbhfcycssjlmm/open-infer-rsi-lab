@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from infer_rsi.ops.self_audit import (
+    _is_pid_alive,
     audit_intel_digest,
     audit_repo_hygiene,
     audit_scorecard_payload,
@@ -308,6 +309,95 @@ class TestSelfAudit(unittest.TestCase):
         anoms = [f for f in findings if f["code"] == "HW_EFFICIENCY_ANOMALY"]
         self.assertEqual(len(anoms), 1)
         self.assertIn("atlas_a3_910c_16die", anoms[0]["title"])
+
+    def test_is_pid_alive_windows_ctypes_no_ctrl_c_event(self) -> None:
+        import ctypes as _ctypes
+        import infer_rsi.ops.self_audit as sa_mod
+
+        closed: list[int] = []
+        win64_handle = 0x00007FFF12345678
+        state = {"handle": win64_handle, "exit_code": 259, "ok": 1, "last_err": 0}
+
+        class _Fn:
+            def __init__(self, impl):
+                self._impl = impl
+                self.argtypes = None
+                self.restype = None
+
+            def __call__(self, *args):
+                return self._impl(*args)
+
+        class _FakeKernel32:
+            def __init__(self) -> None:
+                self.OpenProcess = _Fn(self._open)
+                self.GetExitCodeProcess = _Fn(self._get_exit)
+                self.CloseHandle = _Fn(self._close)
+
+            def _open(self, access: int, inherit: int, pid: int) -> int:
+                assert access == 0x1000 and inherit == 0 and pid > 0
+                return state["handle"]
+
+            def _get_exit(self, handle: int, code_ptr) -> int:
+                assert handle == state["handle"]
+                code_ptr._obj.value = state["exit_code"]
+                return state["ok"]
+
+            def _close(self, handle: int) -> int:
+                closed.append(handle)
+                return 1
+
+        fake_k32 = _FakeKernel32()
+        with (
+            patch.object(sa_mod.sys, "platform", "win32"),
+            patch.object(sa_mod.os, "kill", side_effect=AssertionError("os.kill must not be called on win32")),
+            patch.object(_ctypes, "WinDLL", return_value=fake_k32, create=True),
+            patch.object(_ctypes, "get_last_error", side_effect=lambda: state["last_err"], create=True),
+        ):
+            self.assertTrue(_is_pid_alive(1234))
+            self.assertEqual(closed, [win64_handle])
+            self.assertEqual(fake_k32.OpenProcess.restype, _ctypes.c_void_p)
+            self.assertEqual(fake_k32.OpenProcess.argtypes, [_ctypes.c_uint32, _ctypes.c_int, _ctypes.c_uint32])
+            self.assertEqual(fake_k32.GetExitCodeProcess.argtypes[0], _ctypes.c_void_p)
+            self.assertEqual(fake_k32.GetExitCodeProcess.restype, _ctypes.c_int)
+            self.assertEqual(fake_k32.CloseHandle.argtypes, [_ctypes.c_void_p])
+            self.assertEqual(fake_k32.CloseHandle.restype, _ctypes.c_int)
+            state["exit_code"] = 0
+            self.assertFalse(_is_pid_alive(1234))
+            state["handle"] = 0
+            state["last_err"] = 5  # ERROR_ACCESS_DENIED -> alive
+            self.assertTrue(_is_pid_alive(1234))
+            state["last_err"] = 87  # ERROR_INVALID_PARAMETER -> dead
+            self.assertFalse(_is_pid_alive(1234))
+
+    def test_exact_boundary_mme_gate_and_spread_confidence(self) -> None:
+        from infer_rsi.bench.cc_scorecard import SubMeasurement, confidence_for
+
+        # 1. Exact MME hard-gate boundary: 2120.64 passes, 2120.63 triggers ACCURACY_GATE_VETO
+        pass_payload = {
+            "entries": [{"entry_id": "mme_ok", "total_errors": 0, "confidence": "high", "mme_score": 2120.64, "subdatasets": []}]
+        }
+        veto_payload = {
+            "entries": [{"entry_id": "mme_veto", "total_errors": 0, "confidence": "high", "mme_score": 2120.63, "subdatasets": []}]
+        }
+        self.assertFalse(any(f["code"] == "ACCURACY_GATE_VETO" for f in audit_scorecard_payload(pass_payload, label="b")))
+        self.assertTrue(any(f["code"] == "ACCURACY_GATE_VETO" for f in audit_scorecard_payload(veto_payload, label="b")))
+
+        # 2. Exact spread_pct confidence boundary: 30.0 -> medium, 30.01 -> low (with rounds=2)
+        base_kw = dict(
+            sub_id="basic_short_chat",
+            hardware_profile="atlas_a3_910c_16die",
+            offered_qps=10.0,
+            effective_goodput_qps=10.0,
+            sla_pass_rate=99.0,
+            ttft_p95_ms=500.0,
+            tpot_p95_ms=20.0,
+            tok_per_mw=1000.0,
+            errors=0,
+            total_requests=64,
+            rounds=2,
+        )
+        self.assertEqual(confidence_for(SubMeasurement(**base_kw, spread_pct=30.0)), "medium")
+        self.assertEqual(confidence_for(SubMeasurement(**base_kw, spread_pct=30.01)), "low")
 
 
 if __name__ == "__main__":

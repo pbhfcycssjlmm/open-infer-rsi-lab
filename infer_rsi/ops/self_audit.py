@@ -11,10 +11,12 @@ on the ~30% architectural and research-direction decisions:
 """
 from __future__ import annotations
 
+import ctypes
 import datetime as dt
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -162,6 +164,36 @@ def _parse_opt_int(val: Any) -> int | None:
 def _is_pid_alive(pid: int) -> bool:
     if isinstance(pid, bool) or pid <= 0:
         return False
+    if sys.platform == "win32":
+        # On Windows, signal.CTRL_C_EVENT == 0, so os.kill(pid, 0) sends Ctrl+C or raises OSError.
+        # Use read-only Win32 OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) + GetExitCodeProcess
+        # with explicit 64-bit-safe HANDLE (c_void_p) argtypes/restype to prevent truncation.
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            open_proc = kernel32.OpenProcess
+            get_exit = kernel32.GetExitCodeProcess
+            close_handle = kernel32.CloseHandle
+            for fn, argtypes, restype in (
+                (open_proc, [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32], ctypes.c_void_p),
+                (get_exit, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)], ctypes.c_int),
+                (close_handle, [ctypes.c_void_p], ctypes.c_int),
+            ):
+                try:
+                    fn.argtypes = argtypes
+                    fn.restype = restype
+                except AttributeError:
+                    pass
+            handle = open_proc(0x1000, 0, int(pid))
+            if not handle:
+                return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED => process exists
+            try:
+                exit_code = ctypes.c_ulong()
+                ok = get_exit(handle, ctypes.byref(exit_code))
+                return bool(ok and exit_code.value == 259)  # STILL_ACTIVE
+            finally:
+                close_handle(handle)
+        except Exception:
+            return False
     try:
         os.kill(pid, 0)
         return True
@@ -376,6 +408,24 @@ def audit_tasktree_repo_hygiene(tasktree_repo: Path) -> list[dict[str, str]]:
     return findings
 
 
+def audit_pr_backport_drift(
+    manifest_path: Path,
+    *,
+    repo_roots: dict[str, Path] | None = None,
+    live_head_shas: dict[str, str] | None = None,
+) -> list[dict[str, str]]:
+    """Audit upstream PR review-fix backport ledger (gracefully skips if manifest absent)."""
+    if not manifest_path.is_file():
+        return []
+    from infer_rsi.ops.pr_backport_guard import audit_backport_manifest
+
+    return audit_backport_manifest(
+        manifest_path,
+        repo_roots=repo_roots,
+        live_head_shas=live_head_shas,
+    )
+
+
 def evaluate_auto_trigger(
     findings: list[dict[str, str]],
     *,
@@ -429,6 +479,8 @@ def run_mechanical_audit(
     state_file: Path | None = None,
     tasktree_path: Path | None = None,
     tasktree_repo: Path | None = None,
+    backport_manifest_path: Path | None = None,
+    backport_repo_roots: dict[str, Path] | None = None,
     stalled_rounds: int = 0,
     hours_since_last_audit: float | None = None,
     cooldown_hours: float = 4.0,
@@ -468,6 +520,15 @@ def run_mechanical_audit(
     tt_repo = tasktree_repo or (repo_root.parent / "Task-Tree-For-Agent-And-Human")
     if tt_repo.is_dir():
         findings.extend(audit_tasktree_repo_hygiene(tt_repo))
+    bp_path = backport_manifest_path or (repo_root / ".local_private" / "state" / "pr_backport_manifest.json")
+    if bp_path.is_file():
+        bp_roots = dict(backport_repo_roots) if backport_repo_roots is not None else {}
+        if not bp_roots:
+            for key in ("vllm-ascend", "mallm"):
+                cand = repo_root.parent / key
+                if cand.is_dir():
+                    bp_roots[key] = cand
+        findings.extend(audit_pr_backport_drift(bp_path, repo_roots=bp_roots or None))
     prev_keys = set(prev_state.get("last_finding_keys") or [])
     trigger = evaluate_auto_trigger(
         findings,

@@ -14,11 +14,13 @@ def _cmd_audit_run(args: argparse.Namespace) -> int:
     sc = Path(args.scorecard).resolve() if args.scorecard else None
     dg = Path(args.digest).resolve() if args.digest else None
     sf = Path(args.state_file).resolve() if args.state_file else None
+    bm = Path(args.backport_manifest).resolve() if args.backport_manifest else None
     rep = run_mechanical_audit(
         repo_root,
         scorecard_path=sc,
         digest_path=dg,
         state_file=sf,
+        backport_manifest_path=bm,
         stalled_rounds=args.stalled_rounds,
         hours_since_last_audit=args.hours_since_last_audit,
         cooldown_hours=args.cooldown_hours,
@@ -47,6 +49,7 @@ def register_audit_subparser(top: argparse._SubParsersAction) -> None:
     r.add_argument("--scorecard", default=None)
     r.add_argument("--digest", default=None)
     r.add_argument("--state-file", default=None)
+    r.add_argument("--backport-manifest", default=None)
     r.add_argument("--stalled-rounds", type=int, default=0)
     r.add_argument("--hours-since-last-audit", type=float, default=None)
     r.add_argument("--cooldown-hours", type=float, default=4.0)
