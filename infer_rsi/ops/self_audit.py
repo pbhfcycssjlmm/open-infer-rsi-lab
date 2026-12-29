@@ -51,6 +51,27 @@ def _load_scorecard_js(path: Path) -> dict[str, Any]:
     return json.loads(m.group(1))
 
 
+def _entry_warmup_frames(entry: dict[str, Any]) -> int:
+    """Return positive multimodal warmup frame/per-prefill count if present, else 0."""
+    containers: list[dict[str, Any]] = [entry]
+    for sub_key in ("metadata", "params"):
+        sub = entry.get(sub_key)
+        if isinstance(sub, dict):
+            containers.append(sub)
+    for box in containers:
+        for k in ("mm_warmup_frames", "mm_warmup_per_prefill"):
+            raw = box.get(k)
+            if raw is None or isinstance(raw, bool):
+                continue
+            try:
+                val = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if val > 0:
+                return val
+    return 0
+
+
 def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -> list[dict[str, str]]:
     """Audit a CC-Bench v2/v2.1 leaderboard or standalone scorecard JSON."""
     findings: list[dict[str, str]] = []
@@ -61,8 +82,14 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
         if not isinstance(entries, list):
             entries = [board] if isinstance(board, dict) and "subdatasets" in board else []
         low_conf_ids: list[str] = []
+        warmed_ids: list[str] = []
+        cold_ids: list[str] = []
         for idx, e in enumerate(entries):
             eid = str(e.get("entry_id") or e.get("stage_id") or bkey)
+            if _entry_warmup_frames(e) > 0:
+                warmed_ids.append(eid)
+            else:
+                cold_ids.append(eid)
             errs = int(e.get("total_errors") or 0)
             if errs > 0:
                 findings.append(_finding("must_fix", "NONZERO_ERRORS", f"{eid}: {errs} request error(s)", f"Board {bkey} fails hard 0-error gate."))
@@ -77,6 +104,14 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
             findings.append(_finding(
                 "should_fix", "LOW_CONFIDENCE_BOARD", f"Board '{bkey}' Top-2 has {len(low_conf_ids)} low-confidence arm(s)",
                 f"Re-measure Top-2 competing arm(s) on CC-Bench v2.1 per-round cold isolation ({', '.join(low_conf_ids)}).",
+            ))
+        if warmed_ids and cold_ids:
+            findings.append(_finding(
+                "should_fix", "MIXED_WARMUP_COHORT",
+                f"Board '{bkey}' mixes warmed ({len(warmed_ids)}) and cold/legacy ({len(cold_ids)}) arms",
+                f"Warmed (mm_warmup_frames/per_prefill > 0): {', '.join(warmed_ids)} vs "
+                f"cold/unwarmed (0 or missing): {', '.join(cold_ids)}. "
+                "Keep post-readiness warmed arms and legacy cold-boot arms in separate leaderboard cohorts.",
             ))
         # Protected-subset regression check (InferRSI#1888): leader vs runner-up.
         if len(entries) >= 2:

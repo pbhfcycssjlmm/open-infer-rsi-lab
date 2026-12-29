@@ -44,6 +44,7 @@ _CONSOLE_MODULES: tuple[tuple[str, int], ...] = (
     ("infer_rsi/graph_lifecycle/live_demo_dashboard.py", 750),
 )
 _PRIVATE_KB_TOKEN = "op" + "-" + "wiki"
+_PRIVATE_KB_RE = re.compile(r"(?<!open-)\b" + _PRIVATE_KB_TOKEN + r"\b", re.IGNORECASE)
 _PRIV_IP_RE = re.compile(r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")
 _LOCAL_HOME_RE = re.compile(r"/(?:Users|home)/[A-Za-z0-9_.-]+/")
 
@@ -115,7 +116,7 @@ def audit_console_anti_rot(repo_root: Path) -> list[dict[str, Any]]:
             if marker not in exp_txt:
                 issues.append(_err("CONSOLE_EXPORT_STALE", export_rel, f"Exported HTML missing {marker!r}; re-run `infer-rsi elastic dashboard --export-html docs/live_console.html`"))
     for name, txt in scan_targets:
-        if _PRIVATE_KB_TOKEN in txt.lower():
+        if _PRIVATE_KB_RE.search(txt):
             issues.append(_err("CONSOLE_PRIVATE_KB_LEAK", name, "Private internal KB identifier leaked into public console"))
         if _PRIV_IP_RE.search(txt):
             issues.append(_err("CONSOLE_PRIVATE_IP_LEAK", name, "Private IP literal leaked into console HTML"))

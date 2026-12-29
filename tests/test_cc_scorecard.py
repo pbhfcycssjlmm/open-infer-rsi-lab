@@ -234,6 +234,28 @@ class TestScorecard(unittest.TestCase):
         with self.assertRaises(ValueError):
             ladder_for_exam("nonexistent_exam")
 
+    def test_build_leaderboard_flags_mixed_warmup_cohort_warning(self) -> None:
+        subs = list(COMPOSITE_LADDER)
+        warm_ent = {
+            "entry_id": "s62_warm",
+            "service_label": "Warmed",
+            "hardware_profile": PROFILE,
+            "metadata": {"mm_warmup_frames": 8, "mm_warmup_per_prefill": 2},
+            "measurements": [_meas(s.sub_id) for s in subs],
+        }
+        cold_ent = {
+            "entry_id": "s61_cold",
+            "service_label": "Cold",
+            "hardware_profile": PROFILE,
+            "measurements": [_meas(s.sub_id) for s in subs],
+        }
+        lb_mixed = build_leaderboard(subs, [warm_ent, cold_ent])
+        self.assertEqual([w["code"] for w in lb_mixed["warnings"]], ["MIXED_WARMUP_COHORT"])
+        self.assertEqual(lb_mixed["warnings"][0]["severity"], "should_fix")
+
+        lb_same = build_leaderboard(subs, [warm_ent, {**warm_ent, "entry_id": "s63_warm"}])
+        self.assertEqual(lb_same["warnings"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

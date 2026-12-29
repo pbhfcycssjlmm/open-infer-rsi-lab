@@ -624,11 +624,46 @@ def build_leaderboard(
         card["hw_cost_factor"] = round(cost, 3)
         card["unit_mode"] = unit_mode
         card["dies_per_card"] = dies_per_card_for(ent["hardware_profile"])
+        if isinstance(ent.get("metadata"), dict):
+            card["metadata"] = dict(ent["metadata"])
+        for wk in ("mm_warmup_frames", "mm_warmup_per_prefill"):
+            if wk in ent:
+                card[wk] = ent[wk]
         card["stacked_bar"] = build_stacked_bar(card)
         cards.append(card)
     cards.sort(key=lambda c: c["composite_score"], reverse=True)
     for rank, c in enumerate(cards, start=1):
         c["rank"] = rank
+    warmed_ids: list[str] = []
+    cold_ids: list[str] = []
+    for c in cards:
+        meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
+        w_val = 0
+        for raw in (c.get("mm_warmup_frames"), c.get("mm_warmup_per_prefill"), meta.get("mm_warmup_frames"), meta.get("mm_warmup_per_prefill")):
+            if raw is not None and not isinstance(raw, bool):
+                try:
+                    if int(raw) > 0:
+                        w_val = int(raw)
+                        break
+                except (TypeError, ValueError):
+                    pass
+        if w_val > 0:
+            warmed_ids.append(str(c["entry_id"]))
+        else:
+            cold_ids.append(str(c["entry_id"]))
+    warnings: list[dict[str, str]] = []
+    if warmed_ids and cold_ids:
+        warnings.append(
+            {
+                "severity": "should_fix",
+                "code": "MIXED_WARMUP_COHORT",
+                "title": f"Leaderboard mixes warmed ({len(warmed_ids)}) and cold/legacy ({len(cold_ids)}) arms",
+                "detail": (
+                    f"Warmed: {', '.join(warmed_ids)} vs cold/unwarmed: {', '.join(cold_ids)}. "
+                    "Separate post-readiness warmed arms from legacy cold-boot arms."
+                ),
+            }
+        )
     return {
         "schema_version": SCORECARD_SCHEMA_VERSION,
         "dataset_id": DATASET_ID,
@@ -639,6 +674,7 @@ def build_leaderboard(
         "entry_count": len(cards),
         "leaders": leaders,
         "entries": cards,
+        "warnings": warnings,
     }
 
 

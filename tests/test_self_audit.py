@@ -549,6 +549,43 @@ class TestSelfAudit(unittest.TestCase):
             self.assertEqual(rc3, 0)
             self.assertFalse((root2 / ".local_private").exists())
 
+    def test_mixed_warmup_cohort_guard_flags_mixed_and_allows_homogeneous(self) -> None:
+        mixed = {
+            "loads": {
+                "a3_16die": {
+                    "entries": [
+                        {"entry_id": "arm_warmed", "total_errors": 0, "confidence": "high", "metadata": {"mm_warmup_frames": 8}, "subdatasets": []},
+                        {"entry_id": "arm_cold", "total_errors": 0, "confidence": "high", "metadata": {"mm_warmup_frames": 0}, "subdatasets": []},
+                        {"entry_id": "arm_legacy", "total_errors": 0, "confidence": "high", "subdatasets": []},
+                    ]
+                }
+            }
+        }
+        findings = [f for f in audit_scorecard_payload(mixed, label="mixed") if f["code"] == "MIXED_WARMUP_COHORT"]
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["severity"], "should_fix")
+        self.assertIn("arm_warmed", findings[0]["detail"])
+        self.assertIn("arm_cold", findings[0]["detail"])
+        self.assertIn("arm_legacy", findings[0]["detail"])
+
+        # Homogeneous warmed cohort -> 0 warnings
+        all_warmed = {
+            "entries": [
+                {"entry_id": "w1", "total_errors": 0, "confidence": "high", "metadata": {"mm_warmup_per_prefill": 2}, "subdatasets": []},
+                {"entry_id": "w2", "total_errors": 0, "confidence": "high", "mm_warmup_frames": 12, "subdatasets": []},
+            ]
+        }
+        self.assertFalse(any(f["code"] == "MIXED_WARMUP_COHORT" for f in audit_scorecard_payload(all_warmed)))
+
+        # Homogeneous cold/legacy cohort -> 0 warnings
+        all_cold = {
+            "entries": [
+                {"entry_id": "c1", "total_errors": 0, "confidence": "high", "subdatasets": []},
+                {"entry_id": "c2", "total_errors": 0, "confidence": "high", "metadata": {"mm_warmup_frames": 0}, "subdatasets": []},
+            ]
+        }
+        self.assertFalse(any(f["code"] == "MIXED_WARMUP_COHORT" for f in audit_scorecard_payload(all_cold)))
+
 
 if __name__ == "__main__":
     unittest.main()

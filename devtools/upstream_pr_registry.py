@@ -111,14 +111,9 @@ FLAGSHIP_UPSTREAM_ENTRIES: tuple[UpstreamPREntry, ...] = (
         repo="vllm-project/vllm-ascend",
         number=26978,
         layer="L3",
-        title="Unified Qwen DFlash2 grouped causal conv Triton kernel (Co-authored from #26961, A2/A3 main path)",
-        state=UpstreamPRState.OFFICIAL_TRACKED,
+        title="Optimize DFlash2 grouped causal conv Triton kernel on Ascend (Co-authored from #26961)",
+        state=UpstreamPRState.MERGED,
         url="https://github.com/vllm-project/vllm-ascend/pull/26978",
-        tracker_url="https://github.com/vllm-project/vllm-ascend/issues/27219#issuecomment-7898542523",
-        maintainer_evidence=(
-            "Unified co-authored commit 60b62ba535 combining #26961 (tracked in [RFC] #27219 "
-            "#issuecomment-7898542523) into #26978 with official Co-authored-by sign-off."
-        ),
     ),
     UpstreamPREntry(
         repo="vllm-project/vllm-ascend",
@@ -135,19 +130,6 @@ FLAGSHIP_UPSTREAM_ENTRIES: tuple[UpstreamPREntry, ...] = (
     ),
     UpstreamPREntry(
         repo="vllm-project/vllm-ascend",
-        number=27199,
-        layer="L3",
-        title="Skip redundant device-to-host length copies & reuse cached lengths across eligible backends",
-        state=UpstreamPRState.OFFICIAL_TRACKED,
-        url="https://github.com/vllm-project/vllm-ascend/pull/27199",
-        tracker_url="https://github.com/vllm-project/vllm-ascend/issues/27219#issuecomment-7898542523",
-        maintainer_evidence=(
-            "Tracked in [RFC] Upstream Speculative Decoding Tracker (#27219, eligible backends and "
-            "length reuse after #23110/#23448) by @zhenwenqi2024 (#issuecomment-7898542523)."
-        ),
-    ),
-    UpstreamPREntry(
-        repo="vllm-project/vllm-ascend",
         number=27244,
         layer="L3",
         title="Use int64 token offsets and 65535 grid-stride cap in fused_eh_norm",
@@ -160,49 +142,36 @@ FLAGSHIP_UPSTREAM_ENTRIES: tuple[UpstreamPREntry, ...] = (
         ),
     ),
     UpstreamPREntry(
-        repo="vllm-project/vllm-ascend",
-        number=27324,
-        layer="L3",
-        title="Prune unreachable dynamic-K draft decode ACL graphs & UpdatableGraph FIA replay (vllm#74881)",
-        state=UpstreamPRState.OFFICIAL_TRACKED,
-        url="https://github.com/vllm-project/vllm-ascend/pull/27324",
-        tracker_url="https://github.com/vllm-project/vllm-ascend/issues/27219#issuecomment-7898542523",
-        maintainer_evidence=(
-            "Tracked in [RFC] Upstream Speculative Decoding Tracker (#27219, fallback and 310P graphs "
-            "for vllm#74881) by @zhenwenqi2024 (#issuecomment-7898542523)."
-        ),
+        repo="vllm-project/vllm",
+        number=77194,
+        layer="L4",
+        title="Sort modality sets in MultiModalBudget for deterministic TP order (2x Maintainer Approved)",
+        state=UpstreamPRState.OPEN_CI_GREEN,
+        url="https://github.com/vllm-project/vllm/pull/77194",
     ),
     UpstreamPREntry(
         repo="vllm-project/vllm-ascend",
-        number=27287,
-        layer="L1",
-        title="Decode-side balanced prefix affinity with asymmetric bounded slack",
+        number=25863,
+        layer="L3",
+        title="Use ring buffers for async H2D GDN sequence indices and fused layout copies (Approved)",
         state=UpstreamPRState.OPEN_CI_GREEN,
-        url="https://github.com/vllm-project/vllm-ascend/pull/27287",
+        url="https://github.com/vllm-project/vllm-ascend/pull/25863",
     ),
     UpstreamPREntry(
         repo="vllm-project/vllm-ascend",
-        number=27261,
+        number=26755,
         layer="L3",
-        title="Zero-copy DLPack rebase for 2 MiB Mooncake KV cache static-kernel reuse",
+        title="Transpose only GDN prefill boundary states for Qwen4Exp (Approved)",
         state=UpstreamPRState.OPEN_CI_GREEN,
-        url="https://github.com/vllm-project/vllm-ascend/pull/27261",
+        url="https://github.com/vllm-project/vllm-ascend/pull/26755",
     ),
     UpstreamPREntry(
         repo="vllm-project/vllm-ascend",
-        number=27248,
-        layer="L3",
-        title="Freeze static kernel compilation after ACLGraph capture",
+        number=27719,
+        layer="L2",
+        title="Support kv_role=kv_both in MooncakePullConnector for elastic P<->D rebinding",
         state=UpstreamPRState.OPEN_CI_GREEN,
-        url="https://github.com/vllm-project/vllm-ascend/pull/27248",
-    ),
-    UpstreamPREntry(
-        repo="vllm-project/vllm-ascend",
-        number=27423,
-        layer="L3",
-        title="Opt-in lossless MTP-only W8A8 FRACTAL_NZ lm_head (1.92-2.30x, E2E +8.82% c=1 / +6.30% c=64)",
-        state=UpstreamPRState.OPEN_CI_GREEN,
-        url="https://github.com/vllm-project/vllm-ascend/pull/27423",
+        url="https://github.com/vllm-project/vllm-ascend/pull/27719",
     ),
     UpstreamPREntry(
         repo="vllm-project/vllm-ascend",
@@ -325,12 +294,12 @@ FLAGSHIP_UPSTREAM_ENTRIES: tuple[UpstreamPREntry, ...] = (
         url="https://gitcode.com/InferTurbo/RouteServer/pull/32",
     ),
     UpstreamPREntry(
-        repo="vllm-project/vllm",
-        number=75955,
+        repo="lightnateriver/open-op-wiki",
+        number=7,
         layer="L4",
-        title="Warn at startup when tokenizer marks thinking tags special without reasoning parser",
+        title="Tri-hardware PD elastic, MTP bandwidth, MBT, and Engram empirical laws",
         state=UpstreamPRState.OPEN_CI_GREEN,
-        url="https://github.com/vllm-project/vllm/pull/75955",
+        url="https://github.com/lightnateriver/open-op-wiki/pull/7",
     ),
     UpstreamPREntry(
         repo="Ascend/torchair",
