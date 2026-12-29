@@ -397,3 +397,41 @@ td.ref { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
 .sc-cmp-tbl td.sc-cmp-win { background: rgba(15, 118, 110, 0.08); }
 .sc-cmp-tbl td.sc-cmp-win strong { color: var(--teal); }
 .sc-cmp-cell-sub { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+/* ---- Autonomous-driving multimodal 1-card head-to-head card ---- */
+.ad-mm-card { border-color: var(--line-strong); }
+.ad-mm-kpis {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px; margin: 12px 0 16px;
+}
+.ad-mm-kpi {
+  background: var(--surface-tint); border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 13px; border-left: 3.5px solid var(--teal);
+}
+.ad-mm-kpi.navy { border-left-color: var(--navy); }
+.ad-mm-kpi .k-lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.ad-mm-kpi .k-val { font-family: var(--mono); font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.3; }
+.ad-mm-kpi .k-sub { font-size: 11.5px; color: var(--ink-soft); margin-top: 2px; }
+.ad-mm-bounds {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px; margin: 14px 0 12px;
+}
+.ad-mm-bound {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 15px; font-size: 13px; line-height: 1.65; color: var(--ink-soft);
+}
+.ad-mm-bound.a3 { background: var(--teal-soft); border-color: rgba(15, 118, 110, 0.25); }
+.ad-mm-bound.h800 { background: var(--navy-soft); border-color: rgba(22, 58, 95, 0.22); }
+.ad-mm-bound h4 { margin: 0 0 6px; font-size: 13.5px; color: var(--ink); }
+.ad-mm-bound p { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.ad-mm-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 13px; color: var(--ink-soft);
+}
+.ad-mm-cta {
+  display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+  background: var(--navy); color: #ffffff !important; font-weight: 600; font-size: 13px;
+  padding: 6px 14px; border-radius: 7px; transition: opacity 0.15s;
+}
+.ad-mm-cta:hover { opacity: 0.9; }

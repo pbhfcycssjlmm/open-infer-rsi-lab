@@ -30,7 +30,7 @@
       </div>
 
       <div class="authorship-note">
-        <strong>审核与索引声明：</strong>核心观点、业务取舍与边界反思由人确立并通读审核，实测核对与图表渲染由 Agent 辅助。源码、命令行复现与完整日志见 <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
+        <strong>审核与索引声明：</strong>核心观点、业务取舍与边界反思由人确立并通读审核，实测核对与图表渲染由 Agent 辅助。智驾多模态单物理卡对齐客户一页纸与正向飞轮深潜见 <a href="#ad-mm-card">专题对比卡</a> / <a href="../references/autonomous_driving_multimodal_flywheel.md">完整实证专文</a>；源码、命令行复现与完整日志见 <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
       </div>
 
       <h2>一、为什么做与怎么考：业务选型决定 Benchmark 与技术路线</h2>
@@ -159,6 +159,7 @@
       </figure>
     </div>
 
+
     <div class="prose">
       <div class="reflect-box">
         <h4>图 1 之外的三项关键补充事实（不复述榜单内已有数字）</h4>
@@ -283,6 +284,7 @@
       </figure>
     </div>
 
+
     <div class="wide">
       <div class="tbl-wrap">
         <table>
@@ -387,6 +389,102 @@
     </div>
 
     <div class="wide">
+      <section class="figure-box ad-mm-card" id="ad-mm-card" aria-label="1x Atlas A3 vs 1x NVIDIA H800 智驾多模态单物理卡对齐对比卡">
+        <div class="figure-head">
+          <div class="figure-title">专题对比卡 · 1×Atlas A3 vs 1×NVIDIA H800 智能驾驶多模态单物理卡对齐实测</div>
+          <span class="badge badge-done">全量 0 错 · 同生产预热口径 · 2,374 题 MME 5/5 无损认证</span>
+        </div>
+        <div class="figure-sub">场景：<code>CC-Bench v2.1</code> 智能驾驶/座舱多模态视觉交互（<code>adv_multimodal</code>，真实无损 PNG 帧 + 多轮文本混跑，按 <strong>1×Atlas A3 [双 Die]</strong> vs <strong>1×NVIDIA H800 [141 GB]</strong> 1:1 物理卡对齐；主对比均采用统一生产预热 <code>MM_WARMUP_PER_PREFILL=2</code>，A3 采用 <code>text-first</code>、H800 采用 <code>image-first</code> 对齐 <code>NixlConnector</code> 截断边界，另分列 H800 历史封板峰值参考不混榜）。</div>
+        <div class="ad-mm-kpis">
+          <div class="ad-mm-kpi">
+            <div class="k-lbl">Atlas A3 智驾多模态 SLA</div>
+            <div class="k-val">91.5% <span style="font-size:12px;color:var(--teal)">(稳态双 97.4%)</span></div>
+            <div class="k-sub">同预热领先 H800 +33.2 pp · 4,896/4,896 0 错</div>
+          </div>
+          <div class="ad-mm-kpi">
+            <div class="k-lbl">单物理卡有效好吞吐</div>
+            <div class="k-val">2.94 <span style="font-size:12px;font-weight:600">eff QPS/卡</span></div>
+            <div class="k-sub">8 卡 23.55 QPS (offered 25.82) · 同预热 +27.8%</div>
+          </div>
+          <div class="ad-mm-kpi navy">
+            <div class="k-lbl">多模态首字 / 吐字尾延</div>
+            <div class="k-val">817.0 / 23.09 ms</div>
+            <div class="k-sub">首字率先入亚秒（-28.6%）· TPOT &lt; 25 ms 达标</div>
+          </div>
+          <div class="ad-mm-kpi navy">
+            <div class="k-lbl">2,374 题全量 MME 无损</div>
+            <div class="k-val">2166.61 <span style="font-size:12px;color:var(--teal)">5/5 PASS</span></div>
+            <div class="k-sub">z=-1.66σ ∈ ±2σ · parsed 91.53% · 首三字 82.10%</div>
+          </div>
+        </div>
+        <div class="tbl-wrap" style="margin:0 0 12px">
+          <table class="sc-cmp-tbl">
+            <thead>
+              <tr>
+                <th>核心实测指标（真 8 张物理卡对齐 · 全 0 错）</th>
+                <th style="text-align:right">Atlas A3（8 卡 / 16 Die）<br><span style="font-weight:500;font-size:11px;color:var(--muted)">统一生产预热 · text-first</span></th>
+                <th style="text-align:right">NVIDIA H800（8 卡）<br><span style="font-weight:500;font-size:11px;color:var(--muted)">同生产预热 · image-first (high)</span></th>
+                <th style="text-align:right">NVIDIA H800（8 卡）<br><span style="font-weight:500;font-size:11px;color:var(--muted)">历史冷起峰值档 (MTP=2)</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>智驾多模态 SLA 达标率</strong><span class="sc-cmp-cell-sub">adv_multimodal · 在线体验底线</span></td>
+                <td class="num sc-cmp-win"><strong>91.5%</strong><span class="sc-cmp-cell-sub">稳态 r2/r3 双 97.4%</span></td>
+                <td class="num">58.3%<span class="sc-cmp-cell-sub">轮间波动 7.9% · conf=high</span></td>
+                <td class="num">80.7%<span class="sc-cmp-cell-sub">轮间波动 60.1%</span></td>
+              </tr>
+              <tr>
+                <td><strong>单物理卡有效好吞吐</strong><span class="sc-cmp-cell-sub">eff QPS / 物理卡（8 卡折算）</span></td>
+                <td class="num sc-cmp-win"><strong>2.94 QPS/卡</strong><span class="sc-cmp-cell-sub">8 卡 23.55 / offered 25.82</span></td>
+                <td class="num">2.30 QPS/卡<span class="sc-cmp-cell-sub">8 卡 18.43 / offered 31.61</span></td>
+                <td class="num sc-cmp-win"><strong>4.07 QPS/卡</strong><span class="sc-cmp-cell-sub">8 卡 32.56 / offered 40.66</span></td>
+              </tr>
+              <tr>
+                <td><strong>多模态首字延迟 TTFT P95</strong><span class="sc-cmp-cell-sub">亚秒交互核心体感</span></td>
+                <td class="num sc-cmp-win"><strong>817.0 ms</strong><span class="sc-cmp-cell-sub">率先入亚秒（-28.6% / -35.2%）</span></td>
+                <td class="num">1,144.5 ms<span class="sc-cmp-cell-sub">较冷起降 224 ms，仍超 1s</span></td>
+                <td class="num">1,260.5 ms<span class="sc-cmp-cell-sub">超出亚秒交互红线</span></td>
+              </tr>
+              <tr>
+                <td><strong>多模态吐字延迟 TPOT P95</strong><span class="sc-cmp-cell-sub">红线 &lt; 25 ms</span></td>
+                <td class="num">23.09 ms<span class="sc-cmp-cell-sub">满足 &lt; 25 ms SLA</span></td>
+                <td class="num sc-cmp-win"><strong>17.95 ms</strong><span class="sc-cmp-cell-sub">HBM3e 带宽占优</span></td>
+                <td class="num sc-cmp-win"><strong>10.87 ms</strong><span class="sc-cmp-cell-sub">极速吐字</span></td>
+              </tr>
+              <tr>
+                <td><strong>多模态物理功耗 / 能效</strong><span class="sc-cmp-cell-sub">实测整机功耗与 tok/MW</span></td>
+                <td class="num sc-cmp-win"><strong>1.488M tok/MW</strong><span class="sc-cmp-cell-sub">2,142.4 W（267.8 W/卡）</span></td>
+                <td class="num">1.252M tok/MW<span class="sc-cmp-cell-sub">2,217.8 W（277.2 W/卡）</span></td>
+                <td class="num">1.461M tok/MW<span class="sc-cmp-cell-sub">2,383.0 W（297.9 W/卡）</span></td>
+              </tr>
+              <tr>
+                <td><strong>纯文本短对话参考</strong><span class="sc-cmp-cell-sub">basic_short_chat 单卡 QPS / TPOT95</span></td>
+                <td class="num">3.29 QPS/卡<span class="sc-cmp-cell-sub">TPOT95 21.84 ms</span></td>
+                <td class="num sc-cmp-win"><strong>5.51 QPS/卡</strong><span class="sc-cmp-cell-sub">TPOT95 8.15 ms</span></td>
+                <td class="num sc-cmp-win"><strong>7.19 QPS/卡</strong><span class="sc-cmp-cell-sub">TPOT95 5.80 ms</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ad-mm-bounds">
+          <div class="ad-mm-bound a3">
+            <h4>Atlas A3 核心优势边界：智驾多模态交互与功耗/TCO 性价比</h4>
+            <p>依托 <code>ViT-5B</code> 多桶解耦 + 弹性潮汐调度 + MoE 动态量化复用（6/8 场景 TPOT 同步下降，热点/代码/混跑整机功耗实降 <strong>-61.7W / -74.1W / -39.1W</strong>），在智驾多模态实现同预热单物理卡 SLA、亚秒首字、有效好吞吐与能效全面领先，且经全量 2,374 题 MME 5/5 严格无损认证。</p>
+          </div>
+          <div class="ad-mm-bound h800">
+            <h4>NVIDIA H800 核心优势边界：纯文本极速吐字与极限峰值吞吐</h4>
+            <p>凭借 HBM3e 超高访存带宽，H800 在纯文本低延迟吐字（短对话 TPOT95 <strong>5.80–8.15 ms</strong>）与极限峰值总吞吐（多模态峰值 4.07 QPS/卡、短对话 5.51–7.19 QPS/卡）保持明显领先，最适合极低单流吐字专线负载。</p>
+          </div>
+        </div>
+        <div class="ad-mm-footer">
+          <span>正向优化飞轮已反哺上游社区设计提案：<a href="https://github.com/vllm-project/vllm-ascend/issues/29203" target="_blank" rel="noopener">vllm-project/vllm-ascend#29203</a>（衔接 #21081 / #21115）</span>
+          <a class="ad-mm-cta" href="../references/autonomous_driving_multimodal_flywheel.md">阅读完整客户一页纸与正向飞轮技术深潜 →</a>
+        </div>
+      </section>
+    </div>
+
+    <div class="wide">
       <div class="tbl-wrap">
         <table>
           <thead>
@@ -413,6 +511,11 @@
               <td>修复混合架构投机校验缓存挂载与静态图栈追踪回退。</td>
             </tr>
             <tr>
+              <td class="ref"><a href="https://github.com/vllm-project/vllm-ascend/issues/29203" target="_blank" rel="noopener">vllm-ascend#29203</a></td>
+              <td><span class="badge badge-rfc">RFC · Open</span></td>
+              <td>提出跨模型共享/路由 MoE 动态 INT8 量化复用与版本守卫 PLE 卷积预打包通用融合提案（衔接 #21081/#21115），附全量 2,374 题 MME 5/5 无损实证。</td>
+            </tr>
+            <tr>
               <td class="ref"><a href="https://github.com/pbhfcycssjlmm/open-infer-rsi-lab" target="_blank" rel="noopener">open-infer-rsi-lab</a></td>
               <td><span class="badge badge-done">持续更新</span></td>
               <td>开源 CC-Bench v2.1、Auto-Bench 1.0、前缀卫生体检与 1M 泳道隔离参考实现。</td>
@@ -433,7 +536,7 @@
       </div>
 
       <div class="agent-callout">
-        延伸阅读：<a href="architecture-and-values.html">技术演进架构与研发价值观</a> · <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
+        延伸阅读：<a href="../references/autonomous_driving_multimodal_flywheel.md">智驾多模态单物理卡对齐与正向飞轮技术深潜</a> · <a href="architecture-and-values.html">技术演进架构与研发价值观</a> · <a href="repo-and-evidence-index.html">开源仓库与 Agent 索引</a>。
       </div>
     </div>
   </article>
