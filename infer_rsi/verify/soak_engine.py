@@ -280,6 +280,8 @@ def run_soak_guard_cli(argv: list[str] | None = None) -> int:
     ap.add_argument("--target-err-rate", type=float, default=1e-3)
     ap.add_argument("--confidence", type=float, default=0.95)
     ap.add_argument("--min-tte-hours", type=float, default=168.0)
+    ap.add_argument("--apc-enabled", action="store_true", help="Allow bounded idle KV cache retention from APC")
+    ap.add_argument("--warmup-trim-frac", type=float, default=0.2, help="Initial pulse fraction excluded from steady-state HBM/APC baseline")
     ap.add_argument("--pids", default="")
     ap.add_argument("--npu-ids", default="")
     ap.add_argument("--watch-dirs", default="/tmp/vllm_http_temp")
@@ -346,6 +348,7 @@ def run_soak_guard_cli(argv: list[str] | None = None) -> int:
             snaps, total_ok, total_err, time.monotonic() - t0,
             target_err_rate=args.target_err_rate, confidence=args.confidence,
             min_tte_hours=args.min_tte_hours, limits=limits,
+            apc_enabled=args.apc_enabled, warmup_trim_frac=args.warmup_trim_frac,
         )
         append_blackbox_event(args.events_jsonl, {
             "event": "pulse_summary", "pulse_idx": p_idx,
