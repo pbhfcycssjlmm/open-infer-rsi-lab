@@ -11,8 +11,10 @@ import unittest
 from pathlib import Path
 
 from infer_rsi.bench.cc_scorecard import (
+    EMPIRICAL_ROOFLINE_SPEC,
     HW_ROOFLINE_SPEC,
     compute_mfu_mbu,
+    get_empirical_roofline,
     load_empirical_roofline_spec,
     resolve_hw_roofline,
 )
@@ -163,8 +165,12 @@ class EmpiricalRooflineTest(unittest.TestCase):
             "gemm_peak_tflops": 280.0,
             "hbm_stream_tb_s": 1.25,
         }
+        expected_target = HW_ROOFLINE_SPEC["atlas_a3_910c_8die"][2]
         self.assertEqual(resolve_hw_roofline("atlas_a3_910c_8die"), HW_ROOFLINE_SPEC["atlas_a3_910c_8die"])
-        self.assertEqual(resolve_hw_roofline("atlas_a3_910c_8die", empirical_roofline=cal), (280.0, 1.25, 45.0))
+        self.assertEqual(resolve_hw_roofline("atlas_a3_910c_8die", empirical_roofline=cal), (280.0, 1.25, expected_target))
+        # Single-die calibration measured on 16die profile automatically applies to 8die sibling
+        cal_16 = {"hardware_profile": "atlas_a3_910c_16die", "gemm_peak_tflops": 302.341, "hbm_stream_tb_s": 1.1913}
+        self.assertEqual(resolve_hw_roofline("atlas_a3_910c_8die", empirical_roofline=cal_16), (302.341, 1.1913, expected_target))
         emp = compute_mfu_mbu(
             "atlas_a3_910c_8die",
             num_dies=8,
@@ -179,6 +185,26 @@ class EmpiricalRooflineTest(unittest.TestCase):
         self.assertGreater(emp["pool_prefill_mfu_pct"], base["pool_prefill_mfu_pct"])
         self.assertGreater(emp["decode_mbu_pct"], base["decode_mbu_pct"])
         self.assertLess(emp["mfu_headroom_pct"], base["mfu_headroom_pct"])
+
+    def test_builtin_empirical_roofline_spec_and_corrected_hbm_denominators(self) -> None:
+        # 8die and 16die profiles share the exact same single-die empirical measurements
+        self.assertIs(EMPIRICAL_ROOFLINE_SPEC["atlas_a3_910c_8die"], EMPIRICAL_ROOFLINE_SPEC["atlas_a3_910c_16die"])
+        self.assertIs(EMPIRICAL_ROOFLINE_SPEC["atlas_a5_950dt_8die"], EMPIRICAL_ROOFLINE_SPEC["atlas_a5_950dt_16die"])
+        self.assertEqual(get_empirical_roofline("atlas_a3_910c_4die"), EMPIRICAL_ROOFLINE_SPEC["atlas_a3_910c_8die"])
+
+        # Corrected HBM BW denominators: H800 141GB HBM3e = 4.80 TB/s, A5 STREAM lower bound = 3.12 TB/s
+        self.assertEqual(HW_ROOFLINE_SPEC["nvidia_h800_141g_8die"][1], 4.80)
+        self.assertEqual(HW_ROOFLINE_SPEC["atlas_a5_950dt_8die"][1], 3.12)
+        self.assertEqual(HW_ROOFLINE_SPEC["atlas_a5_950dt_16die"][1], 3.12)
+        self.assertEqual(HW_ROOFLINE_SPEC["atlas_a3_910c_8die"][1], 1.60)
+
+        # Verify physically valid achievable ratios (<= 100%) and target_prefill_mfu_pct formula
+        for hw, (theo_tf, theo_bw, target_mfu) in HW_ROOFLINE_SPEC.items():
+            emp = EMPIRICAL_ROOFLINE_SPEC[hw]
+            self.assertLessEqual(emp["gemm_peak_tflops"], theo_tf, f"{hw} dense GEMM > theoretical")
+            self.assertLessEqual(emp["hbm_stream_tb_s"], theo_bw, f"{hw} HBM STREAM > denominator")
+            expected_target = round(emp["moe_grouped_gemm_tflops"] / theo_tf * 100.0, 2)
+            self.assertEqual(target_mfu, expected_target, f"{hw} target_prefill_mfu_pct mismatch")
 
     def test_script_registered_and_module_cli_runs(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]

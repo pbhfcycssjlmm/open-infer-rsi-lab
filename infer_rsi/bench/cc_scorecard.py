@@ -57,14 +57,69 @@ DEFAULT_HW_RELATIVE_COST: dict[str, float] = {
     "atlas_a3_910c_8die": 0.35,
 }
 
-# Physical per-die roofline specs: (bf16_tflops_per_die, hbm_bw_tb_s_per_die, target_prefill_mfu_pct)
-HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
-    "atlas_a3_910c_8die": (376.0, 1.60, 45.0),
-    "atlas_a3_910c_16die": (376.0, 1.60, 45.0),
-    "atlas_a5_950dt_8die": (640.0, 2.40, 50.0),
-    "atlas_a5_950dt_16die": (640.0, 2.40, 50.0),
-    "nvidia_h800_141g_8die": (989.0, 3.35, 55.0),
+# Verified single-die empirical roofline baselines measured via `infer_rsi.bench.empirical_roofline`
+# (BF16 Dense GEMM, MoE Grouped GEMM 8x512x2048x4096, HBM STREAM Copy/Triad 256/512 MiB).
+# Shared across 8die / 16die profiles of the same silicon die.
+_A3_910C_EMPIRICAL: dict[str, float] = {
+    "gemm_peak_tflops": 302.341,        # 80.41% of 376.0 TFLOPs theoretical BF16
+    "moe_grouped_gemm_tflops": 248.910, # 66.20% of 376.0 TFLOPs -> target_prefill_mfu_pct
+    "hbm_stream_tb_s": 1.1913,          # 74.46% of 1.60 TB/s theoretical HBM
+    "ridge_point_flops_per_byte": 253.79,
 }
+_A5_950DT_EMPIRICAL: dict[str, float] = {
+    "gemm_peak_tflops": 397.712,        # 62.14% of 640.0 TFLOPs theoretical BF16
+    "moe_grouped_gemm_tflops": 362.693, # 56.67% of 640.0 TFLOPs (91.2% of Dense) -> target_prefill_mfu_pct
+    "hbm_stream_tb_s": 3.1174,          # 99.92% of 3.12 TB/s empirical STREAM lower bound
+    "ridge_point_flops_per_byte": 127.58,
+}
+_H800_141G_EMPIRICAL: dict[str, float] = {
+    "gemm_peak_tflops": 704.861,        # 71.27% of 989.0 TFLOPs theoretical BF16
+    "moe_grouped_gemm_tflops": 632.071, # 63.91% of 989.0 TFLOPs -> target_prefill_mfu_pct
+    "hbm_stream_tb_s": 4.2216,          # 87.95% of 4.80 TB/s official 141GB HBM3e spec
+    "ridge_point_flops_per_byte": 166.97,
+}
+
+EMPIRICAL_ROOFLINE_SPEC: dict[str, dict[str, float]] = {
+    "atlas_a3_910c_8die": _A3_910C_EMPIRICAL,
+    "atlas_a3_910c_16die": _A3_910C_EMPIRICAL,
+    "atlas_a5_950dt_8die": _A5_950DT_EMPIRICAL,
+    "atlas_a5_950dt_16die": _A5_950DT_EMPIRICAL,
+    "nvidia_h800_141g_8die": _H800_141G_EMPIRICAL,
+}
+
+# Physical per-die roofline specs: (bf16_tflops_per_die, hbm_bw_tb_s_per_die, target_prefill_mfu_pct)
+# - `target_prefill_mfu_pct` is calibrated directly from single-die empirical MoE Grouped GEMM:
+#     target_prefill_mfu_pct = round(moe_grouped_gemm_tflops / bf16_tflops_per_die * 100, 2)
+#   replacing empirical heuristic 45/50/55% so `mfu_headroom_pct` is physically falsifiable.
+# - `atlas_a5_950dt_*` HBM BW uses measured single-die STREAM peak 3.12 TB/s (3.1174 TB/s) as a
+#   conservative lower bound because no authoritative official theoretical HBM bandwidth is published.
+# - `nvidia_h800_141g_8die` HBM BW is corrected from 80GB 3.35 TB/s to 141GB HBM3e official 4.80 TB/s.
+HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
+    "atlas_a3_910c_8die": (376.0, 1.60, round(_A3_910C_EMPIRICAL["moe_grouped_gemm_tflops"] / 376.0 * 100.0, 2)),
+    "atlas_a3_910c_16die": (376.0, 1.60, round(_A3_910C_EMPIRICAL["moe_grouped_gemm_tflops"] / 376.0 * 100.0, 2)),
+    "atlas_a5_950dt_8die": (640.0, 3.12, round(_A5_950DT_EMPIRICAL["moe_grouped_gemm_tflops"] / 640.0 * 100.0, 2)),
+    "atlas_a5_950dt_16die": (640.0, 3.12, round(_A5_950DT_EMPIRICAL["moe_grouped_gemm_tflops"] / 640.0 * 100.0, 2)),
+    "nvidia_h800_141g_8die": (989.0, 4.80, round(_H800_141G_EMPIRICAL["moe_grouped_gemm_tflops"] / 989.0 * 100.0, 2)),
+}
+
+
+def _hw_die_family(hardware_profile: str) -> str:
+    """Normalize die-count suffix (`_8die`/`_16die`) so single-die roofline specs are shared."""
+    parts = hardware_profile.rsplit("_", 1)
+    if len(parts) == 2 and parts[1].endswith("die") and parts[1][:-3].isdigit():
+        return parts[0]
+    return hardware_profile
+
+
+def get_empirical_roofline(hardware_profile: str) -> dict[str, float] | None:
+    """Return built-in single-die empirical roofline spec for `hardware_profile` (shared across die counts)."""
+    if hardware_profile in EMPIRICAL_ROOFLINE_SPEC:
+        return dict(EMPIRICAL_ROOFLINE_SPEC[hardware_profile])
+    fam = _hw_die_family(hardware_profile)
+    for k, v in EMPIRICAL_ROOFLINE_SPEC.items():
+        if _hw_die_family(k) == fam:
+            return dict(v)
+    return None
 
 
 def load_empirical_roofline_spec(
@@ -88,6 +143,7 @@ def load_empirical_roofline_spec(
             "gemm_peak_tflops",
             "moe_grouped_gemm_tflops",
             "hbm_stream_tb_s",
+            "ridge_point_flops_per_byte",
             "target_prefill_mfu_pct",
         ):
             val = entry.get(key)
@@ -121,6 +177,9 @@ def resolve_hw_roofline(
         return tflops_die, bw_tb_s_die, target_mfu
     specs = load_empirical_roofline_spec(empirical_roofline)
     cal = specs.get(hardware_profile)
+    if not cal:
+        fam = _hw_die_family(hardware_profile)
+        cal = next((v for k, v in specs.items() if _hw_die_family(k) == fam), None)
     if not cal:
         return tflops_die, bw_tb_s_die, target_mfu
     return (

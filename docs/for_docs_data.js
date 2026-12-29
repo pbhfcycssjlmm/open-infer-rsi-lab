@@ -43,7 +43,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 12.1 ms",
         "pool_mfu": "18.6%",
-        "decode_mbu": "6.9%",
+        "decode_mbu": "4.8%",
         "goodput": "综合 85.7 (A) · 均 2.76 QPS/die"
       },
       {
@@ -56,7 +56,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.3 ms",
         "pool_mfu": "27.3%",
-        "decode_mbu": "7.4%",
+        "decode_mbu": "5.7%",
         "goodput": "综合 80.3 (A) · 均 3.82 QPS/die"
       },
       {
@@ -160,7 +160,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.6 ms",
         "pool_mfu": "29.5%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 79.1 (B) · 均 3.75 QPS/die"
       },
       {
@@ -186,7 +186,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.4 ms",
         "pool_mfu": "29.3%",
-        "decode_mbu": "8.1%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 85.3 (A) · 均 3.86 QPS/die"
       },
       {
@@ -199,7 +199,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.6 ms",
         "pool_mfu": "29.4%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 85.2 (A) · 均 3.75 QPS/die"
       },
       {
@@ -212,7 +212,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 10.9 ms",
         "pool_mfu": "32.4%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 85.0 (A) · 均 3.79 QPS/die"
       },
       {
@@ -225,7 +225,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.0 ms",
         "pool_mfu": "29.7%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 85.0 (A) · 均 3.77 QPS/die"
       },
       {
@@ -238,7 +238,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.9 ms",
         "pool_mfu": "29.5%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 84.6 (A) · 均 3.71 QPS/die"
       },
       {
@@ -251,7 +251,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.6 ms",
         "pool_mfu": "29.5%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 84.5 (A) · 均 3.75 QPS/die"
       },
       {
@@ -264,7 +264,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.7 ms",
         "pool_mfu": "29.0%",
-        "decode_mbu": "7.9%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 84.4 (A) · 均 3.70 QPS/die"
       },
       {
@@ -277,7 +277,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "29.2%",
-        "decode_mbu": "7.9%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 84.3 (A) · 均 3.79 QPS/die"
       },
       {
@@ -290,7 +290,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.2 ms",
         "pool_mfu": "29.1%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 84.3 (A) · 均 3.80 QPS/die"
       },
       {
@@ -303,7 +303,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.9 ms",
         "pool_mfu": "29.9%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 84.3 (A) · 均 3.72 QPS/die"
       },
       {
@@ -316,7 +316,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
         "pool_mfu": "30.0%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 84.0 (A) · 均 3.72 QPS/die"
       },
       {
@@ -329,7 +329,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "29.6%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 83.7 (A) · 均 3.74 QPS/die"
       },
       {
@@ -342,7 +342,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
         "pool_mfu": "30.1%",
-        "decode_mbu": "7.8%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 83.6 (A) · 均 3.67 QPS/die"
       },
       {
@@ -355,7 +355,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "29.0%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 83.6 (A) · 均 3.80 QPS/die"
       },
       {
@@ -368,7 +368,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "29.4%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 83.5 (A) · 均 3.60 QPS/die"
       },
       {
@@ -381,7 +381,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.7 ms",
         "pool_mfu": "29.9%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 83.2 (A) · 均 3.67 QPS/die"
       },
       {
@@ -394,7 +394,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "26.6%",
-        "decode_mbu": "7.4%",
+        "decode_mbu": "5.7%",
         "goodput": "综合 82.5 (A) · 均 3.81 QPS/die"
       },
       {
@@ -407,7 +407,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.3 ms",
         "pool_mfu": "25.6%",
-        "decode_mbu": "8.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 82.4 (A) · 均 3.77 QPS/die"
       },
       {
@@ -420,7 +420,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.6 ms",
         "pool_mfu": "29.7%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 82.3 (A) · 均 3.62 QPS/die"
       },
       {
@@ -433,7 +433,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "25.3%",
-        "decode_mbu": "7.4%",
+        "decode_mbu": "5.7%",
         "goodput": "综合 82.1 (A) · 均 3.81 QPS/die"
       },
       {
@@ -446,7 +446,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
         "pool_mfu": "28.8%",
-        "decode_mbu": "7.0%",
+        "decode_mbu": "5.4%",
         "goodput": "综合 82.1 (A) · 均 3.67 QPS/die"
       },
       {
@@ -459,7 +459,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 10.9 ms",
         "pool_mfu": "28.5%",
-        "decode_mbu": "8.1%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 81.4 (A) · 均 3.84 QPS/die"
       },
       {
@@ -472,7 +472,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "25.3%",
-        "decode_mbu": "7.1%",
+        "decode_mbu": "5.5%",
         "goodput": "综合 81.4 (A) · 均 3.82 QPS/die"
       },
       {
@@ -485,7 +485,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.1 ms",
         "pool_mfu": "32.8%",
-        "decode_mbu": "8.1%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 80.8 (A) · 均 3.69 QPS/die"
       },
       {
@@ -498,7 +498,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
         "pool_mfu": "27.1%",
-        "decode_mbu": "8.1%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 80.7 (A) · 均 3.78 QPS/die"
       },
       {
@@ -511,7 +511,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.0 ms",
         "pool_mfu": "24.0%",
-        "decode_mbu": "7.1%",
+        "decode_mbu": "5.5%",
         "goodput": "综合 80.1 (A) · 均 3.68 QPS/die"
       },
       {
@@ -524,7 +524,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.7 ms",
         "pool_mfu": "25.4%",
-        "decode_mbu": "7.1%",
+        "decode_mbu": "5.5%",
         "goodput": "综合 79.7 (B) · 均 3.75 QPS/die"
       },
       {
@@ -537,7 +537,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.1 ms",
         "pool_mfu": "24.9%",
-        "decode_mbu": "7.0%",
+        "decode_mbu": "5.4%",
         "goodput": "综合 79.2 (B) · 均 3.57 QPS/die"
       },
       {
@@ -550,7 +550,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 15.7 ms",
         "pool_mfu": "27.8%",
-        "decode_mbu": "5.4%",
+        "decode_mbu": "4.2%",
         "goodput": "综合 79.2 (B) · 均 3.00 QPS/die"
       },
       {
@@ -563,7 +563,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 10.9 ms",
         "pool_mfu": "27.4%",
-        "decode_mbu": "8.1%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 79.0 (B) · 均 3.90 QPS/die"
       },
       {
@@ -576,7 +576,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
         "pool_mfu": "23.9%",
-        "decode_mbu": "7.1%",
+        "decode_mbu": "5.5%",
         "goodput": "综合 78.8 (B) · 均 3.71 QPS/die"
       },
       {
@@ -589,7 +589,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.9 ms",
         "pool_mfu": "23.5%",
-        "decode_mbu": "7.0%",
+        "decode_mbu": "5.4%",
         "goodput": "综合 76.3 (B) · 均 3.49 QPS/die"
       },
       {
@@ -602,7 +602,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 111.4 ms",
         "pool_mfu": "6.1%",
-        "decode_mbu": "3.7%",
+        "decode_mbu": "2.8%",
         "goodput": "综合 30.8 (D) · 均 0.58 QPS/die"
       },
       {
@@ -1291,7 +1291,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.6 ms",
         "pool_mfu": "30.9%",
-        "decode_mbu": "7.9%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 86.3 (A) · 均 3.85 QPS/die"
       },
       {
@@ -1304,7 +1304,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=120 (15 req/die) · 5400 reqs",
         "utps": "均值 TPOT95 12.4 ms",
         "pool_mfu": "31.2%",
-        "decode_mbu": "7.6%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 85.5 (A) · 均 3.80 QPS/die"
       },
       {
@@ -1317,7 +1317,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.0 ms",
         "pool_mfu": "31.0%",
-        "decode_mbu": "6.9%",
+        "decode_mbu": "5.3%",
         "goodput": "综合 85.5 (A) · 均 3.71 QPS/die"
       },
       {
@@ -1330,7 +1330,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 11.2 ms",
         "pool_mfu": "29.8%",
-        "decode_mbu": "7.7%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 81.9 (A) · 均 3.25 QPS/die"
       },
       {
@@ -1408,7 +1408,7 @@ window.FOR_DOCS_DATA = {
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 102.9 ms",
         "pool_mfu": "6.3%",
-        "decode_mbu": "3.4%",
+        "decode_mbu": "2.6%",
         "goodput": "综合 30.7 (D) · 均 0.54 QPS/die"
       },
       {

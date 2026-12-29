@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from infer_rsi.bench.cc_scorecard import compute_mfu_mbu
+from infer_rsi.bench.cc_scorecard import HW_ROOFLINE_SPEC, compute_mfu_mbu
 from infer_rsi.ops.optimal_profiles import (
     HW_DELTA_OVERRIDES,
     audit_runner_config_parity,
@@ -178,7 +178,7 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
         self.assertGreater(r_tidal["pool_prefill_mfu_pct"], r_tidal["physical_mfu_pct"])
         self.assertEqual(
             r_tidal["mfu_headroom_pct"],
-            round(max(0.0, 45.0 - r_tidal["pool_prefill_mfu_pct"]), 2),
+            round(max(0.0, HW_ROOFLINE_SPEC["atlas_a3_910c_8die"][2] - r_tidal["pool_prefill_mfu_pct"]), 2),
         )
 
     def test_cross_hw_efficiency_anomaly_catches_unexplained_gap(self) -> None:

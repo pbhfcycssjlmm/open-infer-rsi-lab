@@ -208,6 +208,8 @@ def test_t84_mfu_mbu_columns_and_zero_mixed_warmup_cohort() -> None:
     for rel in ("docs/series/index.html", "docs/live_console.html"):
         html = (repo_root / rel).read_text(encoding="utf-8")
         assert "P池MFU" in html and "D池MBU" in html and "empirical_roofline" in html, f"Missing MFU/MBU UI in {rel}"
+        for token in ("302.3", "397.7", "704.9", "4.80", "3.12"):
+            assert token in html, f"Missing empirical roofline token {token!r} in {rel}"
 
     # Verify build_scorecard auto-fills and exports entry-level pool_prefill_mfu_pct & decode_mbu_pct
     sub = COMPOSITE_LADDER[0]
