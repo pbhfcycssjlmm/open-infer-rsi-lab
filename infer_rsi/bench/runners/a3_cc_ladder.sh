@@ -80,9 +80,15 @@ if [ "${PRESET:-}" = "s49a_champion" ]; then
   : "${AUTO_REBIND_TPOT_DONOR_RATIO:=0.55}"
   : "${SPECULATIVE_TOKENS:=2}"
   : "${DISABLE_MTP:=0}"
-elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ] || [ "${PRESET:-}" = "s57_champion" ]; then
+elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ] || [ "${PRESET:-}" = "s57_champion" ] || [ "${PRESET:-}" = "s61_champion" ]; then
   : "${KV_CACHE_LAYOUT:=auto}"
-  : "${PREFILL_MBT:=8192}"
+  if [ "${PRESET}" = "s61_champion" ]; then
+    : "${PREFILL_MBT:=6400}"
+    : "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=256,512,1024,4096,8192}"
+  else
+    : "${PREFILL_MBT:=8192}"
+    : "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=1024,4096,8192}"
+  fi
   : "${DECODE_MBT:=8192}"
   : "${DECODE_MAX_SEQS:=128}"
   : "${ENGRAM_CPU_OFFLOAD:=true}"
@@ -90,7 +96,6 @@ elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ] 
   : "${HC_DECOMPOSED_MAX_ROWS:=1024}"
   : "${HC_DECOMPOSED_PREFILL_MIN_ROWS:=auto}"
   : "${CUDAGRAPH_MM_ENCODER:=1}"
-  : "${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=1024,4096,8192}"
   : "${PREFILL_DECOUPLE_VIT_CG:=1}"
   : "${AUTO_SJF_PRIORITY:=1}"
   : "${AUTO_REBIND_TPOT_DONOR_RATIO:=0.55}"
@@ -98,7 +103,7 @@ elif [ "${PRESET:-}" = "s53a_champion" ] || [ "${PRESET:-}" = "s54a_champion" ] 
   : "${SPECULATIVE_TOKENS:=1}"
   : "${DISABLE_MTP:=0}"
   : "${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:=0}"
-  if [ "${PRESET}" = "s57_champion" ]; then
+  if [ "${PRESET}" = "s57_champion" ] || [ "${PRESET}" = "s61_champion" ]; then
     : "${SWING_COUNT:=2}"
     : "${GDN_INTERNAL_PREFILL_CHECKPOINTS:=pure_p}"
   elif [ "${PRESET}" = "s54a_champion" ]; then
@@ -111,7 +116,7 @@ elif [ -n "${PRESET:-}" ]; then
   exit 2
 fi
 : "${MM_WARMUP_PER_PREFILL:=2}"
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} ec_bytes=${EC_CPU_BYTES:-auto} swing=${SWING_COUNT:-auto} min_p=${AUTO_REBIND_MIN_P:-auto} min_d=${AUTO_REBIND_MIN_D:-auto} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0} mm_warm=${MM_WARMUP_PER_PREFILL}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} ec_bytes=${EC_CPU_BYTES:-auto} swing=${SWING_COUNT:-auto} min_p=${AUTO_REBIND_MIN_P:-auto} min_d=${AUTO_REBIND_MIN_D:-auto} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} moe_qreuse=${VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0} mm_warm=${MM_WARMUP_PER_PREFILL}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 
@@ -146,6 +151,7 @@ docker exec -e MODE="$MODE" -e USE_OPT="$USE_OPT" -e VA_TAR="$VA_BASE" \
   -e CUDAGRAPH_MM_ENCODER="${CUDAGRAPH_MM_ENCODER:-0}" -e ENCODER_CUDAGRAPH_TOKEN_BUDGETS="${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-}" -e PREFILL_DECOUPLE_VIT_CG="${PREFILL_DECOUPLE_VIT_CG:-0}" -e KV_CACHE_LAYOUT="${KV_CACHE_LAYOUT:-BLHNC}" \
   -e PREFILL_MTP_ATTN_ONLY="${PREFILL_MTP_ATTN_ONLY:-0}" -e SKIP_TEXTGR_NZ_PREFILL="${SKIP_TEXTGR_NZ_PREFILL:-0}" -e GDN_INTERNAL_PREFILL_CHECKPOINTS="${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0}" \
   -e VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE="${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0}" \
+  -e VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE="${VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE:-0}" \
   -e GDN_PREFILL_FUSED_QKV_NORM="${GDN_PREFILL_FUSED_QKV_NORM:-0}" \
   -e MULTISTREAM_OVERLAP="${MULTISTREAM_OVERLAP:-0}" -e SPECULATIVE_TOKENS="${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}}" -e MTP_TOKENS="${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}}" -e DISABLE_MTP="${DISABLE_MTP:-0}" -e ENABLE_PROFILER="${ENABLE_PROFILER:-0}" "$CNAME" bash -lc '
 set -euo pipefail
@@ -165,6 +171,7 @@ if [ "$USE_OPT" = "1" ]; then
   [ -n "${HC_DECOMPOSED_PREFILL_MIN_ROWS:-}" ] && export VLLM_ASCEND_HC_DECOMPOSED_PREFILL_MIN_ROWS="$HC_DECOMPOSED_PREFILL_MIN_ROWS"
   [ -n "${HC_DECOMPOSED_MAX_ROWS:-}" ] && export VLLM_ASCEND_HC_DECOMPOSED_MAX_ROWS="$HC_DECOMPOSED_MAX_ROWS"
   [ "${GDN_PREFILL_FUSED_QKV_NORM:-0}" = "1" ] && export VLLM_ASCEND_GDN_PREFILL_FUSED_QKV_NORM=1
+  [ "${VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE:-0}" = "1" ] && export VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE=1
 fi
 POL=""; [ -n "$SCHED_POLICY" ] && POL="--scheduling-policy $SCHED_POLICY"
 EC_BYTES_EFF="${EC_CPU_BYTES:-}"; [ -z "$EC_BYTES_EFF" ] && [ "$USE_OPT" = "1" ] && EC_BYTES_EFF="2147483648"

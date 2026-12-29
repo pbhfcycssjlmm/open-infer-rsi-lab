@@ -37,7 +37,7 @@ _DUAL_GEN_PROOFS: list[dict[str, str]] = [
     {"dim": "200 题车控 FC 零幻觉", "a3": "200/200 (100.0%, 0 幻觉)", "a5": "200/200 (100.0%, 0 幻觉)", "insight": "极速直出 + 零漏调降级较纯思考档降延 55%"},
     {"dim": "全量 MME 无损精度", "a3": "稳守 2186.2 ± 2σ 无损带", "a5": "6 臂 14,244 题法医审计无损", "insight": "主动物理删除掉点标量开关，绝不拿精度换速度"},
     {"dim": "5P+3D PD 分离商业综合", "a3": "5.46 QPS (91× Stock · 1.81M/MW)", "a5": "15.61 QPS (+44.3% V6 · 1.24M/MW)", "insight": "PD 分离破共址墙，双代单分支 HardwareProfile 统一"},
-    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2.1 16-Die S57A+S57B 6r 69.53 C / S57B 69.69 C (all_hw 70.64 B, 0 错)", "a5": "CC-Bench v2.1 v0.36.0 S35+S36 6r 75.97 B / S36 76.57 B / S42 AI Core 76.13 B (0 错)", "insight": "双代昇腾同考卷 0 错封榜，A5 多模态/RAG 反超 H800 5P+3D"},
+    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2.1 16-Die S61A 69.91 C med #1! (all_hw 70.98 B, MBT=6400+ViT-5B+SWING=2) / S59B 首解全 8 conf=high (0 错)", "a5": "CC-Bench v2.1 v0.36.0 S35+S36 6r 75.97 B / S36 76.57 B / S42 AI Core 76.13 B / S51+S52 16 重绑 0×502 (0 错)", "insight": "双代昇腾同考卷 0 错封榜，A5 多模态/RAG 反超 H800 5P+3D，A3 首解全 8 conf=high"},
 ]
 
 _GENERATIONS: list[dict[str, str]] = [
@@ -51,7 +51,7 @@ _GENERATIONS: list[dict[str, str]] = [
 _SIZING_GUIDE: list[dict[str, str]] = [
     {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, d_reqs=36) + MTP=1 + 纯 AI Core + EC=0", "ds": "D4", "ref": "CC-Bench v2.1 v0.36.0 c=112 S35+S36 6r 75.97 B / S36 76.57 B / S42 Tput&Eff 新高（0 错）"},
     {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0", "ds": "D3", "ref": "S40 初始 6P+2D 75.94 B / S47 实证 Tier-3 强依赖 6P+2D Prefill 产能（禁锁 MIN_D=3）"},
-    {"profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）", "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 倒 U 峰顶) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU", "ds": "D2", "ref": "CC-Bench v2.1 c=96 S57B 69.69 C / 6r 69.53 C（跨机型总榜 70.64 B · 0 错）"},
+    {"profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）", "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + PREFILL_MBT=6400 + ViT-5B) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU", "ds": "D2", "ref": "CC-Bench v2.1 c=96 S61A 69.91 C med #1! / S58C+S59A 6r 69.58 C / S59B 69.33 C high（跨机型总榜 70.98 B · 0 错）"},
     {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 3 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）", "ds": "D1", "ref": "A5 多模态 97.8 S（+44.6% vs H800 5P+3D）· RAG 99.8 S（+24.4% vs H800）"},
     {"profile": "智能座舱 1M 混跑与零幻觉车控", "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨（A3 开 2 GiB ECCPU / A5 关 EC=0）", "ds": "D6", "ref": "200/200 FC 零幻觉、A5 短流 931ms 亚秒"},
 ]

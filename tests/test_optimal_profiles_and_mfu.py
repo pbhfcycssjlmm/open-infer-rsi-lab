@@ -27,7 +27,8 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
                 self.assertEqual(prof["engine"]["ec_cpu_bytes"], 2147483648)
             if hw == "atlas_a3_910c":
                 self.assertTrue(prof["engine"]["engram_cpu_offload"])
-                self.assertEqual(prof["engine"]["prefill_max_num_batched_tokens"], 8192)
+                self.assertEqual(prof["engine"]["prefill_max_num_batched_tokens"], 6400)
+                self.assertEqual(prof["engine"]["encoder_cudagraph_token_budgets"], [256, 512, 1024, 4096, 8192])
                 self.assertEqual(prof["engine"]["gdn_internal_prefill_checkpoints"], "pure_p")
                 self.assertEqual(prof["env"]["VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE"], "0")
                 self.assertEqual(prof["router"]["swing_count"], 2)
@@ -86,7 +87,12 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             'PRESET:-}" = "s53a_champion"',
             'PRESET:-}" = "s54a_champion"',
             'PRESET:-}" = "s57_champion"',
+            'PRESET:-}" = "s61_champion"',
+            'PREFILL_MBT:=6400',
+            'ENCODER_CUDAGRAPH_TOKEN_BUDGETS:=256,512,1024,4096,8192',
             'SWING_COUNT:=2',
+            'moe_qreuse=${VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE:-0}',
+            'VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE=1',
             'swing=${SWING_COUNT:-auto}',
             'min_p=${AUTO_REBIND_MIN_P:-auto}',
             'min_d=${AUTO_REBIND_MIN_D:-auto}',
