@@ -22,7 +22,7 @@
   <article>
     <div class="prose">
       <h1 class="doc-title">初心、成绩与未来计划</h1>
-      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，统一生产多模态预热 <code>MM_WARMUP_PER_PREFILL=2</code>，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.77×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离同口径预热对齐下，<strong>NVIDIA H800（T-67 <code>5P+3D</code> image-first 独立 79.88 B / 8s 78.51 B，8/8 high，主榜 85.69 A）</strong>、<strong>Atlas A5（Phase-15 <code>S54</code> <code>idle_home=5/1</code> + ViT-5B 独立 75.10 B / 8s 73.05 B，主榜跃破 80.35 A，核心视觉多模态 92.68 S high 波动压缩 27× 至 0.6%，较 H800 64.27 C 大幅领先）</strong>与主力 <strong>Atlas A3（真 8 卡 16 Die，<code>S62B</code> 独立 69.92 C / <code>QUANT_REUSE=1</code> 经 <code>S63</code> MME 2166.61 无损验核，主榜 72.99 B；<code>S63B</code> <code>idle_home=11</code> 独立 69.79 C / 8s 67.34 C 并列 #1、7/8 high、多模态 83.05 A high，主榜 72.62 B）</strong>均完整展示 P 池物理 MFU 与 D 池 HBM MBU，旧冷启动跑次独立归档零混排。</p>
+      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，统一生产多模态预热 <code>MM_WARMUP_PER_PREFILL=2</code>，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至同口径社区原生基线的 <strong>2.07×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁与双平台 30 分钟长稳零泄漏验证）；在真 8 张物理卡全 PD 分离同口径预热对齐下，<strong>NVIDIA H800（T-67 <code>5P+3D</code> image-first 独立 79.88 B / 8s 78.51 B，8/8 high，主榜 85.30 A）</strong>、<strong>Atlas A5（Phase-18 <code>S56B</code> <code>#27902</code> ONLY 独立 75.26 B 全时新高 / 8s 73.45 B，复跑 <code>S56B-r3</code> 74.25 B 6/7 high，主榜跃破 80.01 A，较同口径 <code>Stock mm2</code> 36.28 D 净胜 +38.98 分 / 2.07×，30m 长稳 28,512 题 0 错）</strong>与主力 <strong>Atlas A3（真 8 卡 16 Die，<code>S62B</code> 独立 69.92 C / <code>QUANT_REUSE=1</code> 经 <code>S63</code> MME 2166.61 无损验核，主榜 72.77 B；<code>S63B</code> <code>idle_home=11</code> 独立 69.79 C / 7/8 high，30m 长稳 27,360 题 0 错、91 次重绑 0×502）</strong>均完整展示 P 池物理 MFU、D 池 HBM MBU 与实测三机型物理屋顶线，旧冷启动跑次独立归档零混排。</p>
       <div class="doc-meta">
         <span>更新日期：2026-12-29</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
@@ -49,7 +49,8 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
               <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型主榜（统一预热 mm_warm=2）</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a3_16die_mm2">A3 · 16 Die 统一预热四臂</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a5_main036_mm2">A5 · 统一预热七臂</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_16die_mm2">A3 · 16 Die 统一预热五臂</button>
               <button type="button" class="sc-load-btn" data-sc-load="all_hw_cold_legacy">跨机型历史归档（冷启）</button>
               <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · v0.35rc 八阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 三十三项</button>
@@ -163,6 +164,13 @@
           <span class="run-pill" data-run-id="a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96">a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96</span>
           <span class="run-pill" data-run-id="a3_v21_s63_mme2374_t70_quantreuse1">a3_v21_s63_mme2374_t70_quantreuse1</span>
           <span class="run-pill" data-run-id="a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96">a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s64_16die_3f26_w17_9717a4bf_t68_dynmtp_c96">a3_v21_s64_16die_3f26_w17_9717a4bf_t68_dynmtp_c96</span>
+          <span class="run-pill" data-run-id="a5_v21_stock_main036_20261229_dp8_mm2_c96">a5_v21_stock_main036_20261229_dp8_mm2_c96</span>
+          <span class="run-pill" data-run-id="a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112">a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112">a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_r3_c112">a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_r3_c112</span>
+          <span class="run-pill" data-run-id="soak_a5_s54_20261229">soak_a5_s54_20261229</span>
+          <span class="run-pill" data-run-id="soak_a3_s63b_20261229">soak_a3_s63b_20261229</span>
         </div>
       </figure>
     </div>

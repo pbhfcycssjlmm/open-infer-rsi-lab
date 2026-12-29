@@ -37,7 +37,7 @@ _DUAL_GEN_PROOFS: list[dict[str, str]] = [
     {"dim": "200 题车控 FC 零幻觉", "a3": "200/200 (100.0%, 0 幻觉)", "a5": "200/200 (100.0%, 0 幻觉)", "insight": "极速直出 + 零漏调降级较纯思考档降延 55%"},
     {"dim": "全量 MME 无损精度", "a3": "稳守 2186.2 ± 2σ 无损带", "a5": "6 臂 14,244 题法医审计无损", "insight": "主动物理删除掉点标量开关，绝不拿精度换速度"},
     {"dim": "5P+3D PD 分离商业综合", "a3": "5.46 QPS (91× Stock · 1.81M/MW)", "a5": "15.61 QPS (+44.3% V6 · 1.24M/MW)", "insight": "PD 分离破共址墙，双代单分支 HardwareProfile 统一"},
-    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2.1 16-Die 统一预热 S62B 69.92 C (QUANT_REUSE=1, S63 MME 2166.61 无损) / S63B 69.79 C (8s 67.34 并列#1, 7/8 high, adv_mm 83.05 A high, 0 错)", "a5": "CC-Bench v2.1 v0.36.0 统一预热 S54 75.10 B / 8s 73.05 B (idle_home=5/1 + ViT-5B, adv_mm 92.68 S high sp=0.6% 降波 27×, 主榜 80.35 A, 0 错)", "insight": "三机型统一生产多模态预热同口径 0 错封榜，A5 多模态 92.68 S 较 H800 64.27 C 大幅领先，双代昇腾完整呈现 P池MFU / D池MBU"},
+    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2.1 16-Die 统一预热 S62B 69.92 C (QUANT_REUSE=1, S63 MME 2166.61 无损) / S63B 69.79 C (8s 67.34 并列#1, 7/8 high, 30m 长稳 27,360 题 0 错)", "a5": "CC-Bench v2.1 v0.36.0 统一预热 S56B (#27902 ONLY) 75.26 B 全时新高 / 8s 73.45 B (较 Stock mm2 36.28 D 净胜 +38.98 / 2.07×, 主榜 80.01 A, 30m 长稳 28,512 题 0 错)", "insight": "三机型统一生产多模态预热同口径 0 错封榜，A5 S56B 登顶全时新高，双平台 30m 长稳零泄漏、T-85 三机型物理屋顶线与 T-68 PD 负结果边界全闭环"},
 ]
 
 _GENERATIONS: list[dict[str, str]] = [
@@ -49,10 +49,10 @@ _GENERATIONS: list[dict[str, str]] = [
 ]
 
 _SIZING_GUIDE: list[dict[str, str]] = [
-    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, idle_home=5/1, d_reqs=36) + ViT-5B + MTP=1 + 纯 AI Core + EC=0", "ds": "D4", "ref": "CC-Bench v2.1 统一预热 S54 75.10 B / 8s 73.05 B（主榜 80.35 A · adv_mm 92.68 S high sp=0.6% · 0 错）"},
-    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0", "ds": "D3", "ref": "S40 初始 6P+2D 75.94 B / S53 idle_home=5/1 74.51 B（较 S52 +1.17，禁锁 MIN_D=3）"},
-    {"profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）", "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + idle_home=11 + PREFILL_MBT=6400 + ViT-5B + QUANT_REUSE=1) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU", "ds": "D2", "ref": "CC-Bench v2.1 统一预热 S62B 69.92 C (S63 MME 2166.61 无损, 主榜 72.99 B) / S63B 69.79 C (7/8 high, adv_mm 83.05 A high, 0 错)"},
-    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 5 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）", "ds": "D1", "ref": "A5 S54 多模态 92.68 S high（vs H800 64.27 C）· RAG 92.92 S（峰值 P池MFU 99.0%）"},
+    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, idle_home=5/1, d_reqs=36) + #27902 ONLY (gdn_ckpt=0) + ViT-5B + 静态 MTP=1 + 纯 AI Core + EC=0", "ds": "D4", "ref": "CC-Bench v2.1 统一预热 S56B 75.26 B 全时新高 / 8s 73.45 B（主榜 80.01 A · 较 Stock mm2 36.28 D 净胜 +38.98 / 2.07× · 30m 长稳 28,512 题 0 错）"},
+    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + 静态 MTP=1（T-68 证伪 PD 集群 Dynamic MTP）+ 纯 AI Core + SR-BRing + EC=0", "ds": "D3", "ref": "S56B-r3 74.25 B (6/7 high, 双跑均值 74.76±0.51 B) / S54-r3 75.12 B (6/7 high，禁锁 MIN_D=3)"},
+    {"profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）", "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + idle_home=11 + PREFILL_MBT=6400 + ViT-5B + QUANT_REUSE=1) + 静态 MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU", "ds": "D2", "ref": "CC-Bench v2.1 统一预热 S62B 69.92 C (S63 MME 2166.61 无损, 主榜 72.77 B) / S63B 69.79 C (7/8 high, 30m 长稳 27,360 题 0 错)"},
+    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + #27902 + 5 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）", "ds": "D1", "ref": "A5 饱和拐点：adv_mm c=344 (SLA 92.3%) · high_mixed c=104 (SLA 99.04%) · T-85 屋顶线 397.7 TFLOPS / 3.12 TB/s"},
     {"profile": "智能座舱 1M 混跑与零幻觉车控", "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨（A3 开 2 GiB ECCPU / A5 关 EC=0）", "ds": "D6", "ref": "200/200 FC 零幻觉、A5 短流 931ms 亚秒"},
 ]
 
@@ -92,6 +92,7 @@ def _extract_cockpit_pitfalls(index_html: Path) -> list[dict[str, str]]:
 
 _PREFERRED_LOAD_KEYS: tuple[str, ...] = (
     "all_hw",
+    "a5_main036_mm2",
     "a3_16die_mm2",
     "all_hw_cold_legacy",
     "a5_main036",

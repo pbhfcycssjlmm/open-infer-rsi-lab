@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 157,
+  "run_count": 169,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -4478,7 +4478,225 @@
         "moe_shared_routed_quant_reuse": 1
       },
       "notes": "Full 2,374-question MME lossless certification (2166.61 within G0 +/-2sigma [2162.5, 2209.9], 0 err)"
+    },
+    "a5_v21_stock_main036_20261229_dp8_mm2_c96": {
+      "run_id": "a5_v21_stock_main036_20261229_dp8_mm2_c96",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 36.28,
+      "composite_grade": "D",
+      "total_requests": 5040,
+      "total_errors": 0,
+      "topology": "DP=8 Stock v0.36.0 (nightly-main-a5-20261229, MM_WARMUP_PER_PREFILL=2, c=96)",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 96,
+        "full_8_score": 34.44
+      },
+      "notes": "Atlas A5 unified-warmup Stock DP=8 baseline (7s=36.28 D / 8s=34.44 D, 0 err)"
+    },
+    "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112": {
+      "run_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 75.12,
+      "composite_grade": "B",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "4P+4D Elastic FastTidal(SWING=3, min_d=2, idle_home_p=5/1) + ViT-5B + Pure AI Core + sort-free + MM_WARMUP_PER_PREFILL=2 (c=112, r3)",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 112,
+        "full_8_score": 73.46,
+        "high_conf_subs_7s": "6/7"
+      },
+      "notes": "Atlas A5 S54-r3 independent reproduction (7s=75.12 B / 8s=73.46 B, 6/7 high, 0 err)"
+    },
+    "a5_v21_s55_main036_20261229_p16_dmtp_home5_mm2_ft44_1216_vit5b_c112": {
+      "run_id": "a5_v21_s55_main036_20261229_p16_dmtp_home5_mm2_ft44_1216_vit5b_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 52.04,
+      "composite_grade": "D",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "S54 + T-68 Dynamic MTP enabled (MM_WARMUP_PER_PREFILL=2, c=112)",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 112,
+        "full_8_score": 51.93,
+        "dynamic_mtp": true
+      },
+      "notes": "T-68 negative boundary on A5 PD cluster: Dynamic MTP regresses -23.08 pts vs static MTP=1 (0 err)"
+    },
+    "a5_v21_s56_main036_20261229_p18_pr27902_pr29041_home5_mm2_ft44_1216_vit5b_c112": {
+      "run_id": "a5_v21_s56_main036_20261229_p18_pr27902_pr29041_home5_mm2_ft44_1216_vit5b_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 73.22,
+      "composite_grade": "B",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "S54 + PR#27902 (Union GBSA LI Block ID Reuse) + PR#29041 (gdn_internal_prefill_checkpoints=1), MM_WARMUP_PER_PREFILL=2, c=112",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 112,
+        "full_8_score": 71.77,
+        "gdn_internal_prefill_checkpoints": 1
+      },
+      "notes": "Combined #27902 + #29041 arm: gdn_ckpt=1 regresses -2.04 pts vs S56B #27902 ONLY on online mixed PD"
+    },
+    "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112": {
+      "run_id": "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 75.26,
+      "composite_grade": "B",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "S54 + PR#27902 ONLY (Union GBSA LI Block ID Reuse, gdn_ckpt=0), MM_WARMUP_PER_PREFILL=2, c=112",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 112,
+        "full_8_score": 73.45,
+        "pr27902_only": true
+      },
+      "notes": "Atlas A5 unified-warmup all-time champion (7s=75.26 B / 8s=73.45 B, +38.98 pts / 2.07x vs Stock mm2, 0 err)"
+    },
+    "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_r3_c112": {
+      "run_id": "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_r3_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 74.25,
+      "composite_grade": "B",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "S54 + PR#27902 ONLY (r3 reproduction), MM_WARMUP_PER_PREFILL=2, c=112",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 112,
+        "full_8_score": 72.3,
+        "high_conf_subs_7s": "6/7"
+      },
+      "notes": "Atlas A5 S56B-r3 reproduction (7s=74.25 B / 8s=72.30 B, 6/7 high; 6-round mean 74.76 +/- 0.51 B, 0 err)"
+    },
+    "a3_v21_s64_16die_3f26_w17_9717a4bf_t68_dynmtp_c96": {
+      "run_id": "a3_v21_s64_16die_3f26_w17_9717a4bf_t68_dynmtp_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 52.39,
+      "composite_grade": "D",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "A3 S63B + T-68 Dynamic MTP enabled (P_DYN_ACTIVE=0/10, MM_WARMUP_PER_PREFILL=2, c=96)",
+      "params": {
+        "mm_warmup_per_prefill": 2,
+        "concurrency": 96,
+        "full_8_score": 51.4,
+        "dynamic_mtp": true,
+        "p_dyn_active": "0/10"
+      },
+      "notes": "T-68 negative boundary on A3 16-Die PD cluster: Dynamic MTP regresses -17.40 pts vs static MTP=1 (0 err)"
+    },
+    "soak_a5_s54_20261229": {
+      "run_id": "soak_a5_s54_20261229",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "soak_30m",
+      "composite_score": 100.0,
+      "composite_grade": "PASS",
+      "total_requests": 28512,
+      "total_errors": 0,
+      "topology": "Atlas A5 8-Die S54 30-min fast soak (54 pulses, 57 rebinds, 0x502)",
+      "params": {
+        "duration_s": 1811.6,
+        "rebinds": 57,
+        "rss_tte_h": 1470.7,
+        "rss_kb_per_req": 5.76,
+        "hbm_delta_mb": 0
+      },
+      "notes": "30-min fast soak PASS: 28,512/28,512 0-err, 57 rebinds, Host RSS TTE 1,470.7h, HBM +0MB"
+    },
+    "soak_a3_s63b_20261229": {
+      "run_id": "soak_a3_s63b_20261229",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "soak_30m",
+      "composite_score": 100.0,
+      "composite_grade": "PASS",
+      "total_requests": 27360,
+      "total_errors": 0,
+      "topology": "Atlas A3 16-Die S63B 30-min fast soak (45 pulses, 91 rebinds, 0x502)",
+      "params": {
+        "duration_s": 1823.4,
+        "rebinds": 91,
+        "rss_tte_h": "INF",
+        "rss_kb_per_req": -8.96,
+        "hbm_delta_mb": 0
+      },
+      "notes": "30-min fast soak PASS: 27,360/27,360 0-err, 91 rebinds, Host RSS OLS -8.96 KB/req (TTE INF), HBM +0MB"
+    },
+    "empirical_roofline_a3_910c": {
+      "run_id": "empirical_roofline_a3_910c",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "empirical_roofline",
+      "bench_version": "roofline_1.0",
+      "composite_score": 302.34,
+      "composite_grade": "PASS",
+      "total_requests": 1,
+      "total_errors": 0,
+      "topology": "Atlas A3 910C empirical single-die roofline (BF16 GEMM / MoE Grouped GEMM / HBM STREAM)",
+      "params": {
+        "gemm_peak_tflops": 302.341,
+        "moe_grouped_gemm_tflops": 248.91,
+        "hbm_stream_tb_s": 1.1913,
+        "ridge_point": 253.79
+      },
+      "notes": "T-85 empirical roofline: 302.34 TFLOPS GEMM, 248.91 TFLOPS MoE, 1.1913 TB/s STREAM, Ridge 253.79 FLOP/B"
+    },
+    "empirical_roofline_a5_950dt": {
+      "run_id": "empirical_roofline_a5_950dt",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "empirical_roofline",
+      "bench_version": "roofline_1.0",
+      "composite_score": 397.71,
+      "composite_grade": "PASS",
+      "total_requests": 1,
+      "total_errors": 0,
+      "topology": "Atlas A5 950DT empirical single-die roofline (BF16 GEMM / MoE Grouped GEMM / HBM STREAM)",
+      "params": {
+        "gemm_peak_tflops": 397.712,
+        "moe_grouped_gemm_tflops": 362.693,
+        "hbm_stream_tb_s": 3.1174,
+        "ridge_point": 127.58
+      },
+      "notes": "T-85 empirical roofline: 397.71 TFLOPS GEMM, 362.69 TFLOPS MoE, 3.1174 TB/s STREAM, Ridge 127.58 FLOP/B"
+    },
+    "empirical_roofline_h800_141g": {
+      "run_id": "empirical_roofline_h800_141g",
+      "hardware_profile": "nvidia_h800_141g_8die",
+      "script_id": "empirical_roofline",
+      "bench_version": "roofline_1.0",
+      "composite_score": 704.86,
+      "composite_grade": "PASS",
+      "total_requests": 1,
+      "total_errors": 0,
+      "topology": "NVIDIA H800-141G (HBM3e 4.80 TB/s) empirical single-die roofline (BF16 GEMM / MoE Grouped GEMM / HBM STREAM)",
+      "params": {
+        "gemm_peak_tflops": 704.861,
+        "moe_grouped_gemm_tflops": 632.071,
+        "hbm_stream_tb_s": 4.2216,
+        "ridge_point": 166.97
+      },
+      "notes": "T-85 empirical roofline: 704.86 TFLOPS GEMM, 632.07 TFLOPS MoE, 4.2216 TB/s STREAM (87.95% of 4.80 TB/s), Ridge 166.97 FLOP/B"
     }
   },
-  "updated_at_utc": "2026-12-29T09:04:37Z"
+  "updated_at_utc": "2026-12-29T14:46:49Z"
 }

@@ -12,6 +12,7 @@ window.FOR_DOCS_DATA = {
     "default_load": "all_hw",
     "load_keys": [
       "all_hw",
+      "a5_main036_mm2",
       "a3_16die_mm2",
       "all_hw_cold_legacy",
       "a5_main036",
@@ -21,13 +22,15 @@ window.FOR_DOCS_DATA = {
       "a3_c48",
       "a3_c64"
     ],
-    "entry_count": 4,
-    "total_cohort_entries": 122,
+    "entry_count": 6,
+    "total_cohort_entries": 132,
     "all_hw_entry_ids": [
       "h800_t67_rebench_mm2_c64_if",
-      "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112",
+      "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112",
+      "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112",
       "a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96",
-      "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96"
+      "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96",
+      "a5_v21_stock_main036_20261229_dp8_mm2_c96"
     ],
     "protocol_summary": ""
   },
@@ -44,20 +47,33 @@ window.FOR_DOCS_DATA = {
         "utps": "均值 TPOT95 12.1 ms",
         "pool_mfu": "18.6%",
         "decode_mbu": "4.8%",
-        "goodput": "综合 85.7 (A) · 均 2.76 QPS/die"
+        "goodput": "综合 85.3 (A) · 均 2.76 QPS/die"
       },
       {
         "load_key": "all_hw",
-        "entry_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112",
-        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
-        "scene": "Atlas A5 · 8 张物理卡 (S54 统一预热 mm_warm=2 · 独立 75.10 B / 8s 73.05 B · idle_home=5/1 + ViT-5B · adv_mm 92.68 S high · 0 错)",
+        "entry_id": "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where) + Phase-10 gdn_attn_builder sort-free + Phase-18 #27902 Union GBSA LI Reuse ONLY (gdn_ckpt=0)",
+        "scene": "Atlas A5 · 8 张物理卡 (S56B #27902 ONLY 统一预热冠军 · 独立 75.26 B 全时新高 / 8s 73.45 B · 较 Stock mm2 +38.98 / 2.07× · 0 错)",
         "ctx": "32K (CC-Bench v2 · all_hw)",
-        "sla": "SLA 达标 78.1% · 0 错",
+        "sla": "SLA 达标 78.7% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
-        "utps": "均值 TPOT95 11.3 ms",
-        "pool_mfu": "27.3%",
+        "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "25.7%",
         "decode_mbu": "5.7%",
-        "goodput": "综合 80.3 (A) · 均 3.82 QPS/die"
+        "goodput": "综合 80.0 (A) · 均 3.83 QPS/die"
+      },
+      {
+        "load_key": "all_hw",
+        "entry_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+        "scene": "Atlas A5 · 8 张物理卡 (S54-r3 统一预热 mm_warm=2 · 独立 75.12 B / 8s 73.46 B · 6/7 high · idle_home=5/1 复现 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · all_hw)",
+        "sla": "SLA 达标 78.3% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.8 ms",
+        "pool_mfu": "29.4%",
+        "decode_mbu": "5.5%",
+        "goodput": "综合 79.6 (B) · 均 3.71 QPS/die"
       },
       {
         "load_key": "all_hw",
@@ -70,7 +86,7 @@ window.FOR_DOCS_DATA = {
         "utps": "均值 TPOT95 21.3 ms",
         "pool_mfu": "17.4%",
         "decode_mbu": "6.2%",
-        "goodput": "综合 73.0 (B) · 均 0.97 QPS/die"
+        "goodput": "综合 72.8 (B) · 均 0.97 QPS/die"
       },
       {
         "load_key": "all_hw",
@@ -83,7 +99,111 @@ window.FOR_DOCS_DATA = {
         "utps": "均值 TPOT95 22.3 ms",
         "pool_mfu": "17.2%",
         "decode_mbu": "5.7%",
-        "goodput": "综合 72.6 (B) · 均 0.95 QPS/die"
+        "goodput": "综合 72.4 (B) · 均 0.95 QPS/die"
+      },
+      {
+        "load_key": "all_hw",
+        "entry_id": "a5_v21_stock_main036_20261229_dp8_mm2_c96",
+        "hw": "atlas_a5_950dt_8die · DP=8 Colocated Pure Stock (nightly-main-a5 2026-12-29 cf2214b04, zero overlay, MTP=2, enable_npugraph_ex=false, mm_warm=2)",
+        "scene": "Atlas A5 · 8 张物理卡 (Stock DP=8 统一预热 mm_warm=2 · 独立 36.28 D / 8s 34.44 D · 原生社区基线对照 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · all_hw)",
+        "sla": "SLA 达标 37.1% · 0 错",
+        "users": "c=96 (12 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 91.7 ms",
+        "pool_mfu": "6.5%",
+        "decode_mbu": "2.7%",
+        "goodput": "综合 30.3 (D) · 均 0.59 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+        "scene": "Atlas A5 · 8 张物理卡 (S54 统一预热 mm_warm=2 · 独立 75.10 B / 8s 73.05 B · idle_home=5/1 + ViT-5B · adv_mm 92.68 S high · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 78.1% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.3 ms",
+        "pool_mfu": "27.3%",
+        "decode_mbu": "5.7%",
+        "goodput": "综合 85.2 (A) · 均 3.82 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where) + Phase-10 gdn_attn_builder sort-free + Phase-18 #27902 Union GBSA LI Reuse ONLY (gdn_ckpt=0)",
+        "scene": "Atlas A5 · 8 张物理卡 (S56B #27902 ONLY 统一预热冠军 · 独立 75.26 B 全时新高 / 8s 73.45 B · 较 Stock mm2 +38.98 / 2.07× · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 78.7% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "25.7%",
+        "decode_mbu": "5.7%",
+        "goodput": "综合 85.1 (A) · 均 3.83 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r3_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+        "scene": "Atlas A5 · 8 张物理卡 (S54-r3 统一预热 mm_warm=2 · 独立 75.12 B / 8s 73.46 B · 6/7 high · idle_home=5/1 复现 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 78.3% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.8 ms",
+        "pool_mfu": "29.4%",
+        "decode_mbu": "5.5%",
+        "goodput": "综合 84.8 (A) · 均 3.71 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_s56b_main036_20261229_p18_pr27902_only_home5_mm2_ft44_1216_vit5b_r3_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where) + Phase-10 gdn_attn_builder sort-free + Phase-18 #27902 Union GBSA LI Reuse ONLY (gdn_ckpt=0)",
+        "scene": "Atlas A5 · 8 张物理卡 (S56B-r3 #27902 ONLY 复跑锁榜 · 独立 74.25 B / 8s 72.30 B · 6/7 high · 双跑均值 74.76±0.51 B · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 77.2% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.6 ms",
+        "pool_mfu": "25.6%",
+        "decode_mbu": "5.7%",
+        "goodput": "综合 83.6 (A) · 均 3.74 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_s56_main036_20261229_p18_pr27902_pr29041_home5_mm2_ft44_1216_vit5b_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where) + Phase-10 gdn_attn_builder sort-free + Phase-18 #27902 Union GBSA LI Reuse + #29041 A5 TP1 GDN Internal Prefill Checkpoints (gdn_ckpt=1 pure_p)",
+        "scene": "Atlas A5 · 8 张物理卡 (S56 #27902+#29041 组合对照 · 独立 73.22 B / 8s 71.77 B · gdn_ckpt=1 负结果 -2.04 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 75.6% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.7 ms",
+        "pool_mfu": "25.9%",
+        "decode_mbu": "5.5%",
+        "goodput": "综合 81.7 (A) · 均 3.61 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_s55_main036_20261229_p16_dmtp_home5_mm2_ft44_1216_vit5b_c112",
+        "hw": "atlas_a5_950dt_8die · S54 + T-68 MRV2 Dynamic MTP (skip_draft_prefill_on_zero=true, disable_on_encoder_active=false, mm_ratio_threshold=0.0, schedule=(1..96->k=1,97..128->k=0))",
+        "scene": "Atlas A5 · 8 张物理卡 (S55 T-68 Dynamic MTP 负结果对照 · 独立 52.04 D / 8s 51.93 D · 较 S54 -23.08 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 49.3% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 23.3 ms",
+        "pool_mfu": "21.9%",
+        "decode_mbu": "5.0%",
+        "goodput": "综合 52.9 (D) · 均 1.41 QPS/die"
+      },
+      {
+        "load_key": "a5_main036_mm2",
+        "entry_id": "a5_v21_stock_main036_20261229_dp8_mm2_c96",
+        "hw": "atlas_a5_950dt_8die · DP=8 Colocated Pure Stock (nightly-main-a5 2026-12-29 cf2214b04, zero overlay, MTP=2, enable_npugraph_ex=false, mm_warm=2)",
+        "scene": "Atlas A5 · 8 张物理卡 (Stock DP=8 统一预热 mm_warm=2 · 独立 36.28 D / 8s 34.44 D · 原生社区基线对照 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a5_main036_mm2)",
+        "sla": "SLA 达标 37.1% · 0 错",
+        "users": "c=96 (12 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 91.7 ms",
+        "pool_mfu": "6.5%",
+        "decode_mbu": "2.7%",
+        "goodput": "综合 32.1 (D) · 均 0.59 QPS/die"
       },
       {
         "load_key": "a3_16die_mm2",
@@ -136,6 +256,19 @@ window.FOR_DOCS_DATA = {
         "pool_mfu": "17.1%",
         "decode_mbu": "6.2%",
         "goodput": "综合 85.9 (A) · 均 0.94 QPS/die"
+      },
+      {
+        "load_key": "a3_16die_mm2",
+        "entry_id": "a3_v21_s64_16die_3f26_w17_9717a4bf_t68_dynmtp_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, idle_home_p=11/ticks=1, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s61_champion + PREFILL_MBT=6400 + PureMtpOpt + T68-DynamicMTP(k=2[1..8]/1[9..16]/0[17..128],hyst=2,hold=4,enc=false,mm=0.0,skip_draft_prefill_on_zero=true,D+B_only) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0 + GDN-CPUPartSingleH2D + ViT-5Bucket + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1 + P15-IdleHome11",
+        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S64 T-68 Dynamic MTP 负结果对照 · 独立 52.39 D / 8s 51.40 D · P_DYN_ACTIVE=0/10 · 较 S63B -17.40 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a3_16die_mm2)",
+        "sla": "SLA 达标 58.6% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 31.5 ms",
+        "pool_mfu": "13.4%",
+        "decode_mbu": "4.1%",
+        "goodput": "综合 61.4 (C) · 均 0.40 QPS/die"
       },
       {
         "load_key": "all_hw_cold_legacy",
@@ -1698,27 +1831,27 @@ window.FOR_DOCS_DATA = {
     "sizing_guide": [
       {
         "profile": "未知通用混合在线流量（默认推荐）",
-        "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, idle_home=5/1, d_reqs=36) + ViT-5B + MTP=1 + 纯 AI Core + EC=0",
+        "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, idle_home=5/1, d_reqs=36) + #27902 ONLY (gdn_ckpt=0) + ViT-5B + 静态 MTP=1 + 纯 AI Core + EC=0",
         "ds": "D4",
-        "ref": "CC-Bench v2.1 统一预热 S54 75.10 B / 8s 73.05 B（主榜 80.35 A · adv_mm 92.68 S high sp=0.6% · 0 错）"
+        "ref": "CC-Bench v2.1 统一预热 S56B 75.26 B 全时新高 / 8s 73.45 B（主榜 80.01 A · 较 Stock mm2 36.28 D 净胜 +38.98 / 2.07× · 30m 长稳 28,512 题 0 错）"
       },
       {
         "profile": "重 Prefill 突发 / 潮汐相变业务",
-        "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0",
+        "topo": "Atlas A5 8 卡 · 6P+2D URMA + 静态 MTP=1（T-68 证伪 PD 集群 Dynamic MTP）+ 纯 AI Core + SR-BRing + EC=0",
         "ds": "D3",
-        "ref": "S40 初始 6P+2D 75.94 B / S53 idle_home=5/1 74.51 B（较 S52 +1.17，禁锁 MIN_D=3）"
+        "ref": "S56B-r3 74.25 B (6/7 high, 双跑均值 74.76±0.51 B) / S54-r3 75.12 B (6/7 high，禁锁 MIN_D=3)"
       },
       {
         "profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）",
-        "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + idle_home=11 + PREFILL_MBT=6400 + ViT-5B + QUANT_REUSE=1) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU",
+        "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + idle_home=11 + PREFILL_MBT=6400 + ViT-5B + QUANT_REUSE=1) + 静态 MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU",
         "ds": "D2",
-        "ref": "CC-Bench v2.1 统一预热 S62B 69.92 C (S63 MME 2166.61 无损, 主榜 72.99 B) / S63B 69.79 C (7/8 high, adv_mm 83.05 A high, 0 错)"
+        "ref": "CC-Bench v2.1 统一预热 S62B 69.92 C (S63 MME 2166.61 无损, 主榜 72.77 B) / S63B 69.79 C (7/8 high, 30m 长稳 27,360 题 0 错)"
       },
       {
         "profile": "长文 RAG / 多模态视觉 / 重 Decode 业务",
-        "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 5 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）",
+        "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + #27902 + 5 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）",
         "ds": "D1",
-        "ref": "A5 S54 多模态 92.68 S high（vs H800 64.27 C）· RAG 92.92 S（峰值 P池MFU 99.0%）"
+        "ref": "A5 饱和拐点：adv_mm c=344 (SLA 92.3%) · high_mixed c=104 (SLA 99.04%) · T-85 屋顶线 397.7 TFLOPS / 3.12 TB/s"
       },
       {
         "profile": "智能座舱 1M 混跑与零幻觉车控",
@@ -1836,9 +1969,9 @@ window.FOR_DOCS_DATA = {
       },
       {
         "dim": "跨机全真车队混合并发",
-        "a3": "CC-Bench v2.1 16-Die 统一预热 S62B 69.92 C (QUANT_REUSE=1, S63 MME 2166.61 无损) / S63B 69.79 C (8s 67.34 并列#1, 7/8 high, adv_mm 83.05 A high, 0 错)",
-        "a5": "CC-Bench v2.1 v0.36.0 统一预热 S54 75.10 B / 8s 73.05 B (idle_home=5/1 + ViT-5B, adv_mm 92.68 S high sp=0.6% 降波 27×, 主榜 80.35 A, 0 错)",
-        "insight": "三机型统一生产多模态预热同口径 0 错封榜，A5 多模态 92.68 S 较 H800 64.27 C 大幅领先，双代昇腾完整呈现 P池MFU / D池MBU"
+        "a3": "CC-Bench v2.1 16-Die 统一预热 S62B 69.92 C (QUANT_REUSE=1, S63 MME 2166.61 无损) / S63B 69.79 C (8s 67.34 并列#1, 7/8 high, 30m 长稳 27,360 题 0 错)",
+        "a5": "CC-Bench v2.1 v0.36.0 统一预热 S56B (#27902 ONLY) 75.26 B 全时新高 / 8s 73.45 B (较 Stock mm2 36.28 D 净胜 +38.98 / 2.07×, 主榜 80.01 A, 30m 长稳 28,512 题 0 错)",
+        "insight": "三机型统一生产多模态预热同口径 0 错封榜，A5 S56B 登顶全时新高，双平台 30m 长稳零泄漏、T-85 三机型物理屋顶线与 T-68 PD 负结果边界全闭环"
       }
     ]
   }
