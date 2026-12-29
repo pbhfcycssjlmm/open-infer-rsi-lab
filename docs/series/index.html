@@ -22,7 +22,7 @@
   <article>
     <div class="prose">
       <h1 class="doc-title">初心、成绩与未来计划</h1>
-      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.77×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离对齐下，<strong>Atlas A5（v0.36.0 S35+S36 六轮冠军 75.97 B，单臂峰值 S36 76.57 B / 纯 AI Core S42 吞吐与能效双新高 76.13 B，S51+S52 实现 16 次重绑 0×502）在核心视觉多模态（97.8 S vs 79.9 B，单卡承载 +44.6%）与长文 RAG（单卡承载 +24.4%）双双大幅反超 H800 5P+3D</strong>，主力 <strong>Atlas A3（真 8 卡 16 Die，S61A 全系新王 69.91 C med / 8 场景 67.40 C，PREFILL_MBT=6400 + ViT-5B + SWING=2，S59B 首次解锁全 8 子集 conf=high，跨机型总榜跃至 70.98 B）以 249–381 W/卡功耗实现 97.4%–103.5% 线性扩展与更优能效</strong>。</p>
+      <p class="doc-lead">结论先行：在对齐业务定位的 <strong>Qwen4 7 场景多模态在线考卷（CC-Bench v2.1，统一生产多模态预热 <code>MM_WARMUP_PER_PREFILL=2</code>，剔除无关 Coding Agent）</strong>下，我方全栈优化将昇腾推理云服务推升至社区原生基线的 <strong>2.77×–2.86×</strong>（全量 0 错、通过 2,374 题 MME 无损门禁）；在真 8 张物理卡全 PD 分离同口径预热对齐下，<strong>NVIDIA H800（T-67 <code>5P+3D</code> image-first 独立 79.88 B / 8s 78.51 B，8/8 high，主榜 85.69 A）</strong>、<strong>Atlas A5（Phase-15 <code>S54</code> <code>idle_home=5/1</code> + ViT-5B 独立 75.10 B / 8s 73.05 B，主榜跃破 80.35 A，核心视觉多模态 92.68 S high 波动压缩 27× 至 0.6%，较 H800 64.27 C 大幅领先）</strong>与主力 <strong>Atlas A3（真 8 卡 16 Die，<code>S62B</code> 独立 69.92 C / <code>QUANT_REUSE=1</code> 经 <code>S63</code> MME 2166.61 无损验核，主榜 72.99 B；<code>S63B</code> <code>idle_home=11</code> 独立 69.79 C / 8s 67.34 C 并列 #1、7/8 high、多模态 83.05 A high，主榜 72.62 B）</strong>均完整展示 P 池物理 MFU 与 D 池 HBM MBU，旧冷启动跑次独立归档零混排。</p>
       <div class="doc-meta">
         <span>更新日期：2026-12-29</span>
         <span>适用读者：业务方、架构师、开源同行与研发伙伴</span>
@@ -48,10 +48,12 @@
           <div class="figure-title">图 1 · 全景总览：CC-Bench v2.1 综合服务能力动态榜（真 8 卡跨机型 × 单机型全阶纵比）</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <div class="hw-toggle" id="sc-load-toggle" role="group" aria-label="切换硬件与并发水位">
-              <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型总榜（真 8 卡）</button>
+              <button type="button" class="sc-load-btn active" data-sc-load="all_hw">跨机型主榜（统一预热 mm_warm=2）</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_16die_mm2">A3 · 16 Die 统一预热四臂</button>
+              <button type="button" class="sc-load-btn" data-sc-load="all_hw_cold_legacy">跨机型历史归档（冷启）</button>
               <button type="button" class="sc-load-btn" data-sc-load="c96">A5 · v0.35rc 八阶</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 三十二项</button>
-              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die · 42 臂)</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a5_main036">A5 · v0.36.0 三十三项</button>
+              <button type="button" class="sc-load-btn" data-sc-load="a3_16die">A3 · 真 8 卡 (16 Die · 42 臂历史)</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c48">A3 · c=48 九臂</button>
               <button type="button" class="sc-load-btn" data-sc-load="a3_c64">A3 · c=64 六阶</button>
               <button type="button" class="sc-load-btn" data-sc-load="h800_dp8">H800 · DP=8 vs PD</button>
@@ -155,6 +157,12 @@
           <span class="run-pill" data-run-id="a3_v21_s30_s25_hcpers1024_c48">a3_v21_s30_s25_hcpers1024_c48</span>
           <span class="run-pill" data-run-id="h800_v21_h1_repro_5p3d_c64">h800_v21_h1_repro_5p3d_c64</span>
           <span class="run-pill" data-run-id="h800_v21_closeout_5p3d_ucg_mtp0_mnbt8k_sjf_c64">h800_v21_closeout_5p3d_ucg_mtp0_mnbt8k_sjf_c64</span>
+          <span class="run-pill" data-run-id="h800_t67_rebench_mm2_c64_if">h800_t67_rebench_mm2_c64_if</span>
+          <span class="run-pill" data-run-id="a5_v21_s53_main036_20261229_p15_home5_ft44_1216_vit5b_c112">a5_v21_s53_main036_20261229_p15_home5_ft44_1216_vit5b_c112</span>
+          <span class="run-pill" data-run-id="a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112">a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112</span>
+          <span class="run-pill" data-run-id="a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96">a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96</span>
+          <span class="run-pill" data-run-id="a3_v21_s63_mme2374_t70_quantreuse1">a3_v21_s63_mme2374_t70_quantreuse1</span>
+          <span class="run-pill" data-run-id="a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96">a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96</span>
         </div>
       </figure>
     </div>
@@ -652,6 +660,9 @@
   const defCost = { nvidia_h800_141g_8die: 1.00, atlas_a5_950dt_8die: 0.55, atlas_a3_910c_16die: 0.35, atlas_a3_910c_8die: 0.35 };
   const curCost = Object.assign({}, defCost);
   const W = { sla: 0.60, throughput: 0.25, efficiency: 0.15 };
+  const MFU_TIP = 'P 池物理 MFU (%)：剔除 APC 命中后按实测活跃 P Die 数除以硬件理论 BF16 峰值 TFLOPS 折算；注意区分理论峰值 MFU 与单卡实测屋顶线（empirical_roofline）';
+  const MBU_TIP = 'D 池 HBM MBU (%)：按单活跃 D Die 吐字步频 × 激活权重 + KV 访存除以硬件理论 HBM 带宽折算（35B/3B 稀疏 MoE 小批 Decode 偏低属物理规律）';
+  const fmtPct = v => (typeof v === 'number' && v > 0) ? (v.toFixed(1) + '%') : '—';
   const gradeOf = s => s >= 90 ? 'S' : s >= 80 ? 'A' : s >= 70 ? 'B' : s >= 55 ? 'C' : 'D';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
@@ -721,11 +732,13 @@
     if (curLoad !== 'all_hw' || list.length < 2) { wrap.style.display = 'none'; return; }
     wrap.style.display = 'block';
     const gpLbl = curVal === 'tco' ? '每TCO QPS' : '单卡 QPS';
-    const names = list.map(e => HW_SHORT[e.hardware_profile] || e.service_label).join(' vs ');
+    const hwCnt = {}; list.forEach(e => { hwCnt[e.hardware_profile] = (hwCnt[e.hardware_profile] || 0) + 1; });
+    const colLbl = e => (HW_SHORT[e.hardware_profile] || e.service_label) + (hwCnt[e.hardware_profile] > 1 && e.stage_id ? (' · ' + e.stage_id) : '');
+    const names = list.map(colLbl).join(' vs ');
     const subOrder = (list[0].subdatasets || []).map(s => ({ id: s.sub_id, name: s.name_zh, tier: s.tier_zh }));
     if (titleEl) titleEl.innerHTML = '已选机型 ' + subOrder.length + ' 场景横向直比矩阵（' + esc(names) + '）<span>实时同口径归一 · 绿色高亮为该行最优</span>';
     const entryMaps = list.map(e => { const m = {}; (e.subdatasets || []).forEach(s => { m[s.sub_id] = s; }); return m; });
-    const head = '<thead><tr><th>商业子数据集</th>' + list.map(e => '<th style="text-align:right">' + esc(HW_SHORT[e.hardware_profile] || e.service_label) + '<br><span style="font-weight:500;font-size:11px;color:var(--muted)">#' + e.rank + ' · ' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</span></th>').join('') + '</tr></thead>';
+    const head = '<thead><tr><th>商业子数据集</th>' + list.map(e => '<th style="text-align:right">' + esc(colLbl(e)) + '<br><span style="font-weight:500;font-size:11px;color:var(--muted)">#' + e.rank + ' · ' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</span></th>').join('') + '</tr></thead>';
     const rows = subOrder.map(sub => {
       const cells = entryMaps.map(mp => mp[sub.id]), bestScore = Math.max(...cells.map(c => c ? c.sub_score : -1));
       return '<tr><td><strong>' + esc(sub.name) + '</strong><span class="sc-cmp-cell-sub">' + esc(sub.tier) + '</span></td>' +
@@ -737,7 +750,7 @@
     }).join('');
     const bestComp = Math.max(...list.map(e => e.composite_score));
     const sumRow = '<tr style="background:var(--surface-tint)"><td><strong>综合服务能力总分</strong><span class="sc-cmp-cell-sub">60% SLA · 25% 承载 · 15% 能效</span></td>' +
-      list.map(e => '<td class="num' + (Math.abs(e.composite_score - bestComp) < 0.05 ? ' sc-cmp-win' : '') + '"><strong>' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</strong><span class="sc-cmp-cell-sub">SLA ' + e.dimensions[0].score.toFixed(1) + ' · 承载 ' + e.dimensions[1].score.toFixed(1) + ' · 能效 ' + (e.dimensions[2].score === null ? 'n/a' : e.dimensions[2].score.toFixed(1)) + '</span></td>').join('') + '</tr>';
+      list.map(e => '<td class="num' + (Math.abs(e.composite_score - bestComp) < 0.05 ? ' sc-cmp-win' : '') + '"><strong>' + e.composite_score.toFixed(1) + ' (' + esc(e.composite_grade) + ')</strong><span class="sc-cmp-cell-sub">SLA ' + e.dimensions[0].score.toFixed(1) + ' · 承载 ' + e.dimensions[1].score.toFixed(1) + ' · 能效 ' + (e.dimensions[2].score === null ? 'n/a' : e.dimensions[2].score.toFixed(1)) + '</span><span class="sc-cmp-cell-sub" title="' + esc(MFU_TIP + '；' + MBU_TIP) + '">峰值 P-MFU ' + fmtPct(e.pool_prefill_mfu_pct) + ' · D-MBU ' + fmtPct(e.decode_mbu_pct) + '</span></td>').join('') + '</tr>';
     tbl.innerHTML = head + '<tbody>' + rows + sumRow + '</tbody>';
   }
 
@@ -753,10 +766,10 @@
     document.getElementById('sc-tiers').innerHTML = (d.tiers || []).map(t => '<div class="sc-tier"><div class="sc-tier-name">' + esc(t.tier_zh) + '</div><div class="sc-tier-score">' + t.score.toFixed(1) + ' <span style="font-size:12px;color:var(--muted)">' + esc(t.grade) + ' 级</span></div></div>').join('');
     document.getElementById('sc-dim-tbl').innerHTML = '<thead><tr><th>能力维度</th><th style="text-align:right">权重</th><th style="text-align:right">得分</th><th style="text-align:right">等级</th><th>评价</th></tr></thead><tbody>' + (d.dimensions || []).map(x => '<tr><td><strong>' + esc(x.name_zh) + '</strong></td><td class="num">' + (x.weight ? (x.weight*100).toFixed(0) + '%' : '—') + '</td><td class="num">' + (x.score === null ? 'n/a' : x.score.toFixed(1)) + '</td><td class="num">' + esc(x.grade || '—') + '</td><td class="sc-dim-verdict">' + esc(x.verdict_zh) + '</td></tr>').join('') + '</tbody>';
     const gpCol = isTco ? '每TCO QPS' : (getRaw().unit_mode === 'card' ? '单卡 QPS' : '单Die QPS');
-    document.getElementById('sc-sub-tbl').innerHTML = '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">' + esc(refInfo.label) + '</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right">得分</th></tr></thead><tbody>' +
+    document.getElementById('sc-sub-tbl').innerHTML = '<thead><tr><th>商业子数据集</th><th>层级</th><th style="text-align:right">SLA</th><th style="text-align:right">' + gpCol + '</th><th style="text-align:right">' + esc(refInfo.label) + '</th><th style="text-align:right">TTFT95</th><th style="text-align:right">TPOT95</th><th style="text-align:right">tok/MW</th><th style="text-align:right;cursor:help" title="' + esc(MFU_TIP) + '">P池MFU ⓘ</th><th style="text-align:right;cursor:help" title="' + esc(MBU_TIP) + '">D池MBU ⓘ</th><th style="text-align:right">得分</th></tr></thead><tbody>' +
       (d.subdatasets || []).map(s => {
         const m = s.measured || {}, refV = refMp && refMp[s.sub_id] > 0 ? (s._g_metric / refMp[s.sub_id]) : null;
-        return '<tr><td><strong>' + esc(s.name_zh) + '</strong></td><td>' + esc(s.tier_zh) + '</td><td class="num">' + s._sla_view.toFixed(1) + '%</td><td class="num">' + s._g_metric.toFixed(2) + '</td><td class="num">' + (refV === null ? '—' : ('<span class="' + (refV >= 1.0 ? 'sc-ratio-win' : 'sc-ratio-ref') + '">' + refV.toFixed(2) + '×</span>')) + '</td><td class="num">' + (m.ttft_p95_ms || 0).toFixed(0) + ' ms</td><td class="num">' + (m.tpot_p95_ms || 0).toFixed(1) + ' ms</td><td class="num">' + ((m.tok_per_mw || 0)/1000).toFixed(1) + 'K</td><td class="num"><strong>' + s.sub_score.toFixed(1) + '</strong> (' + esc(s.grade) + ')</td></tr>';
+        return '<tr><td><strong>' + esc(s.name_zh) + '</strong></td><td>' + esc(s.tier_zh) + '</td><td class="num">' + s._sla_view.toFixed(1) + '%</td><td class="num">' + s._g_metric.toFixed(2) + '</td><td class="num">' + (refV === null ? '—' : ('<span class="' + (refV >= 1.0 ? 'sc-ratio-win' : 'sc-ratio-ref') + '">' + refV.toFixed(2) + '×</span>')) + '</td><td class="num">' + (m.ttft_p95_ms || 0).toFixed(0) + ' ms</td><td class="num">' + (m.tpot_p95_ms || 0).toFixed(1) + ' ms</td><td class="num">' + ((m.tok_per_mw || 0)/1000).toFixed(1) + 'K</td><td class="num" title="' + esc(MFU_TIP) + '">' + fmtPct(m.pool_prefill_mfu_pct) + '</td><td class="num" title="' + esc(MBU_TIP) + '">' + fmtPct(m.decode_mbu_pct) + '</td><td class="num"><strong>' + s.sub_score.toFixed(1) + '</strong> (' + esc(s.grade) + ')</td></tr>';
       }).join('') + '</tbody>';
   }
 
@@ -790,7 +803,8 @@
     wrap.innerHTML = list.map(d => {
       const barHtml = ((d.stacked_bar && d.stacked_bar.segments) || []).map(g => '<div class="sc-seg" style="flex:0 0 ' + g.contribution + '%;background:' + g.color + '" title="' + esc(g.name_zh + '：' + g.sub_score.toFixed(1) + ' 分') + '">' + (g.contribution >= 6 ? '<span>' + g.sub_score.toFixed(0) + '</span>' : '') + '</div>').join('') + '<div class="sc-seg" style="flex:1 1 auto;background:transparent;border-right:0"></div>';
       const pill = curVal === 'tco' ? '<span class="sc-pill-tag">单价 ' + d._cost_factor.toFixed(2) + '× · TCO吞吐 ' + d.dimensions[1].score.toFixed(1) + '</span>' : '';
-      return '<div class="sc-lb-row' + (d.entry_id === curId ? ' active' : '') + '" data-entry-id="' + esc(d.entry_id) + '"><div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + pill + '</span><span class="sc-lb-meta">' + d.composite_score.toFixed(1) + ' / 100 (' + esc(d.composite_grade) + ') · ' + (d.total_errors || 0) + ' 错</span></div><div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
+      const mfuMeta = (d.pool_prefill_mfu_pct > 0 || d.decode_mbu_pct > 0) ? (' · <span title="' + esc(MFU_TIP + '；' + MBU_TIP) + '" style="cursor:help">P-MFU ' + fmtPct(d.pool_prefill_mfu_pct) + ' / D-MBU ' + fmtPct(d.decode_mbu_pct) + '</span>') : '';
+      return '<div class="sc-lb-row' + (d.entry_id === curId ? ' active' : '') + '" data-entry-id="' + esc(d.entry_id) + '"><div class="sc-lb-head"><span class="sc-lb-name">#' + d.rank + ' · ' + esc(d.service_label) + pill + '</span><span class="sc-lb-meta">' + d.composite_score.toFixed(1) + ' / 100 (' + esc(d.composite_grade) + ')' + mfuMeta + ' · ' + (d.total_errors || 0) + ' 错</span></div><div class="sc-bar" role="img" aria-label="' + esc(d.service_label) + '">' + barHtml + '</div></div>';
     }).join('');
     wrap.querySelectorAll('.sc-lb-row').forEach(el => el.addEventListener('click', () => { const f = list.find(x => x.entry_id === el.dataset.entryId); if (f) renderDetail(f, list); }));
     renderCompareMatrix(list);

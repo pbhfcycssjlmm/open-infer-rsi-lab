@@ -184,3 +184,56 @@ def test_sizing_guide_has_no_a5_eccpu_and_console_audit_c8_catches_stale_live_co
         assert "CONSOLE_EXPORT_COHORT_DRIFT" in codes
         assert "CONSOLE_EXPORT_ENTRIES_DRIFT" in codes
         assert "CONSOLE_EXPORT_SIZING_DRIFT" in codes
+
+
+def test_t84_mfu_mbu_columns_and_zero_mixed_warmup_cohort() -> None:
+    import json
+    from infer_rsi.bench.cc_scorecard import COMPOSITE_LADDER, SubMeasurement, build_scorecard
+    from infer_rsi.ops.self_audit import audit_scorecard_payload
+
+    repo_root = Path(__file__).resolve().parents[1]
+    fd = parse_for_docs(repo_root)
+    all_hw_rows = [r for r in fd["general"]["sla_capacity"] if r.get("load_key") == "all_hw"]
+    assert len(all_hw_rows) >= 3
+    for row in all_hw_rows:
+        assert row.get("pool_mfu", "").endswith("%"), f"Missing pool_mfu in {row['entry_id']}"
+        assert row.get("decode_mbu", "").endswith("%"), f"Missing decode_mbu in {row['entry_id']}"
+
+    sc_txt = (repo_root / "docs" / "series" / "scorecard_data.js").read_text(encoding="utf-8")
+    sc_data = json.loads(sc_txt[sc_txt.index("window.SCORECARD_DATA = ") + len("window.SCORECARD_DATA = ") :].strip().rstrip(";"))
+    findings = audit_scorecard_payload(sc_data, label="scorecard_data")
+    assert not any(f["code"] == "MIXED_WARMUP_COHORT" for f in findings), f"MIXED_WARMUP_COHORT found: {findings}"
+    assert not any(f["code"] == "NONZERO_ERRORS" for f in findings), f"NONZERO_ERRORS found: {findings}"
+
+    for rel in ("docs/series/index.html", "docs/live_console.html"):
+        html = (repo_root / rel).read_text(encoding="utf-8")
+        assert "P池MFU" in html and "D池MBU" in html and "empirical_roofline" in html, f"Missing MFU/MBU UI in {rel}"
+
+    # Verify build_scorecard auto-fills and exports entry-level pool_prefill_mfu_pct & decode_mbu_pct
+    sub = COMPOSITE_LADDER[0]
+    card = build_scorecard(
+        [sub],
+        [
+            SubMeasurement(
+                sub_id=sub.sub_id,
+                hardware_profile="atlas_a5_950dt_8die",
+                offered_qps=20.0,
+                effective_goodput_qps=20.0,
+                sla_pass_rate=1.0,
+                ttft_p95_ms=500.0,
+                tpot_p95_ms=10.0,
+                tok_per_mw=1_500_000.0,
+                errors=0,
+                total_requests=100,
+                num_dies=8,
+                prompt_tok_s=300_000.0,
+                output_tok_s=6_000.0,
+                avg_p_dies=5.0,
+                avg_d_dies=3.0,
+            )
+        ],
+        hardware_profile="atlas_a5_950dt_8die",
+        service_label="mfu-auto-fill-test",
+    )
+    assert card["pool_prefill_mfu_pct"] > 0.0
+    assert card["decode_mbu_pct"] > 0.0

@@ -103,7 +103,7 @@ _TAB2_HTML = """
         </div>
         <div class="tbl-wrap"><table class="tbl"><thead><tr>
           <th class="l">硬件与拓扑</th><th class="l">业务场景（同集 P50/P95/Max）</th><th>最大上下文</th>
-          <th class="l">SLA 门禁</th><th>最大并发用户</th><th>单用户实享速率</th><th class="l">节点总 Goodput / 备注</th>
+          <th class="l">SLA 门禁</th><th>最大并发用户</th><th>单用户实享速率</th><th style="cursor:help" title="P 池物理 MFU (%)：剔除 APC 命中后按活跃 P Die 数除以理论 BF16 峰值 TFLOPS 折算；注意区分理论峰值 MFU 与单卡实测屋顶线（empirical_roofline）">P池MFU ⓘ</th><th style="cursor:help" title="D 池 HBM MBU (%)：按单活跃 D Die 吐字步频 × 激活权重 + KV 访存除以理论 HBM 带宽折算">D池MBU ⓘ</th><th class="l">节点总 Goodput / 备注</th>
         </tr></thead><tbody id="ov-sla-body"></tbody></table></div>
       </div>
       <div class="box">
@@ -370,7 +370,7 @@ function renderOverview(){
     sbSla.innerHTML = (genDocs.sla_capacity && genDocs.sla_capacity.length ? genDocs.sla_capacity : (OV.sla_capacity || [])).map(r =>
       '<tr><td class="l"><b>'+esc(r.hw)+'</b></td><td class="l">'+esc(r.scene)+'</td><td><span class="badge b-D">'+esc(r.ctx)+'</span></td>'
       +'<td class="l" style="color:var(--muted)">'+esc(r.sla)+'</td><td style="color:#34d399;font-weight:700">'+esc(r.users)+'</td>'
-      +'<td style="color:#38bdf8;font-weight:700">'+esc(r.utps)+'</td><td class="l">'+esc(r.goodput)+'</td></tr>'
+      +'<td style="color:#38bdf8;font-weight:700">'+esc(r.utps)+'</td><td>'+esc(r.pool_mfu||'—')+'</td><td>'+esc(r.decode_mbu||'—')+'</td><td class="l">'+esc(r.goodput)+'</td></tr>'
     ).join('');
   }
   const sbSlo = document.getElementById('ov-slo-body');

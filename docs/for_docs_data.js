@@ -12,6 +12,8 @@ window.FOR_DOCS_DATA = {
     "default_load": "all_hw",
     "load_keys": [
       "all_hw",
+      "a3_16die_mm2",
+      "all_hw_cold_legacy",
       "a5_main036",
       "a3_16die",
       "h800_dp8",
@@ -19,12 +21,13 @@ window.FOR_DOCS_DATA = {
       "a3_c48",
       "a3_c64"
     ],
-    "entry_count": 3,
-    "total_cohort_entries": 113,
+    "entry_count": 4,
+    "total_cohort_entries": 122,
     "all_hw_entry_ids": [
-      "h800_v21_h1_repro_5p3d_c64",
-      "a5_v21_s35_s36_6r_mean_c112",
-      "a3_v21_s61a_16die_3f26_w14_zerocopy_swing2_vit5b_pmbt6k4_c96"
+      "h800_t67_rebench_mm2_c64_if",
+      "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112",
+      "a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96",
+      "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96"
     ],
     "protocol_summary": ""
   },
@@ -32,35 +35,145 @@ window.FOR_DOCS_DATA = {
     "sla_capacity": [
       {
         "load_key": "all_hw",
-        "entry_id": "h800_v21_h1_repro_5p3d_c64",
-        "hw": "nvidia_h800_141g_8die · 5P+3D NixlConnector (Single-Arm Cold-Boot Isolated, MTP=2 @ c=64)",
-        "scene": "NVIDIA H800 · 8 张物理卡 (5P+3D 单臂冷起隔离 MTP=2 @ c=64 · Nixl · 0 错)",
+        "entry_id": "h800_t67_rebench_mm2_c64_if",
+        "hw": "nvidia_h800_141g_8die · 5P+3D NixlConnector (T-67 Unified Production MM Warmup mm_warm=2, image-first, MTP=0 @ c=64, 8/8 conf=high)",
+        "scene": "NVIDIA H800 · 8 张物理卡 (T-67 统一预热 mm_warm=2 · 5P+3D Nixl image-first MTP=0 @ c=64 · 全 8/8 high · 0 错)",
         "ctx": "32K (CC-Bench v2 · all_hw)",
-        "sla": "SLA 达标 88.6% · 0 错",
+        "sla": "SLA 达标 85.1% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
-        "utps": "均值 TPOT95 8.4 ms",
-        "goodput": "综合 91.3 (S) · 均 3.66 QPS/die"
+        "utps": "均值 TPOT95 12.1 ms",
+        "pool_mfu": "40.8%",
+        "decode_mbu": "6.9%",
+        "goodput": "综合 85.7 (A) · 均 2.76 QPS/die"
       },
       {
         "load_key": "all_hw",
-        "entry_id": "a5_v21_s35_s36_6r_mean_c112",
-        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic FastTidal(SWING=3, 4/4, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04: #28881 + triton 3.6.0.post4 + flashinfer 0.1.0 + memfabric 1.5.0) + ViT ACLGraph 3-bucket [1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 (MTP1) (6-round mean)",
-        "scene": "Atlas A5 · 8 张物理卡 (v0.36.0 S35+S36 6 轮冠军 75.97 B / S36 峰值 76.57 B · D_REQS=36 · MTP=1 @ c=112 · 0 错)",
+        "entry_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+        "scene": "Atlas A5 · 8 张物理卡 (S54 统一预热 mm_warm=2 · 独立 75.10 B / 8s 73.05 B · idle_home=5/1 + ViT-5B · adv_mm 92.68 S high · 0 错)",
         "ctx": "32K (CC-Bench v2 · all_hw)",
-        "sla": "SLA 达标 79.5% · 0 错",
-        "users": "c=112 (14 req/die) · 10080 reqs",
-        "utps": "均值 TPOT95 11.6 ms",
-        "goodput": "综合 79.1 (B) · 均 3.75 QPS/die"
+        "sla": "SLA 达标 78.1% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.3 ms",
+        "pool_mfu": "99.0%",
+        "decode_mbu": "7.4%",
+        "goodput": "综合 80.3 (A) · 均 3.82 QPS/die"
       },
       {
         "load_key": "all_hw",
-        "entry_id": "a3_v21_s61a_16die_3f26_w14_zerocopy_swing2_vit5b_pmbt6k4_c96",
-        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-SortFree-ZeroCopy(ecca139fd5) + ViT-5Bucket(256,512,1024,4096,8192)",
-        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S61A 新王 69.91 C med / 8s 67.40 C · MBT=6400 + ViT-5B + SWING=2 @ c=96 · 0 错)",
+        "entry_id": "a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1",
+        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S62B 统一预热 mm_warm=2 · 独立 69.92 C / 8s 67.34 C · QUANT_REUSE=1 · S63 MME 2166.61 无损 · 0 错)",
         "ctx": "32K (CC-Bench v2 · all_hw)",
         "sla": "SLA 达标 79.7% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 21.3 ms",
+        "pool_mfu": "44.4%",
+        "decode_mbu": "6.2%",
+        "goodput": "综合 73.0 (B) · 均 0.97 QPS/die"
+      },
+      {
+        "load_key": "all_hw",
+        "entry_id": "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, idle_home_p=11/ticks=1, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s61_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1 + P15-IdleHome11",
+        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S63B 统一预热 mm_warm=2 · 独立 69.79 C / 8s 67.34 C 并列#1 · idle_home=11 · 7/8 high · adv_mm 83.05 A high · 0 错)",
+        "ctx": "32K (CC-Bench v2 · all_hw)",
+        "sla": "SLA 达标 79.7% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 22.3 ms",
+        "pool_mfu": "40.5%",
+        "decode_mbu": "5.7%",
+        "goodput": "综合 72.6 (B) · 均 0.95 QPS/die"
+      },
+      {
+        "load_key": "a3_16die_mm2",
+        "entry_id": "a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1",
+        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S62B 统一预热 mm_warm=2 · 独立 69.92 C / 8s 67.34 C · QUANT_REUSE=1 · S63 MME 2166.61 无损 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a3_16die_mm2)",
+        "sla": "SLA 达标 79.7% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 21.3 ms",
+        "pool_mfu": "44.4%",
+        "decode_mbu": "6.2%",
+        "goodput": "综合 87.3 (A) · 均 0.97 QPS/die"
+      },
+      {
+        "load_key": "a3_16die_mm2",
+        "entry_id": "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, idle_home_p=11/ticks=1, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s61_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1 + P15-IdleHome11",
+        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S63B 统一预热 mm_warm=2 · 独立 69.79 C / 8s 67.34 C 并列#1 · idle_home=11 · 7/8 high · adv_mm 83.05 A high · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a3_16die_mm2)",
+        "sla": "SLA 达标 79.7% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 22.3 ms",
+        "pool_mfu": "40.5%",
+        "decode_mbu": "5.7%",
+        "goodput": "综合 86.7 (A) · 均 0.95 QPS/die"
+      },
+      {
+        "load_key": "a3_16die_mm2",
+        "entry_id": "a3_v21_s62a_16die_3f26_w15_6feade1e_pmbt6k4_t67_mmwarmup2_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2",
+        "scene": "Atlas A3 · 真 8 卡/16 Die (S62A 统一预热基线 mm_warm=2 · 独立 69.59 C / 8s 67.05 C · PMBT=6400 + ViT-5B · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a3_16die_mm2)",
+        "sla": "SLA 达标 79.0% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "44.4%",
+        "decode_mbu": "6.2%",
+        "goodput": "综合 86.7 (A) · 均 0.96 QPS/die"
+      },
+      {
+        "load_key": "a3_16die_mm2",
+        "entry_id": "a3_v21_s63a_16die_3f26_w16_6feade1e_t67_qreuse1_home12_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, idle_home_p=12/ticks=1, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s61_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1 + P15-IdleHome12",
+        "scene": "Atlas A3 · 真 8 卡/16 Die (S63A 统一预热 mm_warm=2 · 独立 69.39 C / 8s 66.90 C · idle_home=12/1 过激回拉对照 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · a3_16die_mm2)",
+        "sla": "SLA 达标 79.2% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 22.9 ms",
+        "pool_mfu": "44.0%",
+        "decode_mbu": "6.2%",
+        "goodput": "综合 85.9 (A) · 均 0.94 QPS/die"
+      },
+      {
+        "load_key": "all_hw_cold_legacy",
+        "entry_id": "h800_v21_h1_repro_5p3d_c64",
+        "hw": "nvidia_h800_141g_8die · 5P+3D NixlConnector (Single-Arm Cold-Boot Isolated, MTP=2 @ c=64)",
+        "scene": "NVIDIA H800 · 8 张物理卡 (5P+3D 单臂冷起隔离 MTP=2 @ c=64 · Nixl · 0 错)",
+        "ctx": "32K (CC-Bench v2 · all_hw_cold_legacy)",
+        "sla": "SLA 达标 88.6% · 0 错",
+        "users": "c=64 (8 req/die) · 2880 reqs",
+        "utps": "均值 TPOT95 8.4 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
+        "goodput": "综合 91.3 (S) · 均 3.66 QPS/die"
+      },
+      {
+        "load_key": "all_hw_cold_legacy",
+        "entry_id": "a5_v21_s35_s36_6r_mean_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic FastTidal(SWING=3, 4/4, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04: #28881 + triton 3.6.0.post4 + flashinfer 0.1.0 + memfabric 1.5.0) + ViT ACLGraph 3-bucket [1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 (MTP1) (6-round mean)",
+        "scene": "Atlas A5 · 8 张物理卡 (v0.36.0 S35+S36 6 轮冠军 75.97 B / S36 峰值 76.57 B · D_REQS=36 · MTP=1 @ c=112 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · all_hw_cold_legacy)",
+        "sla": "SLA 达标 79.5% · 0 错",
+        "users": "c=112 (14 req/die) · 10080 reqs",
+        "utps": "均值 TPOT95 11.6 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
+        "goodput": "综合 79.1 (B) · 均 3.75 QPS/die"
+      },
+      {
+        "load_key": "all_hw_cold_legacy",
+        "entry_id": "a3_v21_s61a_16die_3f26_w14_zerocopy_swing2_vit5b_pmbt6k4_c96",
+        "hw": "atlas_a3_910c_16die · 8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-SortFree-ZeroCopy(ecca139fd5) + ViT-5Bucket(256,512,1024,4096,8192)",
+        "scene": "Atlas A3 · 真 8 张物理卡/16 Die (S61A 新王 69.91 C med / 8s 67.40 C · MBT=6400 + ViT-5B + SWING=2 @ c=96 · 0 错)",
+        "ctx": "32K (CC-Bench v2 · all_hw_cold_legacy)",
+        "sla": "SLA 达标 79.7% · 0 错",
+        "users": "c=96 (6 req/die) · 4320 reqs",
+        "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "44.0%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 71.0 (B) · 均 0.98 QPS/die"
       },
       {
@@ -72,6 +185,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.4% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.4 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.1%",
         "goodput": "综合 85.3 (A) · 均 3.86 QPS/die"
       },
       {
@@ -83,6 +198,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 80.3% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.6 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 85.2 (A) · 均 3.75 QPS/die"
       },
       {
@@ -94,6 +211,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.2% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 10.9 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 85.0 (A) · 均 3.79 QPS/die"
       },
       {
@@ -105,6 +224,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.0 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 85.0 (A) · 均 3.77 QPS/die"
       },
       {
@@ -116,6 +237,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.9 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 84.6 (A) · 均 3.71 QPS/die"
       },
       {
@@ -127,6 +250,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.5% · 0 错",
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.6 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 84.5 (A) · 均 3.75 QPS/die"
       },
       {
@@ -138,6 +263,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.3% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.7 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.9%",
         "goodput": "综合 84.4 (A) · 均 3.70 QPS/die"
       },
       {
@@ -149,6 +276,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.5% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.9%",
         "goodput": "综合 84.3 (A) · 均 3.79 QPS/die"
       },
       {
@@ -160,6 +289,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.8% · 0 错",
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.2 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 84.3 (A) · 均 3.80 QPS/die"
       },
       {
@@ -171,6 +302,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.9% · 0 错",
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.9 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.8%",
         "goodput": "综合 84.3 (A) · 均 3.72 QPS/die"
       },
       {
@@ -182,6 +315,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.4% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 84.0 (A) · 均 3.72 QPS/die"
       },
       {
@@ -193,6 +328,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.6% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 83.7 (A) · 均 3.74 QPS/die"
       },
       {
@@ -204,6 +341,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.1% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.8%",
         "goodput": "综合 83.6 (A) · 均 3.67 QPS/die"
       },
       {
@@ -215,6 +354,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.4% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 83.6 (A) · 均 3.80 QPS/die"
       },
       {
@@ -226,6 +367,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 77.9% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 83.5 (A) · 均 3.60 QPS/die"
       },
       {
@@ -237,6 +380,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.1% · 0 错",
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.7 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 83.2 (A) · 均 3.67 QPS/die"
       },
       {
@@ -248,6 +393,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 77.5% · 0 错",
         "users": "c=112 (14 req/die) · 10080 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.5%",
         "goodput": "综合 82.5 (A) · 均 3.81 QPS/die"
       },
       {
@@ -259,6 +406,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.0% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.3 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.0%",
         "goodput": "综合 82.4 (A) · 均 3.77 QPS/die"
       },
       {
@@ -270,7 +419,22 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.6 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 82.3 (A) · 均 3.62 QPS/die"
+      },
+      {
+        "load_key": "a5_main036",
+        "entry_id": "a5_v21_s53_main036_20261229_p15_home5_ft44_1216_vit5b_c112",
+        "hw": "atlas_a5_950dt_8die · 4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+        "scene": "S53 · Phase-15 idle_home=5/1 稳态回归（独立 74.51 B / 8s 72.64 B · 较 S52 +1.17 · 7 次回归 0 错）",
+        "ctx": "32K (CC-Bench v2 · a5_main036)",
+        "sla": "SLA 达标 77.7% · 0 错",
+        "users": "c=112 (14 req/die) · 5040 reqs",
+        "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "98.4%",
+        "decode_mbu": "7.4%",
+        "goodput": "综合 82.1 (A) · 均 3.81 QPS/die"
       },
       {
         "load_key": "a5_main036",
@@ -281,6 +445,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 77.6% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.0%",
         "goodput": "综合 82.1 (A) · 均 3.67 QPS/die"
       },
       {
@@ -292,6 +458,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 75.6% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 10.9 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.1%",
         "goodput": "综合 81.4 (A) · 均 3.84 QPS/die"
       },
       {
@@ -303,6 +471,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.6% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.1%",
         "goodput": "综合 81.4 (A) · 均 3.82 QPS/die"
       },
       {
@@ -314,6 +484,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 75.9% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.1 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.1%",
         "goodput": "综合 80.8 (A) · 均 3.69 QPS/die"
       },
       {
@@ -325,6 +497,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.3% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.5 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.1%",
         "goodput": "综合 80.7 (A) · 均 3.78 QPS/die"
       },
       {
@@ -336,6 +510,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.4% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.0 ms",
+        "pool_mfu": "96.2%",
+        "decode_mbu": "7.1%",
         "goodput": "综合 80.1 (A) · 均 3.68 QPS/die"
       },
       {
@@ -347,6 +523,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 75.6% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.7 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.1%",
         "goodput": "综合 79.7 (B) · 均 3.75 QPS/die"
       },
       {
@@ -358,6 +536,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 75.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.1 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.0%",
         "goodput": "综合 79.2 (B) · 均 3.57 QPS/die"
       },
       {
@@ -369,6 +549,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 80.5% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 15.7 ms",
+        "pool_mfu": "99.7%",
+        "decode_mbu": "5.4%",
         "goodput": "综合 79.2 (B) · 均 3.00 QPS/die"
       },
       {
@@ -380,6 +562,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 73.7% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 10.9 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "8.1%",
         "goodput": "综合 79.0 (B) · 均 3.90 QPS/die"
       },
       {
@@ -391,6 +575,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 75.3% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.8 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.1%",
         "goodput": "综合 78.8 (B) · 均 3.71 QPS/die"
       },
       {
@@ -402,6 +588,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 73.2% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.9 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.0%",
         "goodput": "综合 76.3 (B) · 均 3.49 QPS/die"
       },
       {
@@ -413,6 +601,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 36.7% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 111.4 ms",
+        "pool_mfu": "23.0%",
+        "decode_mbu": "3.7%",
         "goodput": "综合 30.8 (D) · 均 0.58 QPS/die"
       },
       {
@@ -424,6 +614,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.7% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "44.0%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.8 (A) · 均 0.98 QPS/die"
       },
       {
@@ -435,6 +627,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.3% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.7 ms",
+        "pool_mfu": "43.9%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.6 (A) · 均 0.95 QPS/die"
       },
       {
@@ -446,6 +640,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.3% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "44.1%",
+        "decode_mbu": "6.3%",
         "goodput": "综合 84.5 (A) · 均 0.97 QPS/die"
       },
       {
@@ -457,6 +653,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.8% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 20.7 ms",
+        "pool_mfu": "43.5%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.5 (A) · 均 0.97 QPS/die"
       },
       {
@@ -468,6 +666,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.1% · 0 错",
         "users": "c=96 (6 req/die) · 8640 reqs",
         "utps": "均值 TPOT95 21.8 ms",
+        "pool_mfu": "43.7%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.4 (A) · 均 0.95 QPS/die"
       },
       {
@@ -479,6 +679,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.5% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.7 ms",
+        "pool_mfu": "43.9%",
+        "decode_mbu": "6.3%",
         "goodput": "综合 84.4 (A) · 均 0.96 QPS/die"
       },
       {
@@ -490,6 +692,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.3% · 0 错",
         "users": "c=96 (6 req/die) · 8640 reqs",
         "utps": "均值 TPOT95 22.1 ms",
+        "pool_mfu": "27.4%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.2 (A) · 均 0.96 QPS/die"
       },
       {
@@ -501,6 +705,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.9% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.8 ms",
+        "pool_mfu": "43.5%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.1 (A) · 均 0.95 QPS/die"
       },
       {
@@ -512,6 +718,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.1% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 22.4 ms",
+        "pool_mfu": "43.8%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.0 (A) · 均 0.96 QPS/die"
       },
       {
@@ -523,6 +731,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.9% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.7 ms",
+        "pool_mfu": "43.8%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.9 (A) · 均 0.95 QPS/die"
       },
       {
@@ -534,6 +744,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.9% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.9 ms",
+        "pool_mfu": "43.7%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.8 (A) · 均 0.95 QPS/die"
       },
       {
@@ -545,6 +757,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.5% · 0 错",
         "users": "c=96 (6 req/die) · 8640 reqs",
         "utps": "均值 TPOT95 21.6 ms",
+        "pool_mfu": "43.6%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.5 (A) · 均 0.95 QPS/die"
       },
       {
@@ -556,6 +770,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.3% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "44.8%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.3 (A) · 均 0.96 QPS/die"
       },
       {
@@ -567,6 +783,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.2% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "43.6%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.2 (A) · 均 0.95 QPS/die"
       },
       {
@@ -578,6 +796,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.1% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "43.9%",
+        "decode_mbu": "6.3%",
         "goodput": "综合 83.1 (A) · 均 0.95 QPS/die"
       },
       {
@@ -589,6 +809,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.4% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "43.7%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.1 (A) · 均 0.94 QPS/die"
       },
       {
@@ -600,6 +822,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.1% · 0 错",
         "users": "c=96 (6 req/die) · 8640 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "44.1%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.0 (A) · 均 0.95 QPS/die"
       },
       {
@@ -611,6 +835,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.6% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 22.6 ms",
+        "pool_mfu": "33.6%",
+        "decode_mbu": "5.7%",
         "goodput": "综合 83.0 (A) · 均 0.90 QPS/die"
       },
       {
@@ -622,6 +848,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 77.8% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "43.4%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 82.6 (A) · 均 0.94 QPS/die"
       },
       {
@@ -633,6 +861,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.9% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.3 ms",
+        "pool_mfu": "45.3%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 82.3 (A) · 均 0.94 QPS/die"
       },
       {
@@ -644,6 +874,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 77.3% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 20.7 ms",
+        "pool_mfu": "43.5%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 82.2 (A) · 均 0.96 QPS/die"
       },
       {
@@ -655,6 +887,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.6% · 0 错",
         "users": "c=96 (6 req/die) · 8640 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "44.5%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 81.7 (A) · 均 0.92 QPS/die"
       },
       {
@@ -666,6 +900,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.5% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "43.6%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 81.4 (A) · 均 0.93 QPS/die"
       },
       {
@@ -677,6 +913,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.6% · 0 错",
         "users": "c=96 (6 req/die) · 8640 reqs",
         "utps": "均值 TPOT95 21.6 ms",
+        "pool_mfu": "43.6%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 81.4 (A) · 均 0.93 QPS/die"
       },
       {
@@ -688,6 +926,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.7% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.6 ms",
+        "pool_mfu": "43.5%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 81.4 (A) · 均 0.94 QPS/die"
       },
       {
@@ -699,6 +939,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.6% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.2 ms",
+        "pool_mfu": "43.6%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 81.4 (A) · 均 0.95 QPS/die"
       },
       {
@@ -710,6 +952,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.3% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.7 ms",
+        "pool_mfu": "43.7%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 81.2 (A) · 均 0.90 QPS/die"
       },
       {
@@ -721,6 +965,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.7% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 22.3 ms",
+        "pool_mfu": "43.6%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 81.1 (A) · 均 0.94 QPS/die"
       },
       {
@@ -732,6 +978,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 75.6% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "52.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 80.5 (A) · 均 0.92 QPS/die"
       },
       {
@@ -743,6 +991,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.1% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.3 ms",
+        "pool_mfu": "43.9%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 80.5 (A) · 均 0.93 QPS/die"
       },
       {
@@ -754,6 +1004,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 74.5% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "52.5%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 79.2 (B) · 均 0.89 QPS/die"
       },
       {
@@ -765,6 +1017,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 74.1% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 20.9 ms",
+        "pool_mfu": "52.0%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 79.1 (B) · 均 0.90 QPS/die"
       },
       {
@@ -776,6 +1030,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 74.0% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.0 ms",
+        "pool_mfu": "52.7%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 79.0 (B) · 均 0.89 QPS/die"
       },
       {
@@ -787,6 +1043,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 69.9% · 0 错",
         "users": "c=112 (7 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "58.0%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 79.0 (B) · 均 0.96 QPS/die"
       },
       {
@@ -798,6 +1056,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 73.5% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 20.8 ms",
+        "pool_mfu": "51.9%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 78.8 (B) · 均 0.91 QPS/die"
       },
       {
@@ -809,6 +1069,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 73.4% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 20.8 ms",
+        "pool_mfu": "50.0%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 78.1 (B) · 均 0.88 QPS/die"
       },
       {
@@ -820,6 +1082,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 73.4% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.7 ms",
+        "pool_mfu": "51.2%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 77.7 (B) · 均 0.86 QPS/die"
       },
       {
@@ -831,6 +1095,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 72.0% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.1 ms",
+        "pool_mfu": "52.0%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 77.3 (B) · 均 0.87 QPS/die"
       },
       {
@@ -842,6 +1108,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 72.7% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.9 ms",
+        "pool_mfu": "52.1%",
+        "decode_mbu": "5.9%",
         "goodput": "综合 76.5 (B) · 均 0.86 QPS/die"
       },
       {
@@ -853,6 +1121,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 70.2% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "43.8%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 74.9 (B) · 均 0.88 QPS/die"
       },
       {
@@ -864,6 +1134,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 67.3% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 22.4 ms",
+        "pool_mfu": "52.8%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 71.6 (B) · 均 0.83 QPS/die"
       },
       {
@@ -875,6 +1147,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 66.2% · 0 错",
         "users": "c=96 (6 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 30.4 ms",
+        "pool_mfu": "24.4%",
+        "decode_mbu": "4.0%",
         "goodput": "综合 66.2 (C) · 均 0.57 QPS/die"
       },
       {
@@ -886,6 +1160,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 88.6% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 8.4 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 84.8 (A) · 均 3.66 QPS/die"
       },
       {
@@ -897,6 +1173,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 82.3% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 38.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 80.7 (A) · 均 3.78 QPS/die"
       },
       {
@@ -908,6 +1186,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 84.9% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 9.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 80.4 (A) · 均 3.34 QPS/die"
       },
       {
@@ -919,6 +1199,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.4% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 10.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 79.2 (B) · 均 4.12 QPS/die"
       },
       {
@@ -930,6 +1212,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 76.5% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 11.7 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 78.6 (B) · 均 4.02 QPS/die"
       },
       {
@@ -941,6 +1225,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 83.5% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 10.1 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 78.5 (B) · 均 3.26 QPS/die"
       },
       {
@@ -952,6 +1238,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 73.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.3 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 78.4 (B) · 均 4.35 QPS/die"
       },
       {
@@ -963,6 +1251,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 84.2% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 37.1 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 78.1 (B) · 均 3.29 QPS/die"
       },
       {
@@ -974,6 +1264,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 85.2% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 12.0 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 76.8 (B) · 均 2.77 QPS/die"
       },
       {
@@ -985,6 +1277,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 80.8% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 33.9 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 66.7 (C) · 均 2.12 QPS/die"
       },
       {
@@ -996,6 +1290,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 11.6 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.9%",
         "goodput": "综合 86.3 (A) · 均 3.85 QPS/die"
       },
       {
@@ -1007,6 +1303,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 78.2% · 0 错",
         "users": "c=120 (15 req/die) · 5400 reqs",
         "utps": "均值 TPOT95 12.4 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "7.6%",
         "goodput": "综合 85.5 (A) · 均 3.80 QPS/die"
       },
       {
@@ -1018,6 +1316,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.8% · 0 错",
         "users": "c=112 (14 req/die) · 5040 reqs",
         "utps": "均值 TPOT95 12.0 ms",
+        "pool_mfu": "100.0%",
+        "decode_mbu": "6.9%",
         "goodput": "综合 85.5 (A) · 均 3.71 QPS/die"
       },
       {
@@ -1029,6 +1329,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 79.8% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 11.2 ms",
+        "pool_mfu": "89.7%",
+        "decode_mbu": "7.7%",
         "goodput": "综合 81.9 (A) · 均 3.25 QPS/die"
       },
       {
@@ -1040,6 +1342,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 80.2% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 12.2 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 81.0 (A) · 均 3.22 QPS/die"
       },
       {
@@ -1051,6 +1355,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 71.7% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 11.7 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 73.0 (B) · 均 3.12 QPS/die"
       },
       {
@@ -1062,6 +1368,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 70.0% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 11.9 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 71.0 (B) · 均 3.00 QPS/die"
       },
       {
@@ -1073,6 +1381,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 72.7% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 12.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 70.7 (B) · 均 2.82 QPS/die"
       },
       {
@@ -1084,6 +1394,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 37.8% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 92.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 32.0 (D) · 均 0.61 QPS/die"
       },
       {
@@ -1095,6 +1407,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 36.2% · 0 错",
         "users": "c=96 (12 req/die) · 4320 reqs",
         "utps": "均值 TPOT95 102.9 ms",
+        "pool_mfu": "23.4%",
+        "decode_mbu": "3.4%",
         "goodput": "综合 30.7 (D) · 均 0.54 QPS/die"
       },
       {
@@ -1106,6 +1420,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 74.7% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 21.3 ms",
+        "pool_mfu": "53.7%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 84.1 (A) · 均 0.93 QPS/die"
       },
       {
@@ -1117,6 +1433,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 74.2% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 21.4 ms",
+        "pool_mfu": "54.0%",
+        "decode_mbu": "6.2%",
         "goodput": "综合 83.6 (A) · 均 0.91 QPS/die"
       },
       {
@@ -1128,6 +1446,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 74.3% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 22.5 ms",
+        "pool_mfu": "52.4%",
+        "decode_mbu": "6.1%",
         "goodput": "综合 81.9 (A) · 均 0.88 QPS/die"
       },
       {
@@ -1139,6 +1459,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 72.8% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 21.9 ms",
+        "pool_mfu": "53.4%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 81.7 (A) · 均 0.89 QPS/die"
       },
       {
@@ -1150,6 +1472,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 68.8% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 21.5 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 77.0 (B) · 均 0.85 QPS/die"
       },
       {
@@ -1161,6 +1485,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 65.6% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 22.1 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 72.8 (B) · 均 0.82 QPS/die"
       },
       {
@@ -1172,6 +1498,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 63.7% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 22.3 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 70.1 (B) · 均 0.81 QPS/die"
       },
       {
@@ -1183,6 +1511,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 63.8% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 22.7 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 69.4 (C) · 均 0.76 QPS/die"
       },
       {
@@ -1194,6 +1524,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 43.8% · 0 错",
         "users": "c=48 (6 req/die) · 2160 reqs",
         "utps": "均值 TPOT95 82.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 43.3 (D) · 均 0.31 QPS/die"
       },
       {
@@ -1205,6 +1537,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 68.9% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 23.7 ms",
+        "pool_mfu": "69.7%",
+        "decode_mbu": "6.0%",
         "goodput": "综合 81.0 (A) · 均 1.02 QPS/die"
       },
       {
@@ -1216,6 +1550,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 67.1% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 25.4 ms",
+        "pool_mfu": "44.0%",
+        "decode_mbu": "4.8%",
         "goodput": "综合 76.4 (B) · 均 0.90 QPS/die"
       },
       {
@@ -1227,6 +1563,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 61.7% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 22.8 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 72.7 (B) · 均 0.93 QPS/die"
       },
       {
@@ -1238,6 +1576,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 60.1% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 24.5 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 69.1 (C) · 均 0.90 QPS/die"
       },
       {
@@ -1249,6 +1589,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 59.4% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 25.1 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 67.7 (C) · 均 0.87 QPS/die"
       },
       {
@@ -1260,6 +1602,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 57.8% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 26.0 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 64.4 (C) · 均 0.79 QPS/die"
       },
       {
@@ -1271,6 +1615,8 @@ window.FOR_DOCS_DATA = {
         "sla": "SLA 达标 41.5% · 0 错",
         "users": "c=64 (8 req/die) · 2880 reqs",
         "utps": "均值 TPOT95 89.4 ms",
+        "pool_mfu": "—",
+        "decode_mbu": "—",
         "goodput": "综合 42.4 (D) · 均 0.37 QPS/die"
       },
       {
@@ -1352,27 +1698,27 @@ window.FOR_DOCS_DATA = {
     "sizing_guide": [
       {
         "profile": "未知通用混合在线流量（默认推荐）",
-        "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, d_reqs=36) + MTP=1 + 纯 AI Core + EC=0",
+        "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, idle_home=5/1, d_reqs=36) + ViT-5B + MTP=1 + 纯 AI Core + EC=0",
         "ds": "D4",
-        "ref": "CC-Bench v2.1 v0.36.0 c=112 S35+S36 6r 75.97 B / S36 76.57 B / S42 Tput&Eff 新高（0 错）"
+        "ref": "CC-Bench v2.1 统一预热 S54 75.10 B / 8s 73.05 B（主榜 80.35 A · adv_mm 92.68 S high sp=0.6% · 0 错）"
       },
       {
         "profile": "重 Prefill 突发 / 潮汐相变业务",
         "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0",
         "ds": "D3",
-        "ref": "S40 初始 6P+2D 75.94 B / S47 实证 Tier-3 强依赖 6P+2D Prefill 产能（禁锁 MIN_D=3）"
+        "ref": "S40 初始 6P+2D 75.94 B / S53 idle_home=5/1 74.51 B（较 S52 +1.17，禁锁 MIN_D=3）"
       },
       {
         "profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）",
-        "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + PREFILL_MBT=6400 + ViT-5B) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU",
+        "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + idle_home=11 + PREFILL_MBT=6400 + ViT-5B + QUANT_REUSE=1) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU",
         "ds": "D2",
-        "ref": "CC-Bench v2.1 c=96 S61A 69.91 C med #1! / S58C+S59A 6r 69.58 C / S59B 69.33 C high（跨机型总榜 70.98 B · 0 错）"
+        "ref": "CC-Bench v2.1 统一预热 S62B 69.92 C (S63 MME 2166.61 无损, 主榜 72.99 B) / S63B 69.79 C (7/8 high, adv_mm 83.05 A high, 0 错)"
       },
       {
         "profile": "长文 RAG / 多模态视觉 / 重 Decode 业务",
-        "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 3 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）",
+        "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 5 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）",
         "ds": "D1",
-        "ref": "A5 多模态 97.8 S（+44.6% vs H800 5P+3D）· RAG 99.8 S（+24.4% vs H800）"
+        "ref": "A5 S54 多模态 92.68 S high（vs H800 64.27 C）· RAG 92.92 S（峰值 P池MFU 99.0%）"
       },
       {
         "profile": "智能座舱 1M 混跑与零幻觉车控",
@@ -1490,9 +1836,9 @@ window.FOR_DOCS_DATA = {
       },
       {
         "dim": "跨机全真车队混合并发",
-        "a3": "CC-Bench v2.1 16-Die S61A 69.91 C med #1! (all_hw 70.98 B, MBT=6400+ViT-5B+SWING=2) / S59B 首解全 8 conf=high (0 错)",
-        "a5": "CC-Bench v2.1 v0.36.0 S35+S36 6r 75.97 B / S36 76.57 B / S42 AI Core 76.13 B / S51+S52 16 重绑 0×502 (0 错)",
-        "insight": "双代昇腾同考卷 0 错封榜，A5 多模态/RAG 反超 H800 5P+3D，A3 首解全 8 conf=high"
+        "a3": "CC-Bench v2.1 16-Die 统一预热 S62B 69.92 C (QUANT_REUSE=1, S63 MME 2166.61 无损) / S63B 69.79 C (8s 67.34 并列#1, 7/8 high, adv_mm 83.05 A high, 0 错)",
+        "a5": "CC-Bench v2.1 v0.36.0 统一预热 S54 75.10 B / 8s 73.05 B (idle_home=5/1 + ViT-5B, adv_mm 92.68 S high sp=0.6% 降波 27×, 主榜 80.35 A, 0 错)",
+        "insight": "三机型统一生产多模态预热同口径 0 错封榜，A5 多模态 92.68 S 较 H800 64.27 C 大幅领先，双代昇腾完整呈现 P池MFU / D池MBU"
       }
     ]
   }

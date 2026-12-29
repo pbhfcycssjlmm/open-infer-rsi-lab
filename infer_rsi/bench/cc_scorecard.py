@@ -22,7 +22,7 @@ Scoring philosophy (pure business dimensions, zero magic curves):
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
 from typing import Any
@@ -540,6 +540,22 @@ def build_scorecard(
     rows: list[dict[str, Any]] = []
     for s in subs:
         m = meas_by_id[s.sub_id]
+        if (
+            m.pool_prefill_mfu_pct <= 0.0
+            and m.decode_mbu_pct <= 0.0
+            and (m.prompt_tok_s > 0.0 or m.output_tok_s > 0.0)
+        ):
+            mfu = compute_mfu_mbu(
+                hardware_profile,
+                num_dies=m.num_dies,
+                prompt_tok_s=m.prompt_tok_s,
+                output_tok_s=m.output_tok_s,
+                tpot_p95_ms=m.tpot_p95_ms,
+                cached_prompt_tok_s=m.cached_prompt_tok_s,
+                avg_p_dies=m.avg_p_dies,
+                avg_d_dies=m.avg_d_dies,
+            )
+            m = replace(m, **mfu)
         anchor = anchor_by_key.get((s.sub_id, hardware_profile))
         p_g, p_e = peer_max_by_sub[s.sub_id] if (peer_max_by_sub and s.sub_id in peer_max_by_sub) else (None, None)
         rows.append(
@@ -609,6 +625,8 @@ def build_scorecard(
         f"综合服务能力指数 {_fmt1(composite)} 分（{grade_for(composite)} 级 · "
         f"总计 {total_reqs} 请求、报错 {total_errs} 次 · 置信度 {overall_conf}）。" + range_zh
     )
+    peak_pool_mfu = round(max((float(r["measured"].get("pool_prefill_mfu_pct") or 0.0) for r in rows), default=0.0), 2)
+    peak_decode_mbu = round(max((float(r["measured"].get("decode_mbu_pct") or 0.0) for r in rows), default=0.0), 2)
     return {
         "schema_version": SCORECARD_SCHEMA_VERSION,
         "dataset_id": DATASET_ID,
@@ -619,6 +637,8 @@ def build_scorecard(
         "confidence": overall_conf,
         "total_requests": total_reqs,
         "total_errors": total_errs,
+        "pool_prefill_mfu_pct": peak_pool_mfu,
+        "decode_mbu_pct": peak_decode_mbu,
         "verdict_zh": verdict,
         "dimensions": dimensions,
         "tiers": tiers,

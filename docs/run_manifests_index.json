@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "run_count": 149,
+  "run_count": 157,
   "runs": {
     "a3_b0_stock": {
       "run_id": "a3_b0_stock",
@@ -4329,7 +4329,156 @@
         "drain_502_retry": true
       },
       "notes": "Atlas A5 v0.36.0 S52 asymmetric hysteresis d2p=4/4 p2d=12/16 + drain-502 retry (5712/5712 0-err, combined S51+S52 11424 req / 16 rebinds 0x502; 7-sub 73.34 B / 8-sub 71.72 B; rebinds=0 static 6P+2D tidal still 37.09 D vs 5P+3D entry 50.86 D 1.78x)"
+    },
+    "h800_t67_rebench_mm2_c64_if": {
+      "run_id": "h800_t67_rebench_mm2_c64_if",
+      "hardware_profile": "nvidia_h800_141g_8die",
+      "script_id": "h800_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 78.51,
+      "composite_grade": "B",
+      "composite_score_7sub": 79.88,
+      "composite_grade_7sub": "B",
+      "total_requests": 3264,
+      "total_errors": 0,
+      "topology": "5P+3D_Nixl",
+      "params": {
+        "concurrency": 64,
+        "mm_warmup_per_prefill": 2,
+        "mm_warmup_frames": 15
+      },
+      "notes": "H800 T-67 unified production warmup mm_warm=2 image-first MTP=0 c=64 (8/8 high, adv_mm 64.27 C)"
+    },
+    "a5_v21_s53_main036_20261229_p15_home5_ft44_1216_vit5b_c112": {
+      "run_id": "a5_v21_s53_main036_20261229_p15_home5_ft44_1216_vit5b_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 72.64,
+      "composite_grade": "B",
+      "composite_score_7sub": 74.51,
+      "composite_grade_7sub": "B",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+      "params": {
+        "concurrency": 112,
+        "mm_warmup_per_prefill": 0,
+        "mm_warmup_frames": 0
+      },
+      "notes": "A5 Phase-15 S53 idle_home=5/1 cold-boot (+1.17 vs S52, 7 idle_home returns, 0 err)"
+    },
+    "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112": {
+      "run_id": "a5_v21_s54_main036_20261229_p15_home5_mm2_ft44_1216_vit5b_r2_c112",
+      "hardware_profile": "atlas_a5_950dt_8die",
+      "script_id": "a5_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 73.05,
+      "composite_grade": "B",
+      "composite_score_7sub": 75.1,
+      "composite_grade_7sub": "B",
+      "total_requests": 5712,
+      "total_errors": 0,
+      "topology": "4P+4D Elastic Asymmetric FastTidal(SWING=3, min_d=2, d2p=4/4, p2d=12/16, idle_home_p=5/ticks=1, drain502-retry, d_reqs=36) + #28296 QSA Draft Decode + #28171 Persistent TextGR + O31 + MTP_W8A8_LM_HEAD + Mooncake kv_both + weight_nz_mode=2 + multistream_overlap + EC=0 (nightly-main-a5 2026-12-29 cf2214b04) + ViT ACLGraph 5-bucket [256,512,1024,4096,8192] + Prefill decouple + SPECULATIVE_TOKENS=1 + Phase-9 Pure AI Core (qsa_meta + torch.where, gdn_ckpt=0) + Phase-10 gdn_attn_builder sort-free (c871026b78)",
+      "params": {
+        "concurrency": 112,
+        "mm_warmup_per_prefill": 2,
+        "mm_warmup_frames": 18
+      },
+      "notes": "A5 Phase-15 S54 T-67 unified production warmup mm_warm=2 (adv_mm 92.68 S high sp=0.6%, 27x lower spread, 0 err)"
+    },
+    "a3_v21_s62a_16die_3f26_w15_6feade1e_pmbt6k4_t67_mmwarmup2_c96": {
+      "run_id": "a3_v21_s62a_16die_3f26_w15_6feade1e_pmbt6k4_t67_mmwarmup2_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 67.05,
+      "composite_grade": "C",
+      "composite_score_7sub": 69.59,
+      "composite_grade_7sub": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2",
+      "params": {
+        "concurrency": 96,
+        "mm_warmup_per_prefill": 2,
+        "mm_warmup_frames": 36
+      },
+      "notes": "A3 16-Die S62A T-67 unified production warmup mm_warm=2 baseline (0 err)"
+    },
+    "a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96": {
+      "run_id": "a3_v21_s62b_16die_3f26_w15_6feade1e_pmbt6k4_t67_quantreuse1_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 67.34,
+      "composite_grade": "C",
+      "composite_score_7sub": 69.92,
+      "composite_grade_7sub": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s57_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1",
+      "params": {
+        "concurrency": 96,
+        "mm_warmup_per_prefill": 2,
+        "mm_warmup_frames": 36
+      },
+      "notes": "A3 16-Die S62B T-67 unified warmup + QUANT_REUSE=1 (7s 69.92, S63 MME 2166.61 lossless, 0 err)"
+    },
+    "a3_v21_s63a_16die_3f26_w16_6feade1e_t67_qreuse1_home12_c96": {
+      "run_id": "a3_v21_s63a_16die_3f26_w16_6feade1e_t67_qreuse1_home12_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 66.9,
+      "composite_grade": "C",
+      "composite_score_7sub": 69.39,
+      "composite_grade_7sub": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, idle_home_p=12/ticks=1, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s61_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1 + P15-IdleHome12",
+      "params": {
+        "concurrency": 96,
+        "mm_warmup_per_prefill": 2,
+        "mm_warmup_frames": 36
+      },
+      "notes": "A3 16-Die S63A T-67 unified warmup + QUANT_REUSE=1 + idle_home=12/1 control (0 err)"
+    },
+    "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96": {
+      "run_id": "a3_v21_s63b_16die_3f26_w17_6feade1e_t67_qreuse1_home11_c96",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "2.1",
+      "composite_score": 67.34,
+      "composite_grade": "C",
+      "composite_score_7sub": 69.79,
+      "composite_grade_7sub": "C",
+      "total_requests": 4896,
+      "total_errors": 0,
+      "topology": "8-Card 16-Die 12P+4D Elastic(SWING=2: 10PureP+2kv_both+4PureD, MIN_P=8, MIN_D=4, tpot_donor=0.55, idle_home_p=11/ticks=1, kv_lease=180) + nightly20261228(3f26482b) + PRESET=s61_champion + PREFILL_MBT=6400 + PureMtpOpt + SPECULATIVE_TOKENS=1(MTP=1) + TextGR-AutoCalib(fa8822f51f) + #25863 + W6-AICore(qsa_meta_triton+bounds+where) + GDNInternalPrefillCheckpoints(pure_p:10_dies) + VFIRST_FALSE=0(HardwareProfile@4359c9f511) + GDN-CPUPartSingleH2D(6feade1e48) + ViT-5Bucket(256,512,1024,4096,8192) + T67-MMWarmup2 + T63-MoeSharedRoutedQuantReuse1 + P15-IdleHome11",
+      "params": {
+        "concurrency": 96,
+        "mm_warmup_per_prefill": 2,
+        "mm_warmup_frames": 36
+      },
+      "notes": "A3 16-Die S63B T-67 unified warmup + QUANT_REUSE=1 + idle_home=11/1 (8s 67.34 tied #1, 7/8 high, adv_mm 83.05 A high, 0 err)"
+    },
+    "a3_v21_s63_mme2374_t70_quantreuse1": {
+      "run_id": "a3_v21_s63_mme2374_t70_quantreuse1",
+      "hardware_profile": "atlas_a3_910c_16die",
+      "script_id": "a3_cc_ladder",
+      "bench_version": "mme_2374",
+      "composite_score": 2166.61,
+      "composite_grade": "PASS",
+      "total_requests": 2374,
+      "total_errors": 0,
+      "topology": "A3 S62B stack + VLLM_ASCEND_MOE_SHARED_ROUTED_QUANT_REUSE=1",
+      "params": {
+        "enable_thinking": false,
+        "moe_shared_routed_quant_reuse": 1
+      },
+      "notes": "Full 2,374-question MME lossless certification (2166.61 within G0 +/-2sigma [2162.5, 2209.9], 0 err)"
     }
   },
-  "updated_at_utc": "2026-12-29T04:45:00Z"
+  "updated_at_utc": "2026-12-29T09:04:37Z"
 }

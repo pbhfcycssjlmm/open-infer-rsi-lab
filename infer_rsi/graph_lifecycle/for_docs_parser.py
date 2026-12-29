@@ -37,7 +37,7 @@ _DUAL_GEN_PROOFS: list[dict[str, str]] = [
     {"dim": "200 题车控 FC 零幻觉", "a3": "200/200 (100.0%, 0 幻觉)", "a5": "200/200 (100.0%, 0 幻觉)", "insight": "极速直出 + 零漏调降级较纯思考档降延 55%"},
     {"dim": "全量 MME 无损精度", "a3": "稳守 2186.2 ± 2σ 无损带", "a5": "6 臂 14,244 题法医审计无损", "insight": "主动物理删除掉点标量开关，绝不拿精度换速度"},
     {"dim": "5P+3D PD 分离商业综合", "a3": "5.46 QPS (91× Stock · 1.81M/MW)", "a5": "15.61 QPS (+44.3% V6 · 1.24M/MW)", "insight": "PD 分离破共址墙，双代单分支 HardwareProfile 统一"},
-    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2.1 16-Die S61A 69.91 C med #1! (all_hw 70.98 B, MBT=6400+ViT-5B+SWING=2) / S59B 首解全 8 conf=high (0 错)", "a5": "CC-Bench v2.1 v0.36.0 S35+S36 6r 75.97 B / S36 76.57 B / S42 AI Core 76.13 B / S51+S52 16 重绑 0×502 (0 错)", "insight": "双代昇腾同考卷 0 错封榜，A5 多模态/RAG 反超 H800 5P+3D，A3 首解全 8 conf=high"},
+    {"dim": "跨机全真车队混合并发", "a3": "CC-Bench v2.1 16-Die 统一预热 S62B 69.92 C (QUANT_REUSE=1, S63 MME 2166.61 无损) / S63B 69.79 C (8s 67.34 并列#1, 7/8 high, adv_mm 83.05 A high, 0 错)", "a5": "CC-Bench v2.1 v0.36.0 统一预热 S54 75.10 B / 8s 73.05 B (idle_home=5/1 + ViT-5B, adv_mm 92.68 S high sp=0.6% 降波 27×, 主榜 80.35 A, 0 错)", "insight": "三机型统一生产多模态预热同口径 0 错封榜，A5 多模态 92.68 S 较 H800 64.27 C 大幅领先，双代昇腾完整呈现 P池MFU / D池MBU"},
 ]
 
 _GENERATIONS: list[dict[str, str]] = [
@@ -49,10 +49,10 @@ _GENERATIONS: list[dict[str, str]] = [
 ]
 
 _SIZING_GUIDE: list[dict[str, str]] = [
-    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, d_reqs=36) + MTP=1 + 纯 AI Core + EC=0", "ds": "D4", "ref": "CC-Bench v2.1 v0.36.0 c=112 S35+S36 6r 75.97 B / S36 76.57 B / S42 Tput&Eff 新高（0 错）"},
-    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0", "ds": "D3", "ref": "S40 初始 6P+2D 75.94 B / S47 实证 Tier-3 强依赖 6P+2D Prefill 产能（禁锁 MIN_D=3）"},
-    {"profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）", "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + PREFILL_MBT=6400 + ViT-5B) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU", "ds": "D2", "ref": "CC-Bench v2.1 c=96 S61A 69.91 C med #1! / S58C+S59A 6r 69.58 C / S59B 69.33 C high（跨机型总榜 70.98 B · 0 错）"},
-    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 3 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）", "ds": "D1", "ref": "A5 多模态 97.8 S（+44.6% vs H800 5P+3D）· RAG 99.8 S（+24.4% vs H800）"},
+    {"profile": "未知通用混合在线流量（默认推荐）", "topo": "Atlas A5 8 卡 · 4P+4D 弹性 URMA (SWING=3, MIN_D=2, idle_home=5/1, d_reqs=36) + ViT-5B + MTP=1 + 纯 AI Core + EC=0", "ds": "D4", "ref": "CC-Bench v2.1 统一预热 S54 75.10 B / 8s 73.05 B（主榜 80.35 A · adv_mm 92.68 S high sp=0.6% · 0 错）"},
+    {"profile": "重 Prefill 突发 / 潮汐相变业务", "topo": "Atlas A5 8 卡 · 6P+2D URMA + MTP=1 + 纯 AI Core + SR-BRing + EC=0", "ds": "D3", "ref": "S40 初始 6P+2D 75.94 B / S53 idle_home=5/1 74.51 B（较 S52 +1.17，禁锁 MIN_D=3）"},
+    {"profile": "高性价比主力云推理（Atlas A3 真 8 卡 16 Die）", "topo": "Atlas A3 16-Die · 12P+4D 弹性 Mooncake (SWING=2 + idle_home=11 + PREFILL_MBT=6400 + ViT-5B + QUANT_REUSE=1) + MTP=1 + pure_p gdn_ckpt + 2 GiB ECCPU", "ds": "D2", "ref": "CC-Bench v2.1 统一预热 S62B 69.92 C (S63 MME 2166.61 无损, 主榜 72.99 B) / S63B 69.79 C (7/8 high, adv_mm 83.05 A high, 0 错)"},
+    {"profile": "长文 RAG / 多模态视觉 / 重 Decode 业务", "topo": "Atlas A5 8 卡 · 4P+4D / 5P+3D URMA + 5 桶 ViT ACLGraph + EC=0（A5 实证关 EC +3.85 pts）", "ds": "D1", "ref": "A5 S54 多模态 92.68 S high（vs H800 64.27 C）· RAG 92.92 S（峰值 P池MFU 99.0%）"},
     {"profile": "智能座舱 1M 混跑与零幻觉车控", "topo": "双代昇腾 1M 泳道隔离 + 极速直出/降级双轨（A3 开 2 GiB ECCPU / A5 关 EC=0）", "ds": "D6", "ref": "200/200 FC 零幻觉、A5 短流 931ms 亚秒"},
 ]
 
@@ -92,6 +92,8 @@ def _extract_cockpit_pitfalls(index_html: Path) -> list[dict[str, str]]:
 
 _PREFERRED_LOAD_KEYS: tuple[str, ...] = (
     "all_hw",
+    "a3_16die_mm2",
+    "all_hw_cold_legacy",
     "a5_main036",
     "a3_16die",
     "h800_dp8",
@@ -162,6 +164,14 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
             )
             avg_tpot = sum(s["measured"]["tpot_p95_ms"] for s in subs) / max(len(subs), 1)
             avg_qps = sum(s["goodput_per_die"] for s in subs) / max(len(subs), 1)
+            peak_mfu = float(e.get("pool_prefill_mfu_pct") or 0.0) or max(
+                (float((s.get("measured") or {}).get("pool_prefill_mfu_pct") or 0.0) for s in subs),
+                default=0.0,
+            )
+            peak_mbu = float(e.get("decode_mbu_pct") or 0.0) or max(
+                (float((s.get("measured") or {}).get("decode_mbu_pct") or 0.0) for s in subs),
+                default=0.0,
+            )
             sla_capacity.append({
                 "load_key": lk,
                 "entry_id": str(e.get("entry_id", "")),
@@ -171,6 +181,8 @@ def parse_for_docs(repo_root: Path) -> dict[str, Any]:
                 "sla": f"SLA 达标 {dims.get('sla', {}).get('score', 0):.1f}% · {e.get('total_errors', 0)} 错",
                 "users": users_str,
                 "utps": f"均值 TPOT95 {avg_tpot:.1f} ms",
+                "pool_mfu": f"{peak_mfu:.1f}%" if peak_mfu > 0.0 else "—",
+                "decode_mbu": f"{peak_mbu:.1f}%" if peak_mbu > 0.0 else "—",
                 "goodput": f"综合 {e.get('composite_score', 0):.1f} ({e.get('composite_grade', '')}) · 均 {avg_qps:.2f} QPS/die",
             })
 
