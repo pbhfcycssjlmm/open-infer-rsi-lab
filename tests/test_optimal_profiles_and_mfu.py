@@ -208,6 +208,20 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
         codes = [f["code"] for f in findings]
         self.assertIn("HW_EFFICIENCY_ANOMALY", codes)
 
+    def test_h800_profile_slack4_and_runner_parity_guard(self) -> None:
+        import tempfile
+
+        prof = resolve_optimal_profile("nvidia_h800_141g")
+        self.assertEqual(prof["router"]["prefill_affinity_max_slack"], 4)
+        with tempfile.TemporaryDirectory() as td:
+            fake_runners = Path(td) / "infer_rsi" / "bench" / "runners"
+            fake_runners.mkdir(parents=True)
+            (fake_runners / "h800_cc_ladder.sh").write_text("EFFECTIVE_ENV\n", encoding="utf-8")
+            drift = audit_runner_config_parity(Path(td))
+            titles = " | ".join(f["title"] for f in drift)
+            self.assertIn("VLLM_SSM_CONV_STATE_LAYOUT=DS", titles)
+            self.assertIn("MM_WARMUP_PER_PREFILL", titles)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -586,6 +586,38 @@ class TestSelfAudit(unittest.TestCase):
         }
         self.assertFalse(any(f["code"] == "MIXED_WARMUP_COHORT" for f in audit_scorecard_payload(all_cold)))
 
+    def test_done_parent_with_active_child_and_rfc_delta_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tree_file = Path(td) / "tree.json"
+            tree_file.write_text(
+                json.dumps({
+                    "active_node_id": "T-2",
+                    "focus_stack": [{"node_id": "T-2"}],
+                    "nodes": {
+                        "T-1": {"status": "done", "parent_id": None, "async_handles": []},
+                        "T-2": {
+                            "status": "in_progress",
+                            "parent_id": "T-1",
+                            "async_handles": [{"handle_id": "h1", "kind": "experiment", "status": "running", "pid": os.getpid()}],
+                        },
+                    },
+                    "human_inbox": [],
+                }),
+                encoding="utf-8",
+            )
+            findings = audit_tasktree_health(tree_file)
+            self.assertTrue(any(f["code"] == "TASKTREE_DONE_PARENT_ACTIVE_CHILD" and "T-2" in f["title"] for f in findings))
+
+        rfc_finding = [{"severity": "nice_to_have", "code": "RFC_COMMENT_DELTAS", "title": "18 RFC update(s) with new comments", "detail": "d"}]
+        seen = {"nice_to_have:RFC_COMMENT_DELTAS:18 RFC update(s) with new comments"}
+        # Unchanged previously seen RFC delta count should NOT re-trigger outer audit
+        t_seen = evaluate_auto_trigger(rfc_finding, rfc_delta_count=18, hours_since_last_audit=5.0, cooldown_hours=4.0, prev_finding_keys=seen)
+        self.assertFalse(t_seen["trigger_outer_audit"])
+        # New RFC delta count DOES trigger outer audit
+        rfc_new = [{"severity": "nice_to_have", "code": "RFC_COMMENT_DELTAS", "title": "19 RFC update(s) with new comments", "detail": "d"}]
+        t_new = evaluate_auto_trigger(rfc_new, rfc_delta_count=19, hours_since_last_audit=5.0, cooldown_hours=4.0, prev_finding_keys=seen)
+        self.assertTrue(t_new["trigger_outer_audit"])
+
 
 if __name__ == "__main__":
     unittest.main()

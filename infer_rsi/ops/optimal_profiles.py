@@ -127,7 +127,7 @@ HW_DELTA_OVERRIDES: dict[str, dict[str, dict[str, ProfileDelta]]] = {
         },
         "env": {},
         "router": {
-            "prefill_affinity_max_slack": ProfileDelta(0, "High concurrency smooth cost-anchored routing", "H800 c=64/96/112"),
+            "prefill_affinity_max_slack": ProfileDelta(4, "Balanced prefix affinity matching H800 5P+3D multimodal baseline", "H800 5P+3D NixlConnector 78.69 B 0-err"),
             "auto_rebind_cooldown_secs": ProfileDelta(8, "Fast tidal response", "H800 5P+3D NixlConnector S4 c=64 79.71B (+13.48 vs DP=8 c=64)"),
             "auto_rebind_d_overload_reqs": ProfileDelta(36, "High-concurrency decode threshold", "H800 DP=8 c=112 83.49A vs 5P+3D c=112 77.63B"),
             "decode_tpot_slo_ms": ProfileDelta(25.0, "Standard online TPOT guardrail", "H800 CC-Bench v2.1"),
@@ -172,5 +172,21 @@ def audit_runner_config_parity(repo_root: Path) -> list[dict[str, str]]:
                     "code": "RUNNER_CONFIG_PARITY_DRIFT",
                     "title": f"{fname} ({hw_name}) missing common optimal knob: {label}",
                     "detail": f"{impact} Align {fname} with COMMON_OPTIMAL_PROFILE in infer_rsi/ops/optimal_profiles.py.",
+                })
+    h800_path = runners_dir / "h800_cc_ladder.sh"
+    if h800_path.is_file():
+        h800_txt = h800_path.read_text(encoding="utf-8", errors="ignore")
+        h800_checks = [
+            ("EFFECTIVE_ENV", "EFFECTIVE_ENV launch fingerprint", "Missing EFFECTIVE_ENV fingerprint risks silent parameter omission across H800 arms."),
+            ("VLLM_SSM_CONV_STATE_LAYOUT=DS", "VLLM_SSM_CONV_STATE_LAYOUT=DS", "Missing DS SSM conv-state layout breaks Qwen4 hybrid GDN parity on CUDA."),
+            ("--mm-warmup-per-prefill", "MM_WARMUP_PER_PREFILL unified warmup", "Missing multimodal warmup flag breaks cross-hardware multimodal warmup fairness parity."),
+        ]
+        for needle, label, impact in h800_checks:
+            if needle not in h800_txt:
+                findings.append({
+                    "severity": "should_fix",
+                    "code": "RUNNER_CONFIG_PARITY_DRIFT",
+                    "title": f"h800_cc_ladder.sh (nvidia_h800_141g) missing common optimal knob: {label}",
+                    "detail": f"{impact} Align h800_cc_ladder.sh with infer_rsi/ops/optimal_profiles.py.",
                 })
     return findings

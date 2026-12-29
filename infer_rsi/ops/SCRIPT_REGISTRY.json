@@ -245,6 +245,7 @@
         "ccv2_rounds",
         "ccv2_warmup",
         "mm_warmup_per_prefill",
+        "mm_payload_order",
         "mooncake_trace",
         "auto_saturation_probe",
         "cache_dir",

@@ -85,7 +85,7 @@ def _make_mock_env(
     env["GPU_CHECK_SLEEP_S"] = "0"
     for k in (
         "MODE", "PRESET", "DEVS", "GPU_IDS", "CUDA_VISIBLE_DEVICES",
-        "MM_WARMUP_PER_PREFILL", "AUTO_REBIND", "SWING_COUNT", "BENCH_MODE",
+        "MM_WARMUP_PER_PREFILL", "MM_PAYLOAD_ORDER", "AUTO_REBIND", "SWING_COUNT", "BENCH_MODE",
         "AUTO_SJF_PRIORITY", "DISABLE_MTP", "SPECULATIVE_TOKENS",
     ):
         env.pop(k, None)
@@ -157,6 +157,7 @@ class TestH800CcLadderRunner(unittest.TestCase):
                 ({**base, "run_id": "../bad id"}, "RUN_ID"),
                 ({**base, "rs_bin": ""}, "RS_BIN"),
                 ({**base, "bench_mode": "unknown_bench"}, "unsupported BENCH_MODE"),
+                ({**base, "mm_payload_order": "bogus_order"}, "unsupported MM_PAYLOAD_ORDER"),
             ]
             for idx, (spec_obj, needle) in enumerate(cases):
                 sp = root / f"bad_{idx}.json"
@@ -334,6 +335,120 @@ class TestH800CcLadderRunner(unittest.TestCase):
             mme_args = json.loads(mme_spy.read_text(encoding="utf-8"))
             self.assertEqual(mme_args[mme_args.index("--enable-thinking") + 1], "false")
             self.assertEqual(mme_args[mme_args.index("--base-url") + 1], "http://127.0.0.1:22999")
+
+    def test_auto_derived_requests_warmup_and_champion_slack4_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env, _, spy_out, rs_bin = _make_mock_env(root)
+            rs_log = root / "rs_args.log"
+            env["RS_ARGS_LOG"] = str(rs_log)
+
+            # 1) 8-GPU h800_5p3d_champion (default cpd=8 -> c=64): requests=128, warmup=32, slack=4
+            sp1 = root / "spec_champ_defaults.json"
+            sp1.write_text(
+                json.dumps({
+                    "run_id": "h800_c64_defaults",
+                    "preset": "h800_5p3d_champion",
+                    "img": "vllm/vllm-openai:latest",
+                    "model_dir": str(root / "model"),
+                    "cache_dir": str(root / "cache"),
+                    "out_dir": str(root / "out1"),
+                    "archive_dir": str(root / "archive"),
+                    "rs_bin": str(rs_bin),
+                }),
+                encoding="utf-8",
+            )
+            r1 = subprocess.run(["bash", str(RUNNER), str(sp1)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            a1 = json.loads(spy_out.read_text(encoding="utf-8"))
+            self.assertEqual(a1[a1.index("--requests") + 1], "128")
+            self.assertEqual(a1[a1.index("--warmup") + 1], "32")
+            self.assertEqual(a1[a1.index("--mm-payload-order") + 1], "image-first")
+            self.assertIn("mm_order=image-first", (root / "out1" / "h800_c64_defaults_effective_env.txt").read_text(encoding="utf-8"))
+            self.assertIn("--prefill-affinity-max-slack 4", rs_log.read_text(encoding="utf-8"))
+
+            # 2) standalone_1die (default cpd=8 -> c=8): floors at requests=64, warmup=16
+            sp2 = root / "spec_s1_defaults.json"
+            sp2.write_text(
+                json.dumps({
+                    "run_id": "h800_s1_defaults",
+                    "mode": "standalone_1die",
+                    "devs": "0",
+                    "img": "vllm/vllm-openai:latest",
+                    "model_dir": str(root / "model"),
+                    "cache_dir": str(root / "cache"),
+                    "out_dir": str(root / "out2"),
+                    "archive_dir": str(root / "archive"),
+                }),
+                encoding="utf-8",
+            )
+            r2 = subprocess.run(["bash", str(RUNNER), str(sp2)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            a2 = json.loads(spy_out.read_text(encoding="utf-8"))
+            self.assertEqual(a2[a2.index("--requests") + 1], "64")
+            self.assertEqual(a2[a2.index("--warmup") + 1], "16")
+            self.assertEqual(a2[a2.index("--mm-payload-order") + 1], "text-first")
+
+            # 3) Explicit overrides (ccv2_requests, ccv2_warmup, prefill_affinity_max_slack, mm_payload_order) preserved
+            sp3 = root / "spec_override.json"
+            sp3.write_text(
+                json.dumps({
+                    "run_id": "h800_override",
+                    "preset": "h800_5p3d_champion",
+                    "ccv2_requests": 96,
+                    "ccv2_warmup": 20,
+                    "prefill_affinity_max_slack": 2,
+                    "mm_payload_order": "text-first",
+                    "img": "vllm/vllm-openai:latest",
+                    "model_dir": str(root / "model"),
+                    "cache_dir": str(root / "cache"),
+                    "out_dir": str(root / "out3"),
+                    "archive_dir": str(root / "archive"),
+                    "rs_bin": str(rs_bin),
+                }),
+                encoding="utf-8",
+            )
+            r3 = subprocess.run(["bash", str(RUNNER), str(sp3)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(r3.returncode, 0, r3.stderr)
+            a3 = json.loads(spy_out.read_text(encoding="utf-8"))
+            self.assertEqual(a3[a3.index("--requests") + 1], "96")
+            self.assertEqual(a3[a3.index("--warmup") + 1], "20")
+            self.assertEqual(a3[a3.index("--mm-payload-order") + 1], "text-first")
+            self.assertIn("--prefill-affinity-max-slack 2", rs_log.read_text(encoding="utf-8"))
+
+    def test_cc_stage_score_stream_payload_order_semantics(self) -> None:
+        from unittest.mock import patch
+        from infer_rsi.bench import cc_stage_score as css
+        from infer_rsi.bench import commercial_composite as cc
+
+        captured: list[dict] = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def __iter__(self):
+                return iter([
+                    b'data: {"choices":[{"delta":{"content":"ok"}}],"usage":{"prompt_tokens":10,"completion_tokens":1}}\n',
+                    b"data: [DONE]\n",
+                ])
+
+        def _fake_urlopen(http_req, timeout=180.0):
+            captured.append(json.loads(http_req.data.decode("utf-8")))
+            return _FakeResp()
+
+        req = cc.CompositeRequest(
+            req_id=0, slice_id="adv_multimodal", prompt="Describe frame",
+            max_tokens=16, shared_prefix_key="k", has_vision_frame=True, vision_frame_idx=0,
+        )
+        with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            css.stream_openai_chat("http://127.0.0.1:9", "m", req)
+            css.stream_openai_chat("http://127.0.0.1:9", "m", req, mm_payload_order="image-first")
+        self.assertEqual([p["type"] for p in captured[0]["messages"][0]["content"]], ["text", "image_url"])
+        self.assertEqual([p["type"] for p in captured[1]["messages"][0]["content"]], ["image_url", "text"])
+        with self.assertRaises(ValueError):
+            css.stream_openai_chat("http://127.0.0.1:9", "m", req, mm_payload_order="invalid")
 
 
 if __name__ == "__main__":

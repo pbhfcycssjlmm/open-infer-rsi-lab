@@ -24,7 +24,7 @@ keys = (
     "prefill_affinity_max_slack","decode_tpot_slo_ms","cache_dir","out_dir","archive_dir",
     "topology","bench_mode","stage_label","ccv2_requests","ccv2_concurrency",
     "ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mm_warmup_per_prefill",
-    "mooncake_trace","auto_saturation_probe","subsets"
+    "mm_payload_order","mooncake_trace","auto_saturation_probe","subsets"
 )
 for k in keys:
     env_k = k.upper()
@@ -55,7 +55,8 @@ if [ "${PRESET:-}" = "h800_5p3d_champion" ]; then
   : "${AUTO_SJF_PRIORITY:=1}"
   : "${AUTO_REBIND:=0}"
   : "${RS_MODE:=rust_sr_bring}"
-  : "${PREFILL_AFFINITY_MAX_SLACK:=0}"
+  : "${PREFILL_AFFINITY_MAX_SLACK:=4}"
+  : "${MM_PAYLOAD_ORDER:=image-first}"
   : "${DECODE_TPOT_SLO_MS:=25.0}"
   : "${AUTO_REBIND_COOLDOWN:=8}"
   : "${AUTO_REBIND_D_REQS:=36}"
@@ -87,6 +88,7 @@ fi
 : "${BASE_PORT:=22500}"
 : "${NIXL_SIDE_CHANNEL_BASE_PORT:=5560}"
 : "${MM_WARMUP_PER_PREFILL:=2}"
+: "${MM_PAYLOAD_ORDER:=text-first}"
 : "${PREFILL_MBT:=8192}"
 : "${DECODE_MBT:=4096}"
 : "${PREFILL_MAX_SEQS:=64}"
@@ -118,6 +120,7 @@ case "$MODE" in pd_*) IS_PD_MODE=1 ;; esac
 [[ "$KV_ROLE_MODE" =~ ^(kv_both|split)$ ]] || { echo "ABORT: unsupported KV_ROLE_MODE=${KV_ROLE_MODE}" >&2; exit 2; }
 [[ "$STAGGER_BOOT_MODE" =~ ^(first|serial|parallel)$ ]] || { echo "ABORT: unsupported STAGGER_BOOT_MODE=${STAGGER_BOOT_MODE}" >&2; exit 2; }
 [[ "$MM_WARMUP_PER_PREFILL" =~ ^[0-9]+$ ]] || { echo "ABORT: MM_WARMUP_PER_PREFILL must be non-negative int (got ${MM_WARMUP_PER_PREFILL})" >&2; exit 2; }
+[[ "$MM_PAYLOAD_ORDER" =~ ^(text-first|image-first)$ ]] || { echo "ABORT: unsupported MM_PAYLOAD_ORDER=${MM_PAYLOAD_ORDER} (expected text-first|image-first)" >&2; exit 2; }
 [[ "$PORT" =~ ^[0-9]+$ && "$BASE_PORT" =~ ^[0-9]+$ && "$NIXL_SIDE_CHANNEL_BASE_PORT" =~ ^[0-9]+$ ]] || { echo "ABORT: ports must be numeric" >&2; exit 2; }
 [[ "$DEVS" =~ ^[0-9]+(,[0-9]+)*$ && "$GPU_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "ABORT: invalid DEVS=${DEVS} or GPU_IDS=${GPU_IDS}" >&2; exit 2; }
 IFS="," read -r -a _DEV_CHECK <<< "$DEVS"
@@ -220,7 +223,7 @@ done
 
 mkdir -p "$OUT_DIR" "$CACHE_DIR" "$ARCHIVE_DIR"
 cp -f "$SPEC_JSON" "$OUT_DIR/${RUN_ID}_spec.json"
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} topo=${TOPOLOGY} devs=${DEVS} kv_role=${KV_ROLE_MODE} ucg=${UNIFIED_CUDAGRAPH} stagger=${STAGGER_BOOT_MODE} p_mbt=${PREFILL_MBT} d_mbt=${DECODE_MBT} p_mns=${PREFILL_MAX_SEQS} d_mns=${DECODE_MAX_SEQS} gmu=${GPU_MEMORY_UTILIZATION} max_len=${MAX_MODEL_LEN} quant=${QUANTIZATION:-auto} kvd=${KV_CACHE_DTYPE:-auto} dis_mtp=${DISABLE_MTP} spec_tok=${SPECULATIVE_TOKENS} rs_mode=${RS_MODE} sjf=${AUTO_SJF_PRIORITY} auto_rebind=${AUTO_REBIND} swing=${SWING_COUNT:-auto} mm_warm=${MM_WARMUP_PER_PREFILL}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} topo=${TOPOLOGY} devs=${DEVS} kv_role=${KV_ROLE_MODE} ucg=${UNIFIED_CUDAGRAPH} stagger=${STAGGER_BOOT_MODE} p_mbt=${PREFILL_MBT} d_mbt=${DECODE_MBT} p_mns=${PREFILL_MAX_SEQS} d_mns=${DECODE_MAX_SEQS} gmu=${GPU_MEMORY_UTILIZATION} max_len=${MAX_MODEL_LEN} quant=${QUANTIZATION:-auto} kvd=${KV_CACHE_DTYPE:-auto} dis_mtp=${DISABLE_MTP} spec_tok=${SPECULATIVE_TOKENS} rs_mode=${RS_MODE} sjf=${AUTO_SJF_PRIORITY} auto_rebind=${AUTO_REBIND} swing=${SWING_COUNT:-auto} mm_warm=${MM_WARMUP_PER_PREFILL} mm_order=${MM_PAYLOAD_ORDER}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 
@@ -350,7 +353,7 @@ if [ "$IS_PD_MODE" -eq 1 ]; then
   else
     RUST_FLAGS=(--routing-policy p_balanced --min-prefix-hash-bytes 512
       --auto-fanout-concentration "${AUTO_FANOUT_CONC:-0.40}" --auto-fanout-disarm "${AUTO_FANOUT_DISARM:-0.25}"
-      --prefill-affinity-max-slack "${PREFILL_AFFINITY_MAX_SLACK:-0}" --prefill-backup-depth 2
+      --prefill-affinity-max-slack "${PREFILL_AFFINITY_MAX_SLACK:-4}" --prefill-backup-depth 2
       --enable-dual-ledger-prefix --enable-adaptive-prefill-cost --link-backoff-secs 15)
     if [ "${AUTO_REBIND:-0}" = "1" ]; then
       SWING_N="${SWING_COUNT:-$SWING_DEF}"
@@ -410,13 +413,22 @@ PY
 )"
     fi
   fi
+  _EFF_CPD="${CCV2_CONCURRENCY_PER_DIE:-8}"
+  if [ -n "${CCV2_CONCURRENCY:-}" ] && [ "${CCV2_CONCURRENCY}" -gt 0 ] 2>/dev/null; then
+    _EFF_CONC="${CCV2_CONCURRENCY}"
+  else
+    _EFF_CONC=$(( _EFF_CPD * H800_NUM_DIES ))
+  fi
+  _DEF_REQS=$(( _EFF_CONC * 2 )); [ "$_DEF_REQS" -lt 64 ] && _DEF_REQS=64
+  _DEF_WARM=$(( _EFF_CONC / 2 )); [ "$_DEF_WARM" -lt 16 ] && _DEF_WARM=16
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model "$SERVED_MODEL" --stage-id "$RUN_ID"
     --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "$H800_HW_PROF" --num-dies "$H800_NUM_DIES"
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
-    --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-0}"
-    --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-8}"
-    --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-24}"
+    --requests "${CCV2_REQUESTS:-$_DEF_REQS}" --concurrency "${CCV2_CONCURRENCY:-0}"
+    --concurrency-per-die "${_EFF_CPD}"
+    --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-$_DEF_WARM}"
     --mm-warmup-per-prefill "${MM_WARMUP_PER_PREFILL}"
+    --mm-payload-order "${MM_PAYLOAD_ORDER}"
     --power-source gpu --chip-tag "H800" --gpu-indices "$GPU_IDS"
     --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
   if [ "$MODE" = "dp8" ]; then

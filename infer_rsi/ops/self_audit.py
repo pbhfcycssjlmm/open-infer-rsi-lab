@@ -347,6 +347,16 @@ def audit_tasktree_health(
         if not isinstance(node, dict):
             continue
         st = str(node.get("status", ""))
+        pid_ref = node.get("parent_id")
+        if pid_ref and st not in terminal:
+            pnode = nodes.get(str(pid_ref))
+            if isinstance(pnode, dict) and str(pnode.get("status", "")) in terminal:
+                findings.append(_finding(
+                    "should_fix",
+                    "TASKTREE_DONE_PARENT_ACTIVE_CHILD",
+                    f"Active child '{nid}' ({st}) is parented under terminal node '{pid_ref}' ({pnode.get('status')})",
+                    "Reparent the active child under an active parent branch so rollups stay accurate.",
+                ))
         handles = node.get("async_handles") or []
         live_running = 0
         unhealthy_running = 0
@@ -529,7 +539,12 @@ def evaluate_auto_trigger(
             reasons.append(f"inner loop stalled for {stalled_rounds} consecutive rounds (<1% Pareto gain)")
         if hours_since_last_audit >= 48.0:
             reasons.append(f"{hours_since_last_audit:.1f}h elapsed since last outer audit (>=48h)")
-        if rfc_delta_count > 0:
+        has_new_rfc = any(
+            f["code"] == "RFC_COMMENT_DELTAS"
+            and f"{f['severity']}:{f['code']}:{f['title']}" not in prev_keys
+            for f in findings
+        )
+        if rfc_delta_count > 0 and (not prev_keys or has_new_rfc or not any(f["code"] == "RFC_COMMENT_DELTAS" for f in findings)):
             reasons.append(f"{rfc_delta_count} upstream RFC comment delta(s) require synthesis")
     trigger = bool(reasons)
     return {

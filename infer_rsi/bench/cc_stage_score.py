@@ -96,16 +96,23 @@ def stream_openai_chat(
     req: cc.CompositeRequest,
     *,
     timeout_s: float = 180.0,
+    mm_payload_order: str = "text-first",
 ) -> dict[str, Any]:
     """Stream one OpenAI chat request, capturing exact TTFT, TPOT, usage, and text."""
+    if mm_payload_order not in ("text-first", "image-first"):
+        raise ValueError(f"Unsupported mm_payload_order={mm_payload_order!r}; expected 'text-first' or 'image-first'")
     content: Any = req.prompt
     if req.has_vision_frame:
         uri = cc.make_deterministic_png_data_uri(frame_idx=req.vision_frame_idx)
-        # Prefix hygiene: shared system text precedes dynamic vision frame so APC reuses text blocks.
-        content = [
-            {"type": "text", "text": req.prompt},
-            {"type": "image_url", "image_url": {"url": uri}},
-        ]
+        text_part = {"type": "text", "text": req.prompt}
+        img_part = {"type": "image_url", "image_url": {"url": uri}}
+        if mm_payload_order == "image-first":
+            # Image-first keeps vision placeholder near offset 0 so NixlConnector P-side block
+            # truncation never slices off a trailing image_url and breaks M-RoPE tail offsets.
+            content = [img_part, text_part]
+        else:
+            # Prefix hygiene: shared system text precedes dynamic vision frame so APC reuses text blocks.
+            content = [text_part, img_part]
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
@@ -725,9 +732,12 @@ def run_one_subdataset(
     timeout_s: float = 180.0,
     prefix_tag: str = "MEAS",
     shuffle_seed: int | None = None,
+    mm_payload_order: str = "text-first",
 ) -> dict[str, Any]:
     """Run one isolated sub-dataset: reset APC -> disjoint warmup -> measure -> reset APC."""
-    send_fn = sender or (lambda u, m, r: stream_openai_chat(u, m, r, timeout_s=timeout_s))
+    send_fn = sender or (
+        lambda u, m, r: stream_openai_chat(u, m, r, timeout_s=timeout_s, mm_payload_order=mm_payload_order)
+    )
     samples = power_samples if power_samples is not None else []
     apc_reset_pre = False
     apc_reset_post = False
@@ -1034,6 +1044,12 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="Optional direct Prefill/Both engine URL (repeatable) so every vision encoder die warms before Round 1",
     )
+    ap.add_argument(
+        "--mm-payload-order",
+        choices=("text-first", "image-first"),
+        default="text-first",
+        help="Multimodal content part ordering (default text-first; use image-first for NixlConnector P-side truncation parity)",
+    )
     ap.add_argument("--seed", type=int, default=20261225)
     ap.add_argument("--mooncake-trace", default="", help="Optional Mooncake FAST'25 JSONL trace path")
     ap.add_argument("--power-source", choices=("npu", "gpu", "none"), default="none")
@@ -1105,6 +1121,7 @@ def main(argv: list[str] | None = None) -> int:
                 power_samples=samples, power_sampler=sampler,
                 prefix_tag=f"MEAS-R{r_idx + 1}",
                 shuffle_seed=args.seed + r_idx * 1000 + s_idx * 97,
+                mm_payload_order=args.mm_payload_order,
             )
             rounds[sub.sub_id].append(res)
             raw_p = Path(args.archive_dir) / f"{args.stage_id}_{sub.sub_id}_r{r_idx + 1}.json"
@@ -1131,6 +1148,7 @@ def main(argv: list[str] | None = None) -> int:
     card["data_source"] = "MEASURED_REAL_STAGE"
     card["metadata"] = {
         "bench_version": "2.1",
+        "mm_payload_order": args.mm_payload_order,
         "mm_warmup_mode": mm_warmup_info["mm_warmup_mode"],
         "mm_warmup_per_prefill": mm_warmup_info["mm_warmup_per_prefill"],
         "mm_warmup_frames": mm_warmup_info["mm_warmup_frames"],
@@ -1161,6 +1179,7 @@ def main(argv: list[str] | None = None) -> int:
             "rounds": args.rounds, "warmup": args.warmup, "seed": args.seed,
             "power_source": args.power_source,
             "sampled_device_ids": sorted(dev_ids) if dev_ids else "ALL_VISIBLE",
+            "mm_payload_order": args.mm_payload_order,
             "mm_warmup_mode": mm_warmup_info["mm_warmup_mode"],
             "mm_warmup_per_prefill": mm_warmup_info["mm_warmup_per_prefill"],
             "mm_warmup_frames": mm_warmup_info["mm_warmup_frames"],
