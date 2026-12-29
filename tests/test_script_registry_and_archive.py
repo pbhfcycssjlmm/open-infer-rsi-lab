@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 class TestScriptRegistryAndArchive(unittest.TestCase):
     def test_all_registered_scripts_exist_and_gate9_clean(self) -> None:
         self.assertEqual(audit_unregistered_scripts(REPO_ROOT), [])
-        for sid in ("cc_bench_v1_1", "cc_fair_sweep", "reprofile_4regime", "a5_cc_ladder", "a3_cc_ladder"):
+        for sid in ("cc_bench_v1_1", "cc_fair_sweep", "reprofile_4regime", "a5_cc_ladder", "a3_cc_ladder", "h800_cc_ladder"):
             meta = verify_registered_script(sid, repo_root=REPO_ROOT)
             self.assertEqual(meta["status"], "active")
             self.assertTrue(meta["script_sha256"])

@@ -460,7 +460,7 @@ class TestCCStageScore(unittest.TestCase):
         import subprocess
 
         repo_root = Path(__file__).resolve().parents[1]
-        for fname in ("a3_cc_ladder.sh", "a5_cc_ladder.sh"):
+        for fname in ("a3_cc_ladder.sh", "a5_cc_ladder.sh", "h800_cc_ladder.sh"):
             fpath = repo_root / "infer_rsi" / "bench" / "runners" / fname
             src = fpath.read_text(encoding="utf-8")
             self.assertIn("MM_WARMUP_PER_PREFILL", src)
