@@ -23,6 +23,8 @@ Scoring philosophy (pure business dimensions, zero magic curves):
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
 from typing import Any
 
 SCORECARD_SCHEMA_VERSION = "2.4.0"
@@ -63,6 +65,69 @@ HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
     "atlas_a5_950dt_16die": (640.0, 2.40, 50.0),
     "nvidia_h800_141g_8die": (989.0, 3.35, 55.0),
 }
+
+
+def load_empirical_roofline_spec(
+    source: str | Path | dict[str, Any],
+) -> dict[str, dict[str, float]]:
+    """Load optional Empirical Roofline calibration JSON/dict keyed by hardware_profile.
+
+    Accepts either a single `empirical_roofline.py` report dict/file (containing
+    `hardware_profile`, `gemm_peak_tflops`, `hbm_stream_tb_s`) or a multi-hardware
+    mapping `{hardware_profile: {gemm_peak_tflops, hbm_stream_tb_s, ...}}`.
+    """
+    raw: Any = source
+    if isinstance(source, (str, Path)):
+        raw = json.loads(Path(source).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Empirical roofline source must be a dict or JSON object file.")
+
+    def _extract(entry: dict[str, Any]) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for key in (
+            "gemm_peak_tflops",
+            "moe_grouped_gemm_tflops",
+            "hbm_stream_tb_s",
+            "target_prefill_mfu_pct",
+        ):
+            val = entry.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and float(val) > 0.0:
+                out[key] = float(val)
+        return out
+
+    if "gemm_peak_tflops" in raw or "hbm_stream_tb_s" in raw:
+        hw = str(raw.get("hardware_profile") or "").strip()
+        if not hw:
+            raise ValueError("Single empirical roofline report must define non-empty 'hardware_profile'.")
+        return {hw: _extract(raw)}
+
+    specs: dict[str, dict[str, float]] = {}
+    for hw, val in raw.items():
+        if isinstance(val, dict):
+            parsed = _extract(val)
+            if parsed:
+                specs[str(hw)] = parsed
+    return specs
+
+
+def resolve_hw_roofline(
+    hardware_profile: str,
+    *,
+    empirical_roofline: dict[str, Any] | str | Path | None = None,
+) -> tuple[float, float, float]:
+    """Return `(tflops_per_die, hbm_bw_tb_s_per_die, target_prefill_mfu_pct)` with optional empirical override."""
+    tflops_die, bw_tb_s_die, target_mfu = HW_ROOFLINE_SPEC.get(hardware_profile, (0.0, 0.0, 45.0))
+    if empirical_roofline is None:
+        return tflops_die, bw_tb_s_die, target_mfu
+    specs = load_empirical_roofline_spec(empirical_roofline)
+    cal = specs.get(hardware_profile)
+    if not cal:
+        return tflops_die, bw_tb_s_die, target_mfu
+    return (
+        float(cal.get("gemm_peak_tflops", tflops_die)) if cal.get("gemm_peak_tflops", 0.0) > 0.0 else tflops_die,
+        float(cal.get("hbm_stream_tb_s", bw_tb_s_die)) if cal.get("hbm_stream_tb_s", 0.0) > 0.0 else bw_tb_s_die,
+        float(cal.get("target_prefill_mfu_pct", target_mfu)) if cal.get("target_prefill_mfu_pct", 0.0) > 0.0 else target_mfu,
+    )
 
 # Physical packaging: number of logical NPU/GPU dies per physical accelerator card.
 # Atlas A3 (910C) is a dual-die module (2 dies per physical card); A5 (950DT) and H800 are 1 die/card.
@@ -108,6 +173,7 @@ def compute_mfu_mbu(
     decode_active_params_b: float | None = None,
     active_weight_gb: float = 1.8,
     model_family: str = "",
+    empirical_roofline: dict[str, Any] | str | Path | None = None,
 ) -> dict[str, float]:
     """Compute Effective & Physical GEMM MFU (%), Decode HBM MBU (%), and roofline headroom (%).
 
@@ -124,7 +190,9 @@ def compute_mfu_mbu(
         decode_active_params_b = d_b
         active_weight_gb = w_gb
     d_active_b = active_params_b if decode_active_params_b is None else decode_active_params_b
-    tflops_die, bw_tb_s_die, target_mfu = HW_ROOFLINE_SPEC.get(hardware_profile, (0.0, 0.0, 45.0))
+    tflops_die, bw_tb_s_die, target_mfu = resolve_hw_roofline(
+        hardware_profile, empirical_roofline=empirical_roofline
+    )
     dies = max(int(num_dies), 1)
     if tflops_die <= 0.0:
         return {
@@ -153,7 +221,8 @@ def compute_mfu_mbu(
     mbu_gb_s = step_hz * active_weight_gb + (o_tok_s / d_denom) * 0.004
     peak_bw_gb_s = bw_tb_s_die * 1000.0
     mbu_pct = round(min(100.0, 100.0 * mbu_gb_s / max(peak_bw_gb_s, 1e-6)), 2) if step_hz > 0 else 0.0
-    headroom = round(max(0.0, target_mfu - phys_mfu_pct), 2)
+    headroom_base = pool_p_mfu if avg_p_dies > 0.1 else phys_mfu_pct
+    headroom = round(max(0.0, target_mfu - headroom_base), 2)
     return {
         "prefill_mfu_pct": mfu_pct,
         "physical_mfu_pct": phys_mfu_pct,

@@ -338,6 +338,27 @@
         "out"
       ],
       "sunset_condition": "Active Tier-4 black-box elasticity benchmark (dual-surge Wakeup scale-out, fast-jitter anti-thrash, and QoS 429 shedding)."
+    },
+    "empirical_roofline": {
+      "path": "infer_rsi/bench/empirical_roofline.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.empirical_roofline",
+      "category": "technical_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "hardware_profile",
+        "backend",
+        "device_index",
+        "dtype",
+        "warmup_iters",
+        "measure_iters",
+        "stream_sizes_mib",
+        "theoretical_tflops",
+        "theoretical_hbm_tb_s",
+        "dry_run",
+        "out"
+      ],
+      "sunset_condition": "Active cross-hardware single-die Empirical Roofline micro-benchmark (Dense BF16/FP16 GEMM + MoE grouped GEMM + HBM STREAM Copy/Triad) calibrating cc_scorecard MFU/MBU headroom."
     }
   }
 }

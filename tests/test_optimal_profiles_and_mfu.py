@@ -176,6 +176,10 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
         self.assertEqual(r_tidal["prefill_mfu_pct"], r["prefill_mfu_pct"])
         self.assertLess(r_tidal["physical_mfu_pct"], r_tidal["prefill_mfu_pct"])
         self.assertGreater(r_tidal["pool_prefill_mfu_pct"], r_tidal["physical_mfu_pct"])
+        self.assertEqual(
+            r_tidal["mfu_headroom_pct"],
+            round(max(0.0, 45.0 - r_tidal["pool_prefill_mfu_pct"]), 2),
+        )
 
     def test_cross_hw_efficiency_anomaly_catches_unexplained_gap(self) -> None:
         payload = {
