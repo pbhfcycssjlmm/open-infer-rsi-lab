@@ -157,6 +157,14 @@ pub struct Args {
     /// allow Decode to donate a swing die to Prefill even above `idle_ratio`.
     #[arg(long, default_value_t = 0.0)]
     pub auto_rebind_tpot_donor_ratio: f64,
+    /// Opt-in idle home-topology restoration target Prefill count (default None = off).
+    /// When total inflight requests & queues stay 0 for `--auto-rebind-idle-home-ticks`,
+    /// smoothly rebind a swing backend back toward this steady-state Prefill count.
+    #[arg(long)]
+    pub auto_rebind_idle_home_p: Option<usize>,
+    /// Consecutive zero-inflight ticks required before idle home-topology restoration triggers (default 6).
+    #[arg(long, default_value_t = 6)]
+    pub auto_rebind_idle_home_ticks: u64,
     /// Opt-in QoS admission shedding for `X-Priority: bulk|low` when mean active Prefill tokens exceed cap (0 = off).
     #[arg(long, default_value_t = 0)]
     pub admission_bulk_max_p_tokens: i64,
@@ -297,6 +305,8 @@ impl ResolvedConfig {
                 d_tpot_slo_ms: args.decode_tpot_slo_ms,
                 idle_ratio: args.auto_rebind_idle_ratio.clamp(0.05, 0.95),
                 tpot_donor_ratio: args.auto_rebind_tpot_donor_ratio.clamp(0.0, 0.85),
+                idle_home_p: args.auto_rebind_idle_home_p,
+                idle_home_ticks: args.auto_rebind_idle_home_ticks.max(1),
             },
         }
     }
@@ -397,6 +407,8 @@ mod tests {
         assert_eq!(cfg_b.d_hot_prefix_fanout_reqs, 0);
         assert_eq!(cfg_b.tidal.p2d_sustain_ticks, None);
         assert_eq!(cfg_b.tidal.p2d_cooldown_secs, None);
+        assert_eq!(cfg_b.tidal.idle_home_p, None);
+        assert_eq!(cfg_b.tidal.idle_home_ticks, 6);
 
         let c = Args::try_parse_from([
             "rsi-pd-router",
@@ -405,12 +417,16 @@ mod tests {
             "--auto-rebind-cooldown-secs", "4",
             "--auto-rebind-sustain-ticks-p2d", "6",
             "--auto-rebind-cooldown-secs-p2d", "8",
+            "--auto-rebind-idle-home-p", "5",
+            "--auto-rebind-idle-home-ticks", "8",
         ])
-        .expect("must parse opt-in asymmetric P->D hysteresis flags");
+        .expect("must parse opt-in asymmetric P->D hysteresis and idle home flags");
         let cfg_c = ResolvedConfig::from_args(&c);
         assert_eq!(cfg_c.tidal.sustain_ticks, 4);
         assert_eq!(cfg_c.tidal.cooldown_secs, 4);
         assert_eq!(cfg_c.tidal.p2d_sustain_ticks, Some(6));
         assert_eq!(cfg_c.tidal.p2d_cooldown_secs, Some(8));
+        assert_eq!(cfg_c.tidal.idle_home_p, Some(5));
+        assert_eq!(cfg_c.tidal.idle_home_ticks, 8);
     }
 }

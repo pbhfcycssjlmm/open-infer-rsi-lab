@@ -13,7 +13,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a5_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, os, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind","auto_rebind_sustain_p2d","auto_rebind_cooldown_p2d","kv_cache_layout"):
+for k in ("run_id","node_id","mode","img","va_tar","git_sha","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","poisson_qps","rebind_instance","rebind_port","rebind_from","rebind_to","cache_dir","out_dir","archive_dir","topology","use_opt","ec_cpu_bytes","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind","auto_rebind_sustain_p2d","auto_rebind_cooldown_p2d","auto_rebind_idle_home_p","auto_rebind_idle_home_ticks","kv_cache_layout"):
     env_k = k.upper()
     raw = s.get(k, None)
     v = str(raw) if (raw is not None and str(raw) != "") else os.environ.get(env_k, "")
@@ -100,7 +100,7 @@ elif [ -n "${PRESET:-}" ]; then
 fi
 EC_BYTES_EFF="${EC_CPU_BYTES:-0}"
 VFIRST_FALSE_EFF="${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-1}"
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} use_opt=${USE_OPT} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-16384} d_mbt=${DECODE_MBT:-8192} ngex=${ENABLE_NPUGRAPH_EX:-true} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} ec_bytes=${EC_BYTES_EFF} auto_rebind=${AUTO_REBIND:-0} swing=${SWING_COUNT:-3} d_reqs=${AUTO_REBIND_D_REQS:-36} ft=${AUTO_REBIND_SUSTAIN_TICKS:-8}/${AUTO_REBIND_COOLDOWN:-10} ft_p2d=${AUTO_REBIND_SUSTAIN_P2D:-same}/${AUTO_REBIND_COOLDOWN_P2D:-same} min_p=${AUTO_REBIND_MIN_P:-4} min_d=${AUTO_REBIND_MIN_D:-2} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} qsa_meta=${QSA_META_TRITON:-0} vfirst_f=${VFIRST_FALSE_EFF} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-2} dis_mtp=${DISABLE_MTP:-0}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} mode=${MODE} use_opt=${USE_OPT} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-16384} d_mbt=${DECODE_MBT:-8192} ngex=${ENABLE_NPUGRAPH_EX:-true} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} ec_bytes=${EC_BYTES_EFF} auto_rebind=${AUTO_REBIND:-0} swing=${SWING_COUNT:-3} d_reqs=${AUTO_REBIND_D_REQS:-36} ft=${AUTO_REBIND_SUSTAIN_TICKS:-8}/${AUTO_REBIND_COOLDOWN:-10} ft_p2d=${AUTO_REBIND_SUSTAIN_P2D:-same}/${AUTO_REBIND_COOLDOWN_P2D:-same} idle_home=${AUTO_REBIND_IDLE_HOME_P:-off}/${AUTO_REBIND_IDLE_HOME_TICKS:-6} min_p=${AUTO_REBIND_MIN_P:-4} min_d=${AUTO_REBIND_MIN_D:-2} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} qsa_meta=${QSA_META_TRITON:-0} vfirst_f=${VFIRST_FALSE_EFF} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-2} dis_mtp=${DISABLE_MTP:-0}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 
@@ -269,6 +269,8 @@ if [ "$MODE" = "pd_5p3d" ] || [ "$MODE" = "pd_6p2d" ] || [ "$MODE" = "pd_4p4d" ]
           --auto-rebind-p-overload-tokens 5000 --auto-rebind-d-overload-reqs "${AUTO_REBIND_D_REQS:-36}")
         [ -n "${AUTO_REBIND_SUSTAIN_P2D:-}" ] && RUST_FLAGS+=(--auto-rebind-sustain-ticks-p2d "${AUTO_REBIND_SUSTAIN_P2D}")
         [ -n "${AUTO_REBIND_COOLDOWN_P2D:-}" ] && RUST_FLAGS+=(--auto-rebind-cooldown-secs-p2d "${AUTO_REBIND_COOLDOWN_P2D}")
+        [ -n "${AUTO_REBIND_IDLE_HOME_P:-}" ] && RUST_FLAGS+=(--auto-rebind-idle-home-p "${AUTO_REBIND_IDLE_HOME_P}")
+        [ -n "${AUTO_REBIND_IDLE_HOME_TICKS:-}" ] && RUST_FLAGS+=(--auto-rebind-idle-home-ticks "${AUTO_REBIND_IDLE_HOME_TICKS}")
       fi
       if [ "${AUTO_SJF_PRIORITY:-0}" = "1" ]; then
         RUST_FLAGS+=(--auto-sjf-priority)

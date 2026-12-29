@@ -37,6 +37,8 @@ pub struct TidalConfig {
     pub d_tpot_slo_ms: f64,
     pub idle_ratio: f64,
     pub tpot_donor_ratio: f64,
+    pub idle_home_p: Option<usize>,
+    pub idle_home_ticks: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +55,7 @@ pub struct SlotSnap {
 pub struct PoolSnapshot {
     pub prefillers: Vec<SlotSnap>,
     pub decoders: Vec<SlotSnap>,
+    pub pending_queue_reqs: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,11 +73,13 @@ struct DrainingTarget {
     host: String,
     port: u16,
     started_epoch_s: u64,
+    is_idle_home: bool,
 }
 
 pub struct TidalTelemetry {
     pub p_to_d_rebinds: AtomicU64,
     pub d_to_p_rebinds: AtomicU64,
+    pub idle_home_rebinds: AtomicU64,
     pub drain_aborts: AtomicU64,
     pub last_rebind_epoch_s: AtomicU64,
     state_label: RwLock<&'static str>,
@@ -86,6 +91,7 @@ impl Default for TidalTelemetry {
         Self {
             p_to_d_rebinds: AtomicU64::new(0),
             d_to_p_rebinds: AtomicU64::new(0),
+            idle_home_rebinds: AtomicU64::new(0),
             drain_aborts: AtomicU64::new(0),
             last_rebind_epoch_s: AtomicU64::new(0),
             state_label: RwLock::new("idle"),
@@ -112,10 +118,13 @@ impl TidalTelemetry {
             "sustain_ticks": cfg.sustain_ticks,
             "p2d_sustain_ticks": cfg.p2d_sustain_ticks,
             "p2d_cooldown_secs": cfg.p2d_cooldown_secs,
+            "idle_home_p": cfg.idle_home_p,
+            "idle_home_ticks": cfg.idle_home_ticks,
             "state": *self.state_label.read(),
             "last_decision": *self.last_decision.read(),
             "p_to_d_rebinds": self.p_to_d_rebinds.load(Ordering::Relaxed),
             "d_to_p_rebinds": self.d_to_p_rebinds.load(Ordering::Relaxed),
+            "idle_home_rebinds": self.idle_home_rebinds.load(Ordering::Relaxed),
             "drain_aborts": self.drain_aborts.load(Ordering::Relaxed),
             "last_rebind_epoch_s": self.last_rebind_epoch_s.load(Ordering::Relaxed),
         })
@@ -131,6 +140,8 @@ pub struct TidalController {
     ema_drain_secs: f64,
     need_p_ticks: usize,
     need_d_ticks: usize,
+    idle_ticks: u64,
+    last_completed_idle_home: bool,
 }
 
 impl TidalController {
@@ -144,7 +155,13 @@ impl TidalController {
             ema_drain_secs: 0.0,
             need_p_ticks: 0,
             need_d_ticks: 0,
+            idle_ticks: 0,
+            last_completed_idle_home: false,
         }
+    }
+
+    pub fn last_completed_was_idle_home(&self) -> bool {
+        self.last_completed_idle_home
     }
 
     /// Optional drain-time dynamic cooldown multiplier (`max(cooldown, mult * EMA(T_drain))`; 0.0 = honor configured cooldown).
@@ -215,24 +232,32 @@ impl TidalController {
                 return TidalAction::Noop("target_gone");
             };
             if slot.active_reqs <= 0 {
-                let drain_s = now_s.saturating_sub(target.started_epoch_s) as f64;
-                self.ema_drain_secs = if self.ema_drain_secs <= 0.0 {
-                    drain_s
-                } else {
-                    0.5 * self.ema_drain_secs + 0.5 * drain_s
-                };
-                let new_dir = if target.to_role == "prefill" { "d_to_p" } else { "p_to_d" };
-                let since_last = now_s.saturating_sub(self.last_rebind_epoch_s);
-                if matches!(self.last_rebind_dir, Some(prev) if prev != new_dir) && since_last <= 15 {
-                    self.reversal_streak = self.reversal_streak.saturating_add(1).min(4);
-                } else {
+                if target.is_idle_home {
                     self.reversal_streak = 0;
+                    self.last_rebind_dir = None;
+                    self.last_completed_idle_home = true;
+                } else {
+                    let drain_s = now_s.saturating_sub(target.started_epoch_s) as f64;
+                    self.ema_drain_secs = if self.ema_drain_secs <= 0.0 {
+                        drain_s
+                    } else {
+                        0.5 * self.ema_drain_secs + 0.5 * drain_s
+                    };
+                    let new_dir = if target.to_role == "prefill" { "d_to_p" } else { "p_to_d" };
+                    let since_last = now_s.saturating_sub(self.last_rebind_epoch_s);
+                    if matches!(self.last_rebind_dir, Some(prev) if prev != new_dir) && since_last <= 15 {
+                        self.reversal_streak = self.reversal_streak.saturating_add(1).min(4);
+                    } else {
+                        self.reversal_streak = 0;
+                    }
+                    self.last_rebind_dir = Some(new_dir);
+                    self.last_completed_idle_home = false;
                 }
                 self.draining = None;
                 self.last_rebind_epoch_s = now_s;
-                self.last_rebind_dir = Some(new_dir);
                 self.need_p_ticks = 0;
                 self.need_d_ticks = 0;
+                self.idle_ticks = 0;
                 return TidalAction::CompleteRebind {
                     from_role: target.from_role,
                     to_role: target.to_role,
@@ -244,6 +269,7 @@ impl TidalController {
                 self.draining = None;
                 self.need_p_ticks = 0;
                 self.need_d_ticks = 0;
+                self.idle_ticks = 0;
                 return TidalAction::AbortDrain { role: target.from_role, host: target.host, port: target.port };
             }
             return TidalAction::Noop("draining_wait");
@@ -252,6 +278,7 @@ impl TidalController {
         if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(min_cd) {
             self.need_p_ticks = 0;
             self.need_d_ticks = 0;
+            self.idle_ticks = 0;
             return TidalAction::Noop("cooldown");
         }
         let p_live: Vec<&SlotSnap> = snap.prefillers.iter().filter(|s| s.state == SlotLifecycle::Live).collect();
@@ -259,7 +286,61 @@ impl TidalController {
         if p_live.is_empty() || d_live.is_empty() {
             self.need_p_ticks = 0;
             self.need_d_ticks = 0;
+            self.idle_ticks = 0;
             return TidalAction::Noop("empty_pool");
+        }
+        let total_inflight_reqs: i64 = snap
+            .prefillers
+            .iter()
+            .chain(snap.decoders.iter())
+            .map(|s| s.active_reqs.max(0))
+            .sum();
+        let total_active_tokens: i64 = snap
+            .prefillers
+            .iter()
+            .chain(snap.decoders.iter())
+            .map(|s| s.active_tokens.max(0))
+            .sum();
+        let is_pool_idle =
+            total_inflight_reqs == 0 && total_active_tokens == 0 && snap.pending_queue_reqs == 0;
+        if !is_pool_idle {
+            self.idle_ticks = 0;
+        } else if let Some(home_p) = self.cfg.idle_home_p {
+            let total_live = p_live.len() + d_live.len();
+            if home_p >= self.cfg.min_p
+                && home_p.saturating_add(self.cfg.min_d) <= total_live
+                && p_live.len() != home_p
+            {
+                self.need_p_ticks = 0;
+                self.need_d_ticks = 0;
+                self.idle_ticks = self.idle_ticks.saturating_add(1);
+                if self.idle_ticks < self.cfg.idle_home_ticks.max(1) {
+                    return TidalAction::Noop("idle_home_wait");
+                }
+                let (from_role, to_role, cand) = if p_live.len() > home_p {
+                    ("prefill", "decode", self.pick_lightest_swing(&snap.prefillers))
+                } else {
+                    ("decode", "prefill", self.pick_lightest_swing(&snap.decoders))
+                };
+                if let Some((host, port)) = cand {
+                    self.idle_ticks = 0;
+                    self.draining = Some(DrainingTarget {
+                        from_role,
+                        to_role,
+                        host: host.clone(),
+                        port,
+                        started_epoch_s: now_s,
+                        is_idle_home: true,
+                    });
+                    return TidalAction::StartDrain { from_role, to_role, host, port };
+                }
+                return TidalAction::Noop(if from_role == "prefill" {
+                    "no_eligible_p_swing"
+                } else {
+                    "no_eligible_d_swing"
+                });
+            }
+            self.idle_ticks = 0;
         }
         let p_mean_tok = p_live.iter().map(|s| s.active_tokens.max(0) as f64).sum::<f64>() / p_live.len() as f64;
         let d_mean_reqs = d_live.iter().map(|s| s.active_reqs.max(0) as f64).sum::<f64>() / d_live.len() as f64;
@@ -296,6 +377,7 @@ impl TidalController {
             if let Some((host, port)) = self.pick_lightest_swing(&snap.decoders) {
                 self.draining = Some(DrainingTarget {
                     from_role: "decode", to_role: "prefill", host: host.clone(), port, started_epoch_s: now_s,
+                    is_idle_home: false,
                 });
                 return TidalAction::StartDrain { from_role: "decode", to_role: "prefill", host, port };
             }
@@ -317,6 +399,7 @@ impl TidalController {
             if let Some((host, port)) = self.pick_lightest_swing(&snap.prefillers) {
                 self.draining = Some(DrainingTarget {
                     from_role: "prefill", to_role: "decode", host: host.clone(), port, started_epoch_s: now_s,
+                    is_idle_home: false,
                 });
                 return TidalAction::StartDrain { from_role: "prefill", to_role: "decode", host, port };
             }
@@ -352,7 +435,7 @@ pub fn spawn_tidal_controller(st: Arc<AppState>) {
     let interval = Duration::from_millis(st.cfg.tidal.interval_ms.max(200));
     let mut ctrl = TidalController::new(st.cfg.tidal.clone());
     eprintln!(
-        "[RSI_TIDAL] enabled interval_ms={} min_p={} min_d={} d2p={}/{} p2d={}/{} d_reqs={} p_tok={}",
+        "[RSI_TIDAL] enabled interval_ms={} min_p={} min_d={} d2p={}/{} p2d={}/{} idle_home={:?}/{} d_reqs={} p_tok={}",
         st.cfg.tidal.interval_ms,
         st.cfg.tidal.min_p,
         st.cfg.tidal.min_d,
@@ -360,6 +443,8 @@ pub fn spawn_tidal_controller(st: Arc<AppState>) {
         st.cfg.tidal.cooldown_secs,
         st.cfg.tidal.p2d_sustain_ticks.unwrap_or(st.cfg.tidal.sustain_ticks),
         st.cfg.tidal.p2d_cooldown_secs.unwrap_or(st.cfg.tidal.cooldown_secs),
+        st.cfg.tidal.idle_home_p,
+        st.cfg.tidal.idle_home_ticks,
         st.cfg.tidal.d_overload_reqs,
         st.cfg.tidal.p_overload_tokens,
     );
@@ -367,9 +452,17 @@ pub fn spawn_tidal_controller(st: Arc<AppState>) {
         let mut ticker = tokio::time::interval(interval);
         loop {
             ticker.tick().await;
+            let long_in = st.long_lane_inflight.load(Ordering::Relaxed);
+            let short_in = st.short_lane_inflight.load(Ordering::Relaxed);
+            let sem_in = st
+                .long_lane_sem
+                .as_ref()
+                .map(|s| st.cfg.long_request_max_inflight.saturating_sub(s.available_permits()))
+                .unwrap_or(0);
             let snap = PoolSnapshot {
                 prefillers: snapshot_pool(&st.p_pool),
                 decoders: snapshot_pool(&st.d_pool),
+                pending_queue_reqs: long_in.saturating_add(short_in).saturating_add(sem_in),
             };
             let now_s = now_epoch_s();
             match ctrl.evaluate_tick(&snap, now_s) {
@@ -398,9 +491,20 @@ pub fn spawn_tidal_controller(st: Arc<AppState>) {
                         } else {
                             st.tidal.d_to_p_rebinds.fetch_add(1, Ordering::Relaxed);
                         }
+                        let is_home = ctrl.last_completed_was_idle_home();
+                        if is_home {
+                            st.tidal.idle_home_rebinds.fetch_add(1, Ordering::Relaxed);
+                        }
                         st.tidal.last_rebind_epoch_s.store(now_s, Ordering::Relaxed);
-                        st.tidal.set_status("cooldown", "rebound_ok");
-                        eprintln!("[RSI_TIDAL] rebound {}:{} {}->{}", host, port, from_role, to_role);
+                        st.tidal.set_status("cooldown", if is_home { "idle_home_rebound_ok" } else { "rebound_ok" });
+                        eprintln!(
+                            "[RSI_TIDAL] rebound {}:{} {}->{}{}",
+                            host,
+                            port,
+                            from_role,
+                            to_role,
+                            if is_home { " (idle_home)" } else { "" }
+                        );
                     } else {
                         st.tidal.set_status("idle", "rebind_rejected");
                     }
@@ -440,6 +544,8 @@ mod tests {
             d_tpot_slo_ms: 25.0,
             idle_ratio: 0.35,
             tpot_donor_ratio: 0.0,
+            idle_home_p: None,
+            idle_home_ticks: 6,
         }
     }
 
@@ -460,6 +566,7 @@ mod tests {
         let snap = PoolSnapshot {
             prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
             decoders: vec![slot(22210, 1, 100, 10.0), slot(22211, 2, 200, 10.0), slot(22212, 0, 0, 10.0)],
+            ..Default::default()
         };
         assert_eq!(ctrl.evaluate_tick(&snap, 100), TidalAction::Noop("sustain_need_p"));
         // 22212 is lightest but NOT in swing_endpoints -> must pick eligible 22211!
@@ -491,6 +598,7 @@ mod tests {
         let snap = PoolSnapshot {
             prefillers: vec![slot(22110, 0, 1_000, 0.0), slot(22111, 1, 1_000, 0.0), slot(22112, 0, 1_000, 0.0)],
             decoders: vec![slot(22210, 10, 500, 24.0), slot(22211, 10, 500, 24.0)],
+            ..Default::default()
         };
         assert_eq!(ctrl.evaluate_tick(&snap, 200), TidalAction::Noop("sustain_need_d"));
         assert_eq!(
@@ -508,6 +616,7 @@ mod tests {
         let floor_snap = PoolSnapshot {
             prefillers: vec![slot(22110, 0, 0, 0.0), slot(22111, 0, 0, 0.0)],
             decoders: vec![slot(22210, 30, 500, 30.0), slot(22211, 30, 500, 30.0)],
+            ..Default::default()
         };
         assert_eq!(ctrl.evaluate_tick(&floor_snap, 230), TidalAction::Noop("balanced_or_both_busy"));
     }
@@ -518,6 +627,7 @@ mod tests {
         let both_busy = PoolSnapshot {
             prefillers: vec![slot(22110, 5, 18_000, 0.0), slot(22111, 5, 18_000, 0.0), slot(22112, 5, 18_000, 0.0)],
             decoders: vec![slot(22210, 25, 1000, 28.0), slot(22211, 25, 1000, 28.0), slot(22212, 25, 1000, 28.0)],
+            ..Default::default()
         };
         assert_eq!(ctrl.evaluate_tick(&both_busy, 300), TidalAction::Noop("balanced_or_both_busy"));
         assert_eq!(ctrl.evaluate_tick(&both_busy, 301), TidalAction::Noop("balanced_or_both_busy"));
@@ -532,10 +642,12 @@ mod tests {
         let p_heavy = PoolSnapshot {
             prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
             decoders: vec![slot(22210, 1, 100, 10.0), slot(22211, 0, 0, 10.0), slot(22212, 0, 0, 10.0)],
+            ..Default::default()
         };
         let d_heavy = PoolSnapshot {
             prefillers: vec![slot(22110, 0, 100, 0.0), slot(22111, 0, 100, 0.0), slot(22112, 0, 100, 0.0)],
             decoders: vec![slot(22210, 28, 500, 26.0), slot(22211, 28, 500, 26.0)],
+            ..Default::default()
         };
         // 1st shift: D->P at t=101 (Phase 1)
         assert!(matches!(ctrl.evaluate_tick(&p_heavy, 100), TidalAction::StartDrain { .. }));
@@ -567,6 +679,7 @@ mod tests {
                 slot(22210, 10, 100, 20.0), slot(22211, 10, 100, 20.0),
                 slot(22212, 10, 100, 20.0), slot(22213, 10, 100, 20.0),
             ],
+            ..Default::default()
         };
         assert!(matches!(ctrl.evaluate_tick(&snap_ok, 100), TidalAction::StartDrain { from_role: "decode", to_role: "prefill", .. }));
         // If TPOT is high (28ms > 25.2ms) OR projected load too high (18*3/2=27 > 20.4), must NOT donate!
@@ -574,11 +687,13 @@ mod tests {
         let snap_hot_tpot = PoolSnapshot {
             prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
             decoders: vec![slot(22210, 10, 100, 28.0), slot(22211, 10, 100, 28.0), slot(22212, 10, 100, 28.0)],
+            ..Default::default()
         };
         assert_eq!(ctrl2.evaluate_tick(&snap_hot_tpot, 100), TidalAction::Noop("balanced_or_both_busy"));
         let snap_proj_over = PoolSnapshot {
             prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
             decoders: vec![slot(22210, 18, 100, 20.0), slot(22211, 18, 100, 20.0), slot(22212, 18, 100, 20.0)],
+            ..Default::default()
         };
         assert_eq!(ctrl2.evaluate_tick(&snap_proj_over, 101), TidalAction::Noop("balanced_or_both_busy"));
     }
@@ -605,10 +720,12 @@ mod tests {
         let p_heavy = PoolSnapshot {
             prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
             decoders: vec![slot(22210, 1, 100, 10.0), slot(22211, 0, 0, 10.0), slot(22212, 0, 0, 10.0)],
+            ..Default::default()
         };
         let d_heavy = PoolSnapshot {
             prefillers: vec![slot(22110, 0, 100, 0.0), slot(22111, 0, 100, 0.0), slot(22112, 0, 100, 0.0)],
             decoders: vec![slot(22210, 28, 500, 26.0), slot(22211, 28, 500, 26.0)],
+            ..Default::default()
         };
         // D->P triggers on 4th consecutive tick
         for t in 100..103 {
@@ -625,5 +742,123 @@ mod tests {
             assert_eq!(ctrl.evaluate_tick(&d_heavy, t), TidalAction::Noop("sustain_need_d"));
         }
         assert!(matches!(ctrl.evaluate_tick(&d_heavy, 117), TidalAction::StartDrain { from_role: "prefill", to_role: "decode", .. }));
+    }
+
+    #[test]
+    fn test_idle_home_disabled_by_default_never_triggers() {
+        let mut cfg = mk_cfg();
+        cfg.min_p = 4;
+        cfg.min_d = 2;
+        cfg.swing_endpoints = vec![("127.0.0.1".into(), 22113), ("127.0.0.1".into(), 22114), ("127.0.0.1".into(), 22115)];
+        assert_eq!(cfg.idle_home_p, None);
+        let mut ctrl = TidalController::new(cfg);
+        let idle_6p2d = PoolSnapshot {
+            prefillers: (22110..22116).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            decoders: (22116..22118).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            pending_queue_reqs: 0,
+        };
+        for t in 100..112 {
+            assert_eq!(ctrl.evaluate_tick(&idle_6p2d, t), TidalAction::Noop("balanced_or_both_busy"));
+        }
+    }
+
+    #[test]
+    fn test_idle_home_restores_6p_to_5p_and_4p_to_5p_and_guards_bounds() {
+        let mut cfg = mk_cfg();
+        cfg.min_p = 4;
+        cfg.min_d = 2;
+        cfg.cooldown_secs = 4;
+        cfg.swing_endpoints = vec![("127.0.0.1".into(), 22113), ("127.0.0.1".into(), 22114), ("127.0.0.1".into(), 22115)];
+        cfg.idle_home_p = Some(5);
+        cfg.idle_home_ticks = 6;
+        let mut ctrl = TidalController::new(cfg.clone());
+        let idle_6p2d = PoolSnapshot {
+            prefillers: (22110..22116).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            decoders: (22116..22118).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            pending_queue_reqs: 0,
+        };
+        for t in 100..105 {
+            assert_eq!(ctrl.evaluate_tick(&idle_6p2d, t), TidalAction::Noop("idle_home_wait"));
+        }
+        assert_eq!(
+            ctrl.evaluate_tick(&idle_6p2d, 105),
+            TidalAction::StartDrain {
+                from_role: "prefill", to_role: "decode", host: "127.0.0.1".into(), port: 22113
+            }
+        );
+        let mut drained = idle_6p2d.clone();
+        drained.prefillers[3].state = SlotLifecycle::Draining;
+        assert_eq!(
+            ctrl.evaluate_tick(&drained, 106),
+            TidalAction::CompleteRebind {
+                from_role: "prefill", to_role: "decode", host: "127.0.0.1".into(), port: 22113
+            }
+        );
+        assert!(ctrl.last_completed_was_idle_home());
+
+        // Already at home 5P+3D after cooldown -> noop
+        let idle_5p3d = PoolSnapshot {
+            prefillers: (22110..22115).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            decoders: (22115..22118).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            pending_queue_reqs: 0,
+        };
+        assert_eq!(ctrl.evaluate_tick(&idle_5p3d, 115), TidalAction::Noop("balanced_or_both_busy"));
+
+        // At 4P+4D (< home_p=5) -> restores D->P after 6 idle ticks
+        let idle_4p4d = PoolSnapshot {
+            prefillers: (22110..22114).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            decoders: (22114..22118).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            pending_queue_reqs: 0,
+        };
+        for t in 120..125 {
+            assert_eq!(ctrl.evaluate_tick(&idle_4p4d, t), TidalAction::Noop("idle_home_wait"));
+        }
+        assert_eq!(
+            ctrl.evaluate_tick(&idle_4p4d, 125),
+            TidalAction::StartDrain {
+                from_role: "decode", to_role: "prefill", host: "127.0.0.1".into(), port: 22114
+            }
+        );
+
+        // Out-of-bounds home_p (e.g. 7 > total - min_d = 6) safely ignored
+        let mut oob = cfg;
+        oob.idle_home_p = Some(7);
+        let mut ctrl_oob = TidalController::new(oob);
+        assert_eq!(ctrl_oob.evaluate_tick(&idle_6p2d, 200), TidalAction::Noop("balanced_or_both_busy"));
+    }
+
+    #[test]
+    fn test_idle_home_never_triggers_when_inflight_or_queued() {
+        let mut cfg = mk_cfg();
+        cfg.min_p = 4;
+        cfg.min_d = 2;
+        cfg.swing_endpoints = vec![("127.0.0.1".into(), 22113), ("127.0.0.1".into(), 22114), ("127.0.0.1".into(), 22115)];
+        cfg.idle_home_p = Some(5);
+        cfg.idle_home_ticks = 6;
+        let mut ctrl = TidalController::new(cfg);
+        let idle_6p2d = PoolSnapshot {
+            prefillers: (22110..22116).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            decoders: (22116..22118).map(|p| slot(p, 0, 0, 0.0)).collect(),
+            pending_queue_reqs: 0,
+        };
+        for t in 100..105 {
+            assert_eq!(ctrl.evaluate_tick(&idle_6p2d, t), TidalAction::Noop("idle_home_wait"));
+        }
+        // Single active decode request on tick 5 resets idle streak to 0!
+        let mut busy_d = idle_6p2d.clone();
+        busy_d.decoders[0].active_reqs = 1;
+        assert_eq!(ctrl.evaluate_tick(&busy_d, 105), TidalAction::Noop("balanced_or_both_busy"));
+        // Queued request with 0 slot active_reqs also blocks & resets idle streak
+        let mut queued = idle_6p2d.clone();
+        queued.pending_queue_reqs = 1;
+        assert_eq!(ctrl.evaluate_tick(&queued, 106), TidalAction::Noop("balanced_or_both_busy"));
+        // Must wait full 6 fresh consecutive idle ticks again (107..111 wait, 112 triggers)
+        for t in 107..112 {
+            assert_eq!(ctrl.evaluate_tick(&idle_6p2d, t), TidalAction::Noop("idle_home_wait"));
+        }
+        assert!(matches!(
+            ctrl.evaluate_tick(&idle_6p2d, 112),
+            TidalAction::StartDrain { from_role: "prefill", to_role: "decode", .. }
+        ));
     }
 }
