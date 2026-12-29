@@ -194,6 +194,7 @@ class EmpiricalRooflineTest(unittest.TestCase):
 
         # Corrected HBM BW denominators: H800 141GB HBM3e = 4.80 TB/s, A5 STREAM lower bound = 3.12 TB/s
         self.assertEqual(HW_ROOFLINE_SPEC["nvidia_h800_141g_8die"][1], 4.80)
+        self.assertEqual(HW_ROOFLINE_SPEC["nvidia_h800_141gb_hbm3e_2p2d"], HW_ROOFLINE_SPEC["nvidia_h800_141g_8die"])
         self.assertEqual(HW_ROOFLINE_SPEC["atlas_a5_950dt_8die"][1], 3.12)
         self.assertEqual(HW_ROOFLINE_SPEC["atlas_a5_950dt_16die"][1], 3.12)
         self.assertEqual(HW_ROOFLINE_SPEC["atlas_a3_910c_8die"][1], 1.60)

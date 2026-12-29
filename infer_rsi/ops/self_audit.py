@@ -32,9 +32,9 @@ HW_PEAK_BF16_TFLOPS: dict[str, float] = {
 HW_PEAK_HBM_BW_TB_S: dict[str, float] = {
     "atlas_a3_910c_8die": 1.60,
     "atlas_a3_910c_16die": 1.60,
-    "atlas_a5_950dt_8die": 2.40,
-    "atlas_a5_950dt_16die": 2.40,
-    "nvidia_h800_141g_8die": 3.35,
+    "atlas_a5_950dt_8die": 3.12,   # measured single-die STREAM lower bound (3.1174 TB/s)
+    "atlas_a5_950dt_16die": 3.12,  # measured single-die STREAM lower bound (3.1174 TB/s)
+    "nvidia_h800_141g_8die": 4.80, # official 141GB HBM3e spec (empirical STREAM 4.2216 TB/s = 87.95%)
 }
 CROSS_HW_EFFICIENCY_ANOMALY_RATIO = 2.0
 

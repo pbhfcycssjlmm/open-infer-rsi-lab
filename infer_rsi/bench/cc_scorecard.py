@@ -85,6 +85,7 @@ EMPIRICAL_ROOFLINE_SPEC: dict[str, dict[str, float]] = {
     "atlas_a5_950dt_8die": _A5_950DT_EMPIRICAL,
     "atlas_a5_950dt_16die": _A5_950DT_EMPIRICAL,
     "nvidia_h800_141g_8die": _H800_141G_EMPIRICAL,
+    "nvidia_h800_141gb_hbm3e_2p2d": _H800_141G_EMPIRICAL,
 }
 
 # Physical per-die roofline specs: (bf16_tflops_per_die, hbm_bw_tb_s_per_die, target_prefill_mfu_pct)
@@ -100,6 +101,7 @@ HW_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
     "atlas_a5_950dt_8die": (640.0, 3.12, round(_A5_950DT_EMPIRICAL["moe_grouped_gemm_tflops"] / 640.0 * 100.0, 2)),
     "atlas_a5_950dt_16die": (640.0, 3.12, round(_A5_950DT_EMPIRICAL["moe_grouped_gemm_tflops"] / 640.0 * 100.0, 2)),
     "nvidia_h800_141g_8die": (989.0, 4.80, round(_H800_141G_EMPIRICAL["moe_grouped_gemm_tflops"] / 989.0 * 100.0, 2)),
+    "nvidia_h800_141gb_hbm3e_2p2d": (989.0, 4.80, round(_H800_141G_EMPIRICAL["moe_grouped_gemm_tflops"] / 989.0 * 100.0, 2)),
 }
 
 
@@ -197,6 +199,7 @@ HW_DIES_PER_CARD: dict[str, int] = {
     "atlas_a5_950dt_8die": 1,
     "atlas_a5_950dt_16die": 1,
     "nvidia_h800_141g_8die": 1,
+    "nvidia_h800_141gb_hbm3e_2p2d": 1,
 }
 
 

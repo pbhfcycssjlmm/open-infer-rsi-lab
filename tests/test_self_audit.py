@@ -429,8 +429,10 @@ class TestSelfAudit(unittest.TestCase):
         self.assertNotIn("archived_low", low_boards[0]["detail"])
         self.assertTrue(any(f["code"] == "NONZERO_ERRORS" and "old_baseline_4" in f["title"] for f in findings))
 
-        # 2. Dual-envelope (TFLOPS + HBM BW): H800 adv_multimodal (TFLOPS gap 2.16x, HBM BW gap 1.95x <= 2.0x)
-        #    must NOT false-positive, while genuine anomaly (>2.0x on BOTH envelopes) IS flagged.
+        # 2. Dual-envelope (TFLOPS + HBM BW): under corrected HBM BW denominators (A5=3.12, H800=4.80, A3=1.60),
+        #    a bandwidth-bound arm with TFLOPS gap > 2.0x but HBM-BW gap <= 2.0x (A3 adv_multimodal: TFLOPS 2.16x,
+        #    HBM-BW 1.88x) must NOT false-positive, while genuine >2.0x anomalies on BOTH envelopes (H800 adv_multimodal
+        #    2.16x/2.15x and A3 basic_short_chat 2.53x/2.21x) ARE flagged.
         payload_hw = {
             "loads": {
                 "all_hw": {
@@ -461,7 +463,7 @@ class TestSelfAudit(unittest.TestCase):
                             "total_errors": 0,
                             "confidence": "medium",
                             "subdatasets": [
-                                {"sub_id": "adv_multimodal", "measured": {"effective_goodput_qps": 40.0, "num_dies": 16}},
+                                {"sub_id": "adv_multimodal", "measured": {"effective_goodput_qps": 24.8, "num_dies": 16}},
                                 {"sub_id": "basic_short_chat", "measured": {"effective_goodput_qps": 24.99, "num_dies": 16}},
                             ],
                         },
@@ -470,10 +472,12 @@ class TestSelfAudit(unittest.TestCase):
             }
         }
         hw_findings = [f for f in audit_scorecard_payload(payload_hw, label="hw") if f["code"] == "HW_EFFICIENCY_ANOMALY"]
-        self.assertEqual(len(hw_findings), 1)
-        self.assertIn("atlas_a3_910c_16die", hw_findings[0]["title"])
-        self.assertIn("basic_short_chat", hw_findings[0]["title"])
-        self.assertIn("HBM-BW", hw_findings[0]["detail"])
+        self.assertEqual(len(hw_findings), 2)
+        titles = " | ".join(f["title"] for f in hw_findings)
+        self.assertIn("nvidia_h800_141g_8die 'adv_multimodal'", titles)
+        self.assertIn("atlas_a3_910c_16die 'basic_short_chat'", titles)
+        self.assertNotIn("atlas_a3_910c_16die 'adv_multimodal'", titles)
+        self.assertTrue(all("HBM-BW" in f["detail"] for f in hw_findings))
 
     def test_audit_tasktree_health_rearm_grace_window(self) -> None:
         import datetime as _dt
