@@ -135,6 +135,12 @@ pub struct Args {
     pub auto_rebind_cooldown_secs: u64,
     #[arg(long, default_value_t = 3)]
     pub auto_rebind_sustain_ticks: usize,
+    /// Opt-in P->D override for sustain ticks (asymmetric hysteresis; defaults to `--auto-rebind-sustain-ticks`).
+    #[arg(long)]
+    pub auto_rebind_sustain_ticks_p2d: Option<usize>,
+    /// Opt-in P->D override for cooldown seconds (asymmetric hysteresis; defaults to `--auto-rebind-cooldown-secs`).
+    #[arg(long)]
+    pub auto_rebind_cooldown_secs_p2d: Option<u64>,
     #[arg(long, default_value_t = 20)]
     pub auto_rebind_drain_timeout_secs: u64,
     /// Optional multiplier for drain-aware dynamic cooldown `max(cooldown, mult * EMA(T_drain))` (0.0 = off).
@@ -282,6 +288,8 @@ impl ResolvedConfig {
                 interval_ms: args.auto_rebind_interval_ms.max(200),
                 cooldown_secs: args.auto_rebind_cooldown_secs,
                 sustain_ticks: args.auto_rebind_sustain_ticks.max(1),
+                p2d_sustain_ticks: args.auto_rebind_sustain_ticks_p2d.map(|v| v.max(1)),
+                p2d_cooldown_secs: args.auto_rebind_cooldown_secs_p2d,
                 drain_timeout_secs: args.auto_rebind_drain_timeout_secs.max(1),
                 drain_cooldown_mult: args.auto_rebind_drain_cooldown_mult.max(0.0),
                 p_overload_tokens: args.auto_rebind_p_overload_tokens.max(1),
@@ -387,5 +395,22 @@ mod tests {
         let cfg_b = ResolvedConfig::from_args(&b);
         assert_eq!(cfg_b.p_hot_prefix_fanout_reqs, 1);
         assert_eq!(cfg_b.d_hot_prefix_fanout_reqs, 0);
+        assert_eq!(cfg_b.tidal.p2d_sustain_ticks, None);
+        assert_eq!(cfg_b.tidal.p2d_cooldown_secs, None);
+
+        let c = Args::try_parse_from([
+            "rsi-pd-router",
+            "--auto-rebind-enabled",
+            "--auto-rebind-sustain-ticks", "4",
+            "--auto-rebind-cooldown-secs", "4",
+            "--auto-rebind-sustain-ticks-p2d", "6",
+            "--auto-rebind-cooldown-secs-p2d", "8",
+        ])
+        .expect("must parse opt-in asymmetric P->D hysteresis flags");
+        let cfg_c = ResolvedConfig::from_args(&c);
+        assert_eq!(cfg_c.tidal.sustain_ticks, 4);
+        assert_eq!(cfg_c.tidal.cooldown_secs, 4);
+        assert_eq!(cfg_c.tidal.p2d_sustain_ticks, Some(6));
+        assert_eq!(cfg_c.tidal.p2d_cooldown_secs, Some(8));
     }
 }

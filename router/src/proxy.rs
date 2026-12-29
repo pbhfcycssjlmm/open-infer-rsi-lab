@@ -294,6 +294,18 @@ pub fn mask_excluding_slot(live: SlotMask, failed_slot: usize) -> Option<SlotMas
     if m.any() { Some(m) } else { None }
 }
 
+/// Transient transport errors safe for one-shot failover before any response headers are sent.
+/// Real timeouts (`err.is_timeout()`) are NEVER retried so hangs are never masked.
+pub fn is_retryable_upstream_error(err: &reqwest::Error) -> bool {
+    !err.is_timeout() && (err.is_connect() || err.is_request() || err.is_body())
+}
+
+/// Only transient gateway/unavailable statuses (502/503) before client headers are sent may retry.
+/// Never retries 4xx client errors or 500 engine exceptions.
+pub fn is_retryable_upstream_status(status: StatusCode) -> bool {
+    matches!(status, StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE)
+}
+
 pub async fn handle_chat(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     handle_pd_inference(st, "/v1/chat/completions", headers, body).await
 }
@@ -513,29 +525,60 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
 
     let lane_tag = if is_long_lane { "long" } else { "short" };
     let t_p = Instant::now();
-    let p_resp = match st
-        .client
-        .post(format!("{}{}", p_node.base_url, route))
-        .header("X-Request-Id", &req_id)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(p_body_bytes.clone())
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(_) => {
+    let p_first_attempt = async {
+        match st
+            .client
+            .post(format!("{}{}", p_node.base_url, route))
+            .header("X-Request-Id", &req_id)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(p_body_bytes.clone())
+            .send()
+            .await
+        {
+            Ok(r) => {
+                let status = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+                if is_retryable_upstream_status(status) {
+                    Err((true, true, format!("http_{}", status.as_u16())))
+                } else {
+                    match r.bytes().await {
+                        Ok(b) => Ok((status, b)),
+                        Err(e) => Err((is_retryable_upstream_error(&e), e.is_connect(), format!("read_err:{e}"))),
+                    }
+                }
+            }
+            Err(e) => Err((is_retryable_upstream_error(&e), e.is_connect(), format!("send_err:{e}"))),
+        }
+    }
+    .await;
+    let (p_status, p_bytes) = match p_first_attempt {
+        Ok(ok) => ok,
+        Err((can_retry, is_connect_or_5xx, reason)) => {
             let failed_slot = p_node.slot_id;
-            st.p_pool.mark_link_backoff(failed_slot, st.cfg.link_backoff_secs.max(5));
+            let failed_port = p_node.port;
+            if is_connect_or_5xx {
+                st.p_pool.mark_link_backoff(failed_slot, st.cfg.link_backoff_secs.max(5));
+            }
+            if !can_retry {
+                eprintln!("[RSI_RS_PROXY] prefill_failed id={req_id} p_port={failed_port} retryable=false reason={reason}");
+                return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
+            }
             drop(_p_guard);
             let live_base = st.p_pool.healthy_mask(p_lane_mask, true).unwrap_or_else(|| st.p_pool.core.snapshot_live_mask());
             let retry_sel = mask_excluding_slot(live_base, failed_slot as usize)
-                .and_then(|m| st.p_pool.select_least_tokens_masked(est_tokens, est_tokens, Some(m)));
+                .and_then(|m| st.p_pool.select_least_tokens_masked(est_tokens, est_tokens, Some(m)))
+                .or_else(|| {
+                    if !is_connect_or_5xx {
+                        st.p_pool.select_least_tokens_masked(est_tokens, est_tokens, Some(live_base))
+                    } else {
+                        None
+                    }
+                });
             let Some((retry_node, retry_guard)) = retry_sel else {
-                if st.cfg.timing_log {
-                    eprintln!("[RSI_RS_PROXY] id={req_id} p_port={} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={failed_slot}", p_node.port, t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0);
-                }
+                eprintln!("[RSI_RS_PROXY] prefill_failed id={req_id} p_port={failed_port} no_fallback=true reason={reason}");
                 return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
             };
+            st.p_pool.transient_retries.fetch_add(1, Ordering::Relaxed);
+            eprintln!("[RSI_RS_PROXY] prefill_retry id={req_id} from_port={failed_port} to_port={} reason={reason}", retry_node.port);
             p_node = retry_node;
             _p_guard = retry_guard;
             match st
@@ -547,23 +590,26 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
                 .send()
                 .await
             {
-                Ok(r) => r,
-                Err(_) => {
-                    st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs.max(5));
-                    if st.cfg.timing_log {
-                        eprintln!("[RSI_RS_PROXY] id={req_id} p_port={} d_port=0 p_status=502 d_status=0 p_ms={:.2} d_ttft_ms=0.00 total_ms={:.2} strip=false lane={lane_tag} slot={} retry_failed=true", p_node.port, t_p.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, p_node.slot_id);
+                Ok(r) => {
+                    let st_code = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+                    match r.bytes().await {
+                        Ok(b) => (st_code, b),
+                        Err(e) => {
+                            st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs.max(5));
+                            eprintln!("[RSI_RS_PROXY] prefill_failed id={req_id} p_port={} retry_read_err={e}", p_node.port);
+                            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_read_failed"}))).into_response();
+                        }
                     }
+                }
+                Err(e) => {
+                    st.p_pool.mark_link_backoff(p_node.slot_id, st.cfg.link_backoff_secs.max(5));
+                    eprintln!("[RSI_RS_PROXY] prefill_failed id={req_id} p_port={} retry_failed=true err={e}", p_node.port);
                     return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_failed"}))).into_response();
                 }
             }
         }
     };
     let p_port = p_node.port;
-    let p_status = StatusCode::from_u16(p_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-    let p_bytes = match p_resp.bytes().await {
-        Ok(b) => b,
-        Err(_) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": "prefill_read_failed"}))).into_response(),
-    };
     let p_ms = t_p.elapsed().as_secs_f64() * 1000.0;
     drop(_p_guard);
     drop(_long_lane_guard);
@@ -632,6 +678,16 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
         None
     };
 
+    let d_body_bytes = match serde_json::to_vec(&orig) {
+        Ok(b) => Bytes::from(b),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "decode_serialize_failed"}))).into_response(),
+    };
+    // Avoid self-KV-pull if p_node just finished draining and rebound into d_pool mid-request.
+    let d_non_self_mask = st
+        .d_pool
+        .slot_id_for_endpoint(&p_node.host, p_node.port)
+        .and_then(|sid| mask_excluding_slot(st.d_pool.core.snapshot_live_mask(), sid as usize));
+
     let d_sel = if let (true, Some(h)) = (use_d_aff, prefix_hash) {
         let d_opt = SelectOptions {
             max_slack: st.cfg.d_affinity_max_slack,
@@ -646,37 +702,88 @@ async fn handle_pd_inference(st: Arc<AppState>, route: &'static str, headers: He
             fresh_pod_token_threshold: st.cfg.d_fresh_pod_tokens,
             cold_est_tokens: est_tokens,
             hot_prefix_fanout_reqs: st.cfg.d_hot_prefix_fanout_reqs,
-            allowed_mask: st.d_pool.healthy_mask(None, st.cfg.link_backoff_secs > 0),
+            allowed_mask: st.d_pool.healthy_mask(d_non_self_mask, st.cfg.link_backoff_secs > 0),
             ..Default::default()
         };
         st.d_pool.select_prefix_affinity(h, est_tokens, est_tokens, &d_opt)
     } else {
-        let d_mask = st.d_pool.healthy_mask(None, st.cfg.link_backoff_secs > 0);
+        let d_mask = st.d_pool.healthy_mask(d_non_self_mask, st.cfg.link_backoff_secs > 0);
         st.d_pool.select_least_tokens_masked(est_tokens, est_tokens, d_mask)
     };
-    let Some((d_node, d_guard)) = d_sel else {
+    let Some((mut d_node, mut d_guard)) = d_sel else {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "no_live_decode"}))).into_response();
     };
 
-    let d_port = d_node.port;
     let t_d = Instant::now();
-    let d_resp = match st
+    let d_first_attempt = match st
         .client
         .post(format!("{}{}", d_node.base_url, route))
         .header("X-Request-Id", &req_id)
-        .json(&orig)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(d_body_bytes.clone())
         .send()
         .await
     {
-        Ok(r) => r,
-        Err(_) => {
-            st.d_pool.mark_link_backoff(d_node.slot_id, st.cfg.link_backoff_secs);
-            if st.cfg.timing_log {
-                eprintln!("[RSI_RS_PROXY] id={req_id} p_port={p_port} d_port={d_port} p_status={} d_status=502 p_ms={p_ms:.2} d_ttft_ms={:.2} total_ms={:.2} strip={stripped_d} lane={lane_tag} slot={}", p_status.as_u16(), t_d.elapsed().as_secs_f64() * 1000.0, t_total.elapsed().as_secs_f64() * 1000.0, d_node.slot_id);
+        Ok(r) => {
+            let st_code = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            if is_retryable_upstream_status(st_code) {
+                Err((true, true, format!("http_{}", st_code.as_u16())))
+            } else {
+                Ok(r)
             }
-            return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response();
+        }
+        Err(e) => Err((is_retryable_upstream_error(&e), e.is_connect(), format!("send_err:{e}"))),
+    };
+    let d_resp = match d_first_attempt {
+        Ok(r) => r,
+        Err((can_retry, is_connect_or_5xx, reason)) => {
+            let failed_slot = d_node.slot_id;
+            let failed_port = d_node.port;
+            if is_connect_or_5xx {
+                st.d_pool.mark_link_backoff(failed_slot, st.cfg.link_backoff_secs.max(5));
+            }
+            if !can_retry {
+                eprintln!("[RSI_RS_PROXY] decode_failed id={req_id} p_port={p_port} d_port={failed_port} retryable=false reason={reason}");
+                return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response();
+            }
+            drop(d_guard);
+            let live_base = st.d_pool.healthy_mask(d_non_self_mask, true).unwrap_or_else(|| st.d_pool.core.snapshot_live_mask());
+            let retry_sel = mask_excluding_slot(live_base, failed_slot as usize)
+                .and_then(|m| st.d_pool.select_least_tokens_masked(est_tokens, est_tokens, Some(m)))
+                .or_else(|| {
+                    if !is_connect_or_5xx {
+                        st.d_pool.select_least_tokens_masked(est_tokens, est_tokens, Some(live_base))
+                    } else {
+                        None
+                    }
+                });
+            let Some((retry_node, retry_guard)) = retry_sel else {
+                eprintln!("[RSI_RS_PROXY] decode_failed id={req_id} p_port={p_port} d_port={failed_port} no_fallback=true reason={reason}");
+                return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response();
+            };
+            st.d_pool.transient_retries.fetch_add(1, Ordering::Relaxed);
+            eprintln!("[RSI_RS_PROXY] decode_retry id={req_id} p_port={p_port} from_port={failed_port} to_port={} reason={reason}", retry_node.port);
+            d_node = retry_node;
+            d_guard = retry_guard;
+            match st
+                .client
+                .post(format!("{}{}", d_node.base_url, route))
+                .header("X-Request-Id", &req_id)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(d_body_bytes)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    st.d_pool.mark_link_backoff(d_node.slot_id, st.cfg.link_backoff_secs.max(5));
+                    eprintln!("[RSI_RS_PROXY] decode_failed id={req_id} p_port={p_port} d_port={} retry_failed=true err={e}", d_node.port);
+                    return (StatusCode::BAD_GATEWAY, Json(json!({"error": "decode_failed"}))).into_response();
+                }
+            }
         }
     };
+    let d_port = d_node.port;
     let d_status = StatusCode::from_u16(d_resp.status().as_u16()).unwrap_or(StatusCode::OK);
     if d_status.is_server_error() {
         st.d_pool.mark_link_backoff(d_node.slot_id, st.cfg.link_backoff_secs);
@@ -938,5 +1045,68 @@ mod tests {
         assert!(sse.contains("\"finish_reason\":\"stop\""));
         assert!(sse.contains("\"prompt_tokens\":486"));
         assert!(sse.ends_with("data: [DONE]\n\n"));
+        assert!(is_retryable_upstream_status(StatusCode::BAD_GATEWAY));
+        assert!(is_retryable_upstream_status(StatusCode::SERVICE_UNAVAILABLE));
+        assert!(!is_retryable_upstream_status(StatusCode::INTERNAL_SERVER_ERROR));
+        assert!(!is_retryable_upstream_status(StatusCode::BAD_REQUEST));
+    }
+
+    async fn spawn_mock_http(status_line: &'static str, body: &'static str, close_immediately: bool) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { break };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = sock.read(&mut buf).await;
+                    if !close_immediately {
+                        let resp = format!(
+                            "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                    }
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn test_decode_transient_502_and_reset_failover_without_masking_500() {
+        use crate::pool::BackendPool;
+        use http_body_util::BodyExt;
+
+        let p_ok_body = r#"{"id":"p1","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"length"}],"kv_transfer_params":{"remote_engine_id":"e0","remote_block_ids":[1]}}"#;
+        let d_ok_body = r#"{"id":"d1","choices":[{"index":0,"message":{"role":"assistant","content":"hello world"},"finish_reason":"stop"}]}"#;
+        let p_port = spawn_mock_http("200 OK", p_ok_body, false).await;
+        let d_reset_port = spawn_mock_http("502 Bad Gateway", "", true).await;
+        let d_ok_port = spawn_mock_http("200 OK", d_ok_body, false).await;
+
+        let mut st = make_test_state();
+        st.p_pool = Arc::new(BackendPool::new(&[("127.0.0.1".into(), p_port)]));
+        st.d_pool = Arc::new(BackendPool::new(&[("127.0.0.1".into(), d_reset_port), ("127.0.0.1".into(), d_ok_port)]));
+        let st = Arc::new(st);
+
+        // First slot (d_reset_port) drops TCP connection (stale keep-alive / drain window) -> retries onto d_ok_port!
+        let req_body = Bytes::from_static(br#"{"model":"qwen4","stream":false,"messages":[{"role":"user","content":"ping"}]}"#);
+        let resp = handle_pd_inference(Arc::clone(&st), "/v1/chat/completions", HeaderMap::new(), req_body.clone()).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert!(std::str::from_utf8(&body).unwrap().contains("hello world"));
+        assert_eq!(st.d_pool.transient_retries.load(Ordering::Relaxed), 1);
+
+        // Real 500 engine crash must NOT be retried or masked!
+        let d_500_port = spawn_mock_http("500 Internal Server Error", r#"{"error":"engine_oom"}"#, false).await;
+        let mut st500 = make_test_state();
+        st500.p_pool = Arc::new(BackendPool::new(&[("127.0.0.1".into(), p_port)]));
+        st500.d_pool = Arc::new(BackendPool::new(&[("127.0.0.1".into(), d_500_port), ("127.0.0.1".into(), d_ok_port)]));
+        let st500 = Arc::new(st500);
+        let resp500 = handle_pd_inference(Arc::clone(&st500), "/v1/chat/completions", HeaderMap::new(), req_body).await;
+        assert_eq!(resp500.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(st500.d_pool.transient_retries.load(Ordering::Relaxed), 0);
     }
 }

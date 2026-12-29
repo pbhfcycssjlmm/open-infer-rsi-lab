@@ -26,6 +26,7 @@ pub struct BackendPool {
     backoff_until_s: Vec<AtomicU64>,
     pub link_backoff_events: AtomicU64,
     pub stall_timeouts: AtomicU64,
+    pub transient_retries: AtomicU64,
 }
 
 pub struct InflightGuard {
@@ -50,6 +51,7 @@ impl BackendPool {
             backoff_until_s: (0..MAX_SLOTS).map(|_| AtomicU64::new(0)).collect(),
             link_backoff_events: AtomicU64::new(0),
             stall_timeouts: AtomicU64::new(0),
+            transient_retries: AtomicU64::new(0),
         };
         for (h, p) in endpoints {
             pool.add_backend(h.clone(), *p);
@@ -182,6 +184,16 @@ impl BackendPool {
                 let st = SlotLifecycle::from_u8(m.state.load(Ordering::Relaxed));
                 let inflight = m.active_reqs.load(Ordering::Relaxed);
                 return Some((n.slot_id, st, inflight));
+            }
+        }
+        None
+    }
+
+    pub fn slot_id_for_endpoint(&self, host: &str, port: u16) -> Option<u16> {
+        let slots = self.slots.read();
+        for n in slots.iter().flatten() {
+            if n.host == host && n.port == port {
+                return Some(n.slot_id);
             }
         }
         None

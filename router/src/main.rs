@@ -40,6 +40,7 @@ async fn main() {
     let cfg = ResolvedConfig::from_args(&args);
     let client = reqwest::Client::builder()
         .pool_max_idle_per_host(256)
+        .pool_idle_timeout(Duration::from_secs(3))
         .tcp_nodelay(true)
         .timeout(Duration::from_secs(600))
         .build()

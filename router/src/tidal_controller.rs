@@ -28,6 +28,8 @@ pub struct TidalConfig {
     pub interval_ms: u64,
     pub cooldown_secs: u64,
     pub sustain_ticks: usize,
+    pub p2d_sustain_ticks: Option<usize>,
+    pub p2d_cooldown_secs: Option<u64>,
     pub drain_timeout_secs: u64,
     pub drain_cooldown_mult: f64,
     pub p_overload_tokens: i64,
@@ -108,6 +110,8 @@ impl TidalTelemetry {
             "interval_ms": cfg.interval_ms,
             "cooldown_secs": cfg.cooldown_secs,
             "sustain_ticks": cfg.sustain_ticks,
+            "p2d_sustain_ticks": cfg.p2d_sustain_ticks,
+            "p2d_cooldown_secs": cfg.p2d_cooldown_secs,
             "state": *self.state_label.read(),
             "last_decision": *self.last_decision.read(),
             "p_to_d_rebinds": self.p_to_d_rebinds.load(Ordering::Relaxed),
@@ -153,11 +157,32 @@ impl TidalController {
         self.cfg.cooldown_secs.max(dyn_cd)
     }
 
+    pub fn effective_sustain_for_dir(&self, next_dir: &'static str) -> usize {
+        if next_dir == "p_to_d" {
+            self.cfg.p2d_sustain_ticks.unwrap_or(self.cfg.sustain_ticks).max(1)
+        } else {
+            self.cfg.sustain_ticks.max(1)
+        }
+    }
+
+    fn base_cooldown_for_dir(&self, next_dir: &'static str) -> u64 {
+        if next_dir != "p_to_d" {
+            return self.effective_cooldown_secs();
+        }
+        let cfg_cd = self.cfg.p2d_cooldown_secs.unwrap_or(self.cfg.cooldown_secs);
+        let dyn_cd = if self.cfg.drain_cooldown_mult > 0.0 {
+            (self.cfg.drain_cooldown_mult * self.ema_drain_secs).ceil() as u64
+        } else {
+            0
+        };
+        cfg_cd.max(dyn_cd)
+    }
+
     /// Anti-ping-pong hysteresis: a genuine 3-phase tidal wave (e.g. D->P -> P->D -> D->P)
-    /// uses normal `effective_cooldown_secs()`, while sustained rapid back-and-forth chatter
+    /// uses directional base cooldown, while sustained rapid back-and-forth chatter
     /// (`reversal_streak >= 2` within <=15s windows) escalates (`2x`, min 24s) to kill ping-pong.
     pub fn effective_cooldown_for_dir(&self, next_dir: &'static str) -> u64 {
-        let base = self.effective_cooldown_secs();
+        let base = self.base_cooldown_for_dir(next_dir);
         match self.last_rebind_dir {
             Some(prev) if prev != next_dir && self.reversal_streak >= 2 => base.saturating_mul(2).max(24),
             _ => base,
@@ -223,7 +248,8 @@ impl TidalController {
             }
             return TidalAction::Noop("draining_wait");
         }
-        if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_secs()) {
+        let min_cd = self.base_cooldown_for_dir("d_to_p").min(self.base_cooldown_for_dir("p_to_d"));
+        if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(min_cd) {
             self.need_p_ticks = 0;
             self.need_d_ticks = 0;
             return TidalAction::Noop("cooldown");
@@ -255,16 +281,16 @@ impl TidalController {
         let d_can_donate = d_idle || (d_tpot_headroom && !d_over);
 
         if p_over && d_can_donate && d_live.len() > self.cfg.min_d {
-            if self.last_rebind_epoch_s > 0
-                && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_for_dir("d_to_p"))
-            {
+            let base_cd = self.base_cooldown_for_dir("d_to_p");
+            let eff_cd = self.effective_cooldown_for_dir("d_to_p");
+            if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(eff_cd) {
                 self.need_p_ticks = 0;
                 self.need_d_ticks = 0;
-                return TidalAction::Noop("reverse_cooldown");
+                return TidalAction::Noop(if eff_cd > base_cd { "reverse_cooldown" } else { "cooldown" });
             }
             self.need_p_ticks += 1;
             self.need_d_ticks = 0;
-            if self.need_p_ticks < self.cfg.sustain_ticks.max(1) {
+            if self.need_p_ticks < self.effective_sustain_for_dir("d_to_p") {
                 return TidalAction::Noop("sustain_need_p");
             }
             if let Some((host, port)) = self.pick_lightest_swing(&snap.decoders) {
@@ -276,16 +302,16 @@ impl TidalController {
             return TidalAction::Noop("no_eligible_d_swing");
         }
         if d_over && p_idle && p_live.len() > self.cfg.min_p {
-            if self.last_rebind_epoch_s > 0
-                && now_s < self.last_rebind_epoch_s.saturating_add(self.effective_cooldown_for_dir("p_to_d"))
-            {
+            let base_cd = self.base_cooldown_for_dir("p_to_d");
+            let eff_cd = self.effective_cooldown_for_dir("p_to_d");
+            if self.last_rebind_epoch_s > 0 && now_s < self.last_rebind_epoch_s.saturating_add(eff_cd) {
                 self.need_p_ticks = 0;
                 self.need_d_ticks = 0;
-                return TidalAction::Noop("reverse_cooldown");
+                return TidalAction::Noop(if eff_cd > base_cd { "reverse_cooldown" } else { "cooldown" });
             }
             self.need_d_ticks += 1;
             self.need_p_ticks = 0;
-            if self.need_d_ticks < self.cfg.sustain_ticks.max(1) {
+            if self.need_d_ticks < self.effective_sustain_for_dir("p_to_d") {
                 return TidalAction::Noop("sustain_need_d");
             }
             if let Some((host, port)) = self.pick_lightest_swing(&snap.prefillers) {
@@ -325,6 +351,18 @@ pub fn spawn_tidal_controller(st: Arc<AppState>) {
     }
     let interval = Duration::from_millis(st.cfg.tidal.interval_ms.max(200));
     let mut ctrl = TidalController::new(st.cfg.tidal.clone());
+    eprintln!(
+        "[RSI_TIDAL] enabled interval_ms={} min_p={} min_d={} d2p={}/{} p2d={}/{} d_reqs={} p_tok={}",
+        st.cfg.tidal.interval_ms,
+        st.cfg.tidal.min_p,
+        st.cfg.tidal.min_d,
+        st.cfg.tidal.sustain_ticks,
+        st.cfg.tidal.cooldown_secs,
+        st.cfg.tidal.p2d_sustain_ticks.unwrap_or(st.cfg.tidal.sustain_ticks),
+        st.cfg.tidal.p2d_cooldown_secs.unwrap_or(st.cfg.tidal.cooldown_secs),
+        st.cfg.tidal.d_overload_reqs,
+        st.cfg.tidal.p_overload_tokens,
+    );
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(interval);
         loop {
@@ -393,6 +431,8 @@ mod tests {
             interval_ms: 1000,
             cooldown_secs: 15,
             sustain_ticks: 2,
+            p2d_sustain_ticks: None,
+            p2d_cooldown_secs: None,
             drain_timeout_secs: 20,
             drain_cooldown_mult: 0.0,
             p_overload_tokens: 10_000,
@@ -541,5 +581,49 @@ mod tests {
             decoders: vec![slot(22210, 18, 100, 20.0), slot(22211, 18, 100, 20.0), slot(22212, 18, 100, 20.0)],
         };
         assert_eq!(ctrl2.evaluate_tick(&snap_proj_over, 101), TidalAction::Noop("balanced_or_both_busy"));
+    }
+
+    #[test]
+    fn test_asymmetric_hysteresis_fast_d2p_slow_p2d_and_symmetric_fallback() {
+        // 1. Symmetric fallback when p2d_* fields are None
+        let mut sym = mk_cfg();
+        sym.sustain_ticks = 4;
+        sym.cooldown_secs = 4;
+        let ctrl_sym = TidalController::new(sym);
+        assert_eq!(ctrl_sym.effective_sustain_for_dir("d_to_p"), 4);
+        assert_eq!(ctrl_sym.effective_sustain_for_dir("p_to_d"), 4);
+        assert_eq!(ctrl_sym.effective_cooldown_for_dir("d_to_p"), 4);
+        assert_eq!(ctrl_sym.effective_cooldown_for_dir("p_to_d"), 4);
+
+        // 2. Opt-in asymmetric hysteresis: D->P fast (4/4), P->D slow (6/8)
+        let mut asym = mk_cfg();
+        asym.sustain_ticks = 4;
+        asym.cooldown_secs = 4;
+        asym.p2d_sustain_ticks = Some(6);
+        asym.p2d_cooldown_secs = Some(8);
+        let mut ctrl = TidalController::new(asym);
+        let p_heavy = PoolSnapshot {
+            prefillers: vec![slot(22110, 4, 15_000, 0.0), slot(22111, 4, 15_000, 0.0)],
+            decoders: vec![slot(22210, 1, 100, 10.0), slot(22211, 0, 0, 10.0), slot(22212, 0, 0, 10.0)],
+        };
+        let d_heavy = PoolSnapshot {
+            prefillers: vec![slot(22110, 0, 100, 0.0), slot(22111, 0, 100, 0.0), slot(22112, 0, 100, 0.0)],
+            decoders: vec![slot(22210, 28, 500, 26.0), slot(22211, 28, 500, 26.0)],
+        };
+        // D->P triggers on 4th consecutive tick
+        for t in 100..103 {
+            assert_eq!(ctrl.evaluate_tick(&p_heavy, t), TidalAction::Noop("sustain_need_p"));
+        }
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 103), TidalAction::StartDrain { from_role: "decode", to_role: "prefill", .. }));
+        assert!(matches!(ctrl.evaluate_tick(&p_heavy, 104), TidalAction::CompleteRebind { from_role: "decode", to_role: "prefill", .. }));
+        // At t=108 (+4s): D->P is past its 4s cooldown (accumulates sustain), whereas P->D is still blocked by 8s cooldown!
+        assert_eq!(ctrl.evaluate_tick(&d_heavy, 108), TidalAction::Noop("cooldown"));
+        assert_eq!(ctrl.evaluate_tick(&d_heavy, 111), TidalAction::Noop("cooldown"));
+        assert_eq!(ctrl.evaluate_tick(&p_heavy, 108), TidalAction::Noop("sustain_need_p"));
+        // At t=112 (+8s): P->D leaves cooldown, then requires 6 consecutive ticks (112..117 -> StartDrain at 117)
+        for t in 112..117 {
+            assert_eq!(ctrl.evaluate_tick(&d_heavy, t), TidalAction::Noop("sustain_need_d"));
+        }
+        assert!(matches!(ctrl.evaluate_tick(&d_heavy, 117), TidalAction::StartDrain { from_role: "prefill", to_role: "decode", .. }));
     }
 }

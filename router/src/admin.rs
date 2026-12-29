@@ -71,6 +71,8 @@ pub async fn get_stats(State(st): State<Arc<AppState>>) -> Json<Value> {
             "p_link_backoffs": st.p_pool.link_backoff_events.load(Ordering::Relaxed),
             "d_link_backoffs": st.d_pool.link_backoff_events.load(Ordering::Relaxed),
             "d_stall_timeouts": st.d_pool.stall_timeouts.load(Ordering::Relaxed),
+            "p_transient_retries": st.p_pool.transient_retries.load(Ordering::Relaxed),
+            "d_transient_retries": st.d_pool.transient_retries.load(Ordering::Relaxed),
         },
         "max_model_len": c.max_model_len,
         "max_body_bytes": c.max_body_bytes,
