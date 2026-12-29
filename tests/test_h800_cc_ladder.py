@@ -63,7 +63,11 @@ def _make_mock_env(
     )
     _write_executable(
         mock_bin / "curl",
-        "#!/usr/bin/env bash\nexit 0\n",
+        "#!/usr/bin/env bash\n"
+        "if [ -n \"${RS_ARGS_LOG:-}\" ]; then\n"
+        "  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s \"$RS_ARGS_LOG\" ] && break; sleep 0.05; done\n"
+        "fi\n"
+        "exit 0\n",
     )
     real_py = sys.executable
     _write_executable(
