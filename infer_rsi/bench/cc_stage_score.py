@@ -882,6 +882,7 @@ def aggregate_rounds(
         num_dies=max(int(num_dies), 1),
         prompt_tok_s=prompt_tok_s,
         cached_prompt_tok_s=cached_prompt_tok_s,
+        prefix_reuse_fallback=sub.prefix_reuse,
         output_tok_s=out_tok_s,
         tpot_p95_ms=tpot_p95,
         avg_p_dies=avg_p_dies,

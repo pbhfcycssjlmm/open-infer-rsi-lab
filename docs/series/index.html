@@ -660,7 +660,7 @@
   const defCost = { nvidia_h800_141g_8die: 1.00, atlas_a5_950dt_8die: 0.55, atlas_a3_910c_16die: 0.35, atlas_a3_910c_8die: 0.35 };
   const curCost = Object.assign({}, defCost);
   const W = { sla: 0.60, throughput: 0.25, efficiency: 0.15 };
-  const MFU_TIP = 'P 池物理 MFU (%)：剔除 APC 命中后按实测活跃 P Die 数除以硬件理论 BF16 峰值 TFLOPS 折算；注意区分理论峰值 MFU 与单卡实测屋顶线（empirical_roofline）';
+  const MFU_TIP = 'P 池物理 MFU (%)：剔除 APC 前缀复用命中（优先实测 cached_tokens，缺省按子集 prefix_reuse 折扣）后按实测活跃 P Die 数除以硬件理论 BF16 峰值 TFLOPS 折算；注意区分理论峰值 MFU 与单卡实测屋顶线（empirical_roofline）';
   const MBU_TIP = 'D 池 HBM MBU (%)：按单活跃 D Die 吐字步频 × 激活权重 + KV 访存除以硬件理论 HBM 带宽折算（35B/3B 稀疏 MoE 小批 Decode 偏低属物理规律）';
   const fmtPct = v => (typeof v === 'number' && v > 0) ? (v.toFixed(1) + '%') : '—';
   const gradeOf = s => s >= 90 ? 'S' : s >= 80 ? 'A' : s >= 70 ? 'B' : s >= 55 ? 'C' : 'D';

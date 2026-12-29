@@ -167,6 +167,7 @@ def compute_mfu_mbu(
     output_tok_s: float,
     tpot_p95_ms: float = 0.0,
     cached_prompt_tok_s: float = 0.0,
+    prefix_reuse_fallback: float = 0.0,
     avg_p_dies: float = 0.0,
     avg_d_dies: float = 0.0,
     active_params_b: float = 3.0,
@@ -183,6 +184,9 @@ def compute_mfu_mbu(
       - `physical_mfu_pct`: uncached silicon compute MFU (excluding APC prefix-cache hits),
       - `pool_prefill_mfu_pct`: Prefill-pool physical MFU normalized by time-integrated `avg_p_dies`,
       - `decode_mbu_pct`: Decode HBM bandwidth utilization normalized per active decode die.
+    When `cached_prompt_tok_s <= 0` on a prefix-reuse workload (e.g., PD disaggregation where
+    Decode streams SSE usage without P-side `cached_tokens`), `prefix_reuse_fallback` discounts
+    the expected APC hit fraction so `physical_mfu_pct` / `pool_prefill_mfu_pct` are not inflated.
     """
     if model_family and model_family in MODEL_ROOFLINE_SPEC:
         p_b, d_b, w_gb = MODEL_ROOFLINE_SPEC[model_family]
@@ -204,7 +208,13 @@ def compute_mfu_mbu(
         }
     p_tok_s = max(0.0, float(prompt_tok_s))
     o_tok_s = max(0.0, float(output_tok_s))
-    c_tok_s = min(p_tok_s, max(0.0, float(cached_prompt_tok_s)))
+    raw_cached = max(0.0, float(cached_prompt_tok_s))
+    if raw_cached > 0.0:
+        c_tok_s = min(p_tok_s, raw_cached)
+    elif prefix_reuse_fallback > 0.0:
+        c_tok_s = p_tok_s * min(0.95, max(0.0, float(prefix_reuse_fallback)))
+    else:
+        c_tok_s = 0.0
     uncached_p_tok_s = max(0.0, p_tok_s - c_tok_s)
     p_flops_per_tok = 2.0 * active_params_b * 1e9
     d_flops_per_tok = 2.0 * d_active_b * 1e9
@@ -540,11 +550,9 @@ def build_scorecard(
     rows: list[dict[str, Any]] = []
     for s in subs:
         m = meas_by_id[s.sub_id]
-        if (
-            m.pool_prefill_mfu_pct <= 0.0
-            and m.decode_mbu_pct <= 0.0
-            and (m.prompt_tok_s > 0.0 or m.output_tok_s > 0.0)
-        ):
+        needs_backfill = m.pool_prefill_mfu_pct <= 0.0 and m.decode_mbu_pct <= 0.0
+        needs_apc_discount = s.prefix_reuse > 0.0 and m.cached_prompt_tok_s <= 0.0 and m.prompt_tok_s > 0.0
+        if (needs_backfill or needs_apc_discount) and (m.prompt_tok_s > 0.0 or m.output_tok_s > 0.0):
             mfu = compute_mfu_mbu(
                 hardware_profile,
                 num_dies=m.num_dies,
@@ -552,6 +560,7 @@ def build_scorecard(
                 output_tok_s=m.output_tok_s,
                 tpot_p95_ms=m.tpot_p95_ms,
                 cached_prompt_tok_s=m.cached_prompt_tok_s,
+                prefix_reuse_fallback=s.prefix_reuse,
                 avg_p_dies=m.avg_p_dies,
                 avg_d_dies=m.avg_d_dies,
             )

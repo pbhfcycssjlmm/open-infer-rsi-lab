@@ -100,6 +100,39 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                 findings.append(_finding("must_fix", "INSTANCE_CONTINUITY_BROKEN", f"{eid}: engine restart detected", "Fails InferRSI#1876 single-incarnation continuity requirement."))
             if idx < 2 and str(e.get("confidence", "")).lower() == "low":
                 low_conf_ids.append(eid)
+            # Guard against APC-unaccounted Prefill MFU inflation (e.g. prefix_reuse >= 0.5
+            # with cached_prompt_tok_s == 0 counting cached tokens as raw GEMM FLOPs).
+            from infer_rsi.bench.cc_scorecard import LADDER_BY_ID
+            hw_prof = str(e.get("hardware_profile") or "")
+            hw_tf = HW_PEAK_BF16_TFLOPS.get(hw_prof, 0.0)
+            if hw_tf > 0.0:
+                inflated_subs: list[str] = []
+                for s_row in e.get("subdatasets", []):
+                    if not isinstance(s_row, dict):
+                        continue
+                    sid = str(s_row.get("sub_id") or "")
+                    sub_def = LADDER_BY_ID.get(sid)
+                    if not sub_def or sub_def.prefix_reuse < 0.5:
+                        continue
+                    m = s_row.get("measured") or {}
+                    p_tok = float(m.get("prompt_tok_s") or 0.0)
+                    c_tok = float(m.get("cached_prompt_tok_s") or 0.0)
+                    pool_mfu = float(m.get("pool_prefill_mfu_pct") or 0.0)
+                    if p_tok <= 0.0 or c_tok > 0.0 or pool_mfu <= 0.0:
+                        continue
+                    p_den = float(m.get("avg_p_dies") or 0.0)
+                    if p_den <= 0.1:
+                        p_den = float(max(int(m.get("num_dies") or 1), 1))
+                    raw_gross_mfu = min(100.0, 100.0 * (p_tok * 6.0 / 1000.0) / (p_den * hw_tf))
+                    if raw_gross_mfu >= 15.0 and pool_mfu >= 0.90 * raw_gross_mfu:
+                        inflated_subs.append(f"{sid}={pool_mfu:.1f}%")
+                if inflated_subs:
+                    findings.append(_finding(
+                        "must_fix",
+                        "UNACCOUNTED_APC_MFU_INFLATION",
+                        f"{eid}: pool_prefill_mfu_pct includes un-discounted APC prefix hits ({', '.join(inflated_subs)})",
+                        "Recompute with prefix_reuse_fallback or real cached_prompt_tok_s so physical P-MFU excludes APC hits.",
+                    ))
         if low_conf_ids:
             findings.append(_finding(
                 "should_fix", "LOW_CONFIDENCE_BOARD", f"Board '{bkey}' Top-2 has {len(low_conf_ids)} low-confidence arm(s)",

@@ -226,6 +226,111 @@ class OptimalProfilesAndMfuTest(unittest.TestCase):
             self.assertIn("VLLM_SSM_CONV_STATE_LAYOUT=DS", titles)
             self.assertIn("MM_WARMUP_PER_PREFILL", titles)
 
+    def test_mfu_prefix_reuse_fallback_and_apc_inflation_guard(self) -> None:
+        from infer_rsi.bench.cc_scorecard import LADDER_BY_ID, SubMeasurement, build_scorecard
+
+        # 1. prefix_reuse_fallback discounts APC hits when cached_prompt_tok_s == 0,
+        #    while explicit cached_prompt_tok_s takes precedence when > 0.
+        raw = compute_mfu_mbu(
+            "atlas_a5_950dt_8die",
+            num_dies=8,
+            prompt_tok_s=528_122.5,
+            output_tok_s=6_992.2,
+            tpot_p95_ms=10.5,
+            avg_p_dies=5.0,
+            avg_d_dies=3.0,
+        )
+        disc = compute_mfu_mbu(
+            "atlas_a5_950dt_8die",
+            num_dies=8,
+            prompt_tok_s=528_122.5,
+            output_tok_s=6_992.2,
+            tpot_p95_ms=10.5,
+            prefix_reuse_fallback=0.80,
+            avg_p_dies=5.0,
+            avg_d_dies=3.0,
+        )
+        self.assertGreater(raw["pool_prefill_mfu_pct"], 95.0)
+        self.assertAlmostEqual(disc["pool_prefill_mfu_pct"], 19.80, places=1)
+        self.assertEqual(disc["prefill_mfu_pct"], raw["prefill_mfu_pct"])
+        explicit = compute_mfu_mbu(
+            "atlas_a5_950dt_8die",
+            num_dies=8,
+            prompt_tok_s=528_122.5,
+            cached_prompt_tok_s=264_061.25,
+            prefix_reuse_fallback=0.80,
+            output_tok_s=6_992.2,
+            tpot_p95_ms=10.5,
+            avg_p_dies=5.0,
+            avg_d_dies=3.0,
+        )
+        self.assertAlmostEqual(explicit["pool_prefill_mfu_pct"], 49.51, places=1)
+
+        # 2. build_scorecard auto-decontaminates legacy pre-populated APC-inflated MFU
+        rag = LADDER_BY_ID["adv_longctx_rag"]
+        card = build_scorecard(
+            [rag],
+            [
+                SubMeasurement(
+                    sub_id=rag.sub_id,
+                    hardware_profile="atlas_a5_950dt_8die",
+                    offered_qps=31.17,
+                    effective_goodput_qps=31.17,
+                    sla_pass_rate=1.0,
+                    ttft_p95_ms=900.0,
+                    tpot_p95_ms=10.5,
+                    tok_per_mw=1_500_000.0,
+                    errors=0,
+                    total_requests=100,
+                    num_dies=8,
+                    prompt_tok_s=528_122.5,
+                    cached_prompt_tok_s=0.0,
+                    output_tok_s=6_992.2,
+                    avg_p_dies=5.0,
+                    avg_d_dies=3.0,
+                    pool_prefill_mfu_pct=99.02,
+                    decode_mbu_pct=6.79,
+                )
+            ],
+            hardware_profile="atlas_a5_950dt_8die",
+            service_label="a5-apc-decontam-test",
+        )
+        self.assertAlmostEqual(card["pool_prefill_mfu_pct"], 19.80, places=1)
+
+        # 3. audit_scorecard_payload catches UNACCOUNTED_APC_MFU_INFLATION as must_fix
+        bad_payload = {
+            "loads": {
+                "all_hw": {
+                    "entries": [
+                        {
+                            "entry_id": "a5_inflated",
+                            "hardware_profile": "atlas_a5_950dt_8die",
+                            "total_errors": 0,
+                            "confidence": "high",
+                            "subdatasets": [
+                                {
+                                    "sub_id": "adv_longctx_rag",
+                                    "dimensions": {"sla": 100.0},
+                                    "measured": {
+                                        "num_dies": 8,
+                                        "avg_p_dies": 5.0,
+                                        "prompt_tok_s": 528_122.5,
+                                        "cached_prompt_tok_s": 0.0,
+                                        "pool_prefill_mfu_pct": 99.02,
+                                    },
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        }
+        findings = audit_scorecard_payload(bad_payload)
+        self.assertIn("UNACCOUNTED_APC_MFU_INFLATION", [f["code"] for f in findings])
+        # Clean card passes without UNACCOUNTED_APC_MFU_INFLATION
+        clean_findings = audit_scorecard_payload({"loads": {"all_hw": {"entries": [card]}}})
+        self.assertNotIn("UNACCOUNTED_APC_MFU_INFLATION", [f["code"] for f in clean_findings])
+
 
 if __name__ == "__main__":
     unittest.main()
