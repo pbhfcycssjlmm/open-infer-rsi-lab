@@ -211,6 +211,346 @@ def infer_num_dies(hw_profile: str, topology: str, explicit: int = 0) -> int:
     )
 
 
+def infer_num_prefill_instances(
+    hw_profile: str,
+    topology: str,
+    num_dies: int,
+    explicit: int = 0,
+) -> int:
+    """Infer Prefill/Both instance count from topology/hardware for cluster-wide MM warmup."""
+    if explicit > 0:
+        return int(explicit)
+    blob = f"{topology} {hw_profile}".lower()
+    # Explicit PureP + kv_both notation, e.g. "10PureP+2kv_both+4PureD" or "10P+2B+4D"
+    m = re.search(r"(?:^|[_\W])(\d+)\s*(?:pure)?p\s*\+\s*(\d+)\s*(?:kv_both|both|b)(?=[_\W]|$)", blob)
+    if m:
+        return max(1, int(m.group(1)) + int(m.group(2)))
+    # TP-grouped Prefill notation, e.g. "pd_2tp2p_4d" -> 2 prefill instances, "pd_3tp2p_2d" -> 3
+    m = re.search(r"(?:^|[_\W])(\d+)\s*tp\d+p(?=[_\W]|$)", blob)
+    if m:
+        return max(1, int(m.group(1)))
+    # Standard P+D notation, e.g. "pd_5p3d", "4P+4D", "12P+4D", "pd_10p6d_16die"
+    m = re.search(r"(?:^|[_\W])(\d+)\s*p\s*\+?\s*(\d+)\s*d(?=[_\W]|$)", blob)
+    if m:
+        return max(1, int(m.group(1)))
+    # Colocated DP notation, e.g. "dp8" -> 8 DP ranks
+    m = re.search(r"(?:^|[_\W])dp(\d+)(?=[_\W]|$)", blob)
+    if m:
+        return max(1, int(m.group(1)))
+    return max(1, int(num_dies))
+
+
+def _build_mm_warmup_payload(
+    model: str,
+    *,
+    frame_idx: int,
+    salt: str,
+    max_tokens: int = 1,
+    vision_width: int = 320,
+    vision_height: int = 180,
+) -> dict[str, Any]:
+    """Build one unique-prefix multimodal warmup request reusing CC-Bench's 320x180 PNG generator.
+
+    Leading text is strictly unique from byte 0 so prefix-aware PD routers (`p_balanced` / `apc`)
+    fan out concurrent frames across all active Prefill instances instead of collapsing onto 1-2
+    instances; trailing text after `image_url` keeps M-RoPE tail offsets strictly positive.
+    """
+    uri = cc.make_deterministic_png_data_uri(
+        width=vision_width, height=vision_height, frame_idx=frame_idx
+    )
+    lead = (
+        f"[MM-WARMUP-UNIQUE-{salt}-{frame_idx:04d}] "
+        f"Post-readiness vision encoder warmup probe {frame_idx} ({salt}) across prefill instances. "
+        f"Disjoint routing token {frame_idx * 7919 + 17}."
+    )
+    tail = (
+        f"Inspect deterministic {vision_width}x{vision_height} frame #{frame_idx} ({salt}) "
+        "and confirm readiness briefly with OK."
+    )
+    return {
+        "model": model,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": lead},
+                    {"type": "image_url", "image_url": {"url": uri}},
+                    {"type": "text", "text": tail},
+                ],
+            }
+        ],
+        "max_tokens": max(1, int(max_tokens)),
+        "temperature": 0.0,
+        "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+
+
+def send_mm_warmup_request(
+    base_url: str,
+    model: str,
+    payload: dict[str, Any],
+    *,
+    timeout_s: float = 180.0,
+) -> dict[str, Any]:
+    """Send one non-streaming multimodal warmup request to an OpenAI-compatible endpoint."""
+    url = base_url.rstrip("/") + "/v1/chat/completions"
+    http_req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(http_req, timeout=timeout_s) as resp:
+            _ = resp.read()
+            status = getattr(resp, "status", 200)
+        return {
+            "ok": 200 <= status < 300,
+            "status": status,
+            "target_url": base_url,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "error": "" if 200 <= status < 300 else f"http_{status}",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": 0,
+            "target_url": base_url,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "error": str(exc)[:180],
+        }
+
+
+MM_COLD_START_SPIKE_THRESHOLD_MS = 3000.0
+
+
+def run_post_readiness_mm_warmup(
+    base_url: str,
+    model: str,
+    *,
+    mm_warmup_per_prefill: int = 2,
+    num_prefill_instances: int = 1,
+    target_urls: list[str] | None = None,
+    reset_urls: list[str] | None = None,
+    concurrency: int = 0,
+    timeout_s: float = 180.0,
+    vision_width: int = 320,
+    vision_height: int = 180,
+    cold_spike_threshold_ms: float = MM_COLD_START_SPIKE_THRESHOLD_MS,
+    stage_id: str = "",
+    sender: Any = None,
+    has_multimodal_subset: bool = True,
+) -> dict[str, Any]:
+    """Execute unified post-readiness, pre-Round-1 multimodal warmup across all Prefill/Both instances.
+
+    * When distinct direct backend `target_urls` are supplied (PD disaggregated clusters), every
+      listed Prefill and Swing (`kv_both`) engine directly receives `mm_warmup_per_prefill` frames
+      in parallel across engines (sequential per engine so frame #1 captures cold compile latency
+      and the tail frame captures steady-state warm latency), followed by a concurrent unique-prefix
+      router wave of `max(2, len(targets))` frames through `base_url` to warm P->D KV channels.
+    * When no distinct backend URLs are supplied (DP8 / single-endpoint / CLI), sends
+      `max(2, num_prefill_instances * mm_warmup_per_prefill)` unique-prefix frames in two waves
+      (cold wave across all Prefill instances, then warm wave) through `base_url` so load balancing
+      fans out across all instances and cold-vs-warm frame latency is measured cleanly.
+    * Emits `MM_COLD_START_SPIKE` diagnostic log automatically whenever
+      `mm_warmup_first_frame_ms - mm_warmup_last_frame_ms > cold_spike_threshold_ms` (default 3000ms).
+    * Resets APC prefix caches afterwards (if `reset_urls` is given) so zero warmup KV blocks
+      leak into Round-1 timing while ViT kernels, ACLGraph/CUDAGraph, and P->D links stay hot.
+    """
+    import statistics
+
+    per_prefill = max(0, int(mm_warmup_per_prefill))
+    res_tag = f"{vision_width}x{vision_height}"
+    eff_prefills = max(1, int(num_prefill_instances))
+    spike_thresh = float(cold_spike_threshold_ms)
+    if per_prefill <= 0:
+        return {
+            "mm_warmup_mode": "disabled",
+            "mm_warmup_per_prefill": 0,
+            "mm_warmup_num_prefill_instances": eff_prefills,
+            "mm_warmup_targets": 0,
+            "mm_warmup_direct_frames": 0,
+            "mm_warmup_router_frames": 0,
+            "mm_warmup_frames": 0,
+            "mm_warmup_ok": 0,
+            "mm_warmup_errors": 0,
+            "mm_warmup_resolution": res_tag,
+            "mm_warmup_first_frame_ms": 0.0,
+            "mm_warmup_last_frame_ms": 0.0,
+            "mm_warmup_cold_delta_ms": 0.0,
+            "mm_warmup_cold_spike": False,
+            "mm_warmup_cold_spike_threshold_ms": spike_thresh,
+            "mm_warmup_wall_s": 0.0,
+            "mm_warmup_apc_reset": False,
+        }
+    if not has_multimodal_subset:
+        return {
+            "mm_warmup_mode": "skipped_no_multimodal_subset",
+            "mm_warmup_per_prefill": per_prefill,
+            "mm_warmup_num_prefill_instances": eff_prefills,
+            "mm_warmup_targets": 0,
+            "mm_warmup_direct_frames": 0,
+            "mm_warmup_router_frames": 0,
+            "mm_warmup_frames": 0,
+            "mm_warmup_ok": 0,
+            "mm_warmup_errors": 0,
+            "mm_warmup_resolution": res_tag,
+            "mm_warmup_first_frame_ms": 0.0,
+            "mm_warmup_last_frame_ms": 0.0,
+            "mm_warmup_cold_delta_ms": 0.0,
+            "mm_warmup_cold_spike": False,
+            "mm_warmup_cold_spike_threshold_ms": spike_thresh,
+            "mm_warmup_wall_s": 0.0,
+            "mm_warmup_apc_reset": False,
+        }
+
+    send_fn = sender or (lambda u, m, p: send_mm_warmup_request(u, m, p, timeout_s=timeout_s))
+    norm_base = base_url.rstrip("/")
+    dedup_targets: list[str] = []
+    seen: set[str] = set()
+    for raw_u in target_urls or ():
+        u = str(raw_u).strip().rstrip("/")
+        if u and u not in seen:
+            seen.add(u)
+            dedup_targets.append(u)
+    use_direct = bool(dedup_targets) and not (len(dedup_targets) == 1 and dedup_targets[0] == norm_base)
+
+    t0 = time.perf_counter()
+    results: list[dict[str, Any]] = []
+    first_wave_ms: list[float] = []
+    last_wave_ms: list[float] = []
+    direct_frames = 0
+    if use_direct:
+        mode = "post_readiness_per_prefill_and_router"
+        eff_prefills = len(dedup_targets)
+
+        def _warm_one_target(t_idx: int, t_url: str) -> list[dict[str, Any]]:
+            out_t: list[dict[str, Any]] = []
+            for fi in range(per_prefill):
+                f_idx = t_idx * per_prefill + fi
+                payload = _build_mm_warmup_payload(
+                    model,
+                    frame_idx=f_idx,
+                    salt=f"direct-t{t_idx}-f{fi}",
+                    max_tokens=1,
+                    vision_width=vision_width,
+                    vision_height=vision_height,
+                )
+                out_t.append(send_fn(t_url, model, payload))
+            return out_t
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(dedup_targets))) as dpool:
+            futs = [dpool.submit(_warm_one_target, ti, tu) for ti, tu in enumerate(dedup_targets)]
+            for fut in futs:
+                per_t = fut.result()
+                results.extend(per_t)
+                if per_t and per_t[0].get("ok"):
+                    first_wave_ms.append(float(per_t[0].get("elapsed_ms", 0.0)))
+                if len(per_t) >= 2 and per_t[-1].get("ok"):
+                    last_wave_ms.append(float(per_t[-1].get("elapsed_ms", 0.0)))
+        direct_frames = len(results)
+        router_frames = max(2, eff_prefills)
+        router_workers = max(2, min(router_frames, max(int(concurrency), eff_prefills * 2)))
+        router_payloads = [
+            _build_mm_warmup_payload(
+                model,
+                frame_idx=direct_frames + ri,
+                salt=f"router-{ri:03d}",
+                max_tokens=4,
+                vision_width=vision_width,
+                vision_height=vision_height,
+            )
+            for ri in range(router_frames)
+        ]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=router_workers) as rpool:
+            r_rows = list(rpool.map(lambda p: send_fn(norm_base, model, p), router_payloads))
+        results.extend(r_rows)
+        if not last_wave_ms:
+            last_wave_ms.extend(float(r.get("elapsed_ms", 0.0)) for r in r_rows if r.get("ok"))
+    else:
+        mode = "post_readiness_router_fanout"
+        router_frames = max(2, eff_prefills * per_prefill)
+        wave1_n = min(max(1, eff_prefills), router_frames - 1) if router_frames >= 2 else router_frames
+        wave2_n = router_frames - wave1_n
+        w1_payloads = [
+            _build_mm_warmup_payload(
+                model,
+                frame_idx=ri,
+                salt=f"router-cold-{ri:03d}",
+                max_tokens=4,
+                vision_width=vision_width,
+                vision_height=vision_height,
+            )
+            for ri in range(wave1_n)
+        ]
+        w1_workers = max(1, min(wave1_n, max(int(concurrency), eff_prefills * 2)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=w1_workers) as rpool:
+            w1_rows = list(rpool.map(lambda p: send_fn(norm_base, model, p), w1_payloads))
+        results.extend(w1_rows)
+        first_wave_ms.extend(float(r.get("elapsed_ms", 0.0)) for r in w1_rows if r.get("ok"))
+
+        if wave2_n > 0:
+            w2_payloads = [
+                _build_mm_warmup_payload(
+                    model,
+                    frame_idx=wave1_n + ri,
+                    salt=f"router-warm-{ri:03d}",
+                    max_tokens=4,
+                    vision_width=vision_width,
+                    vision_height=vision_height,
+                )
+                for ri in range(wave2_n)
+            ]
+            w2_workers = max(1, min(wave2_n, max(int(concurrency), eff_prefills * 2)))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=w2_workers) as rpool:
+                w2_rows = list(rpool.map(lambda p: send_fn(norm_base, model, p), w2_payloads))
+            results.extend(w2_rows)
+            last_wave_ms.extend(float(r.get("elapsed_ms", 0.0)) for r in w2_rows if r.get("ok"))
+        else:
+            last_wave_ms = list(first_wave_ms)
+
+    apc_reset = False
+    if reset_urls:
+        cc.reset_prefix_cache(reset_urls)
+        apc_reset = True
+
+    wall_s = round(time.perf_counter() - t0, 3)
+    ok_cnt = sum(1 for r in results if r.get("ok"))
+    first_frame_ms = round(max(first_wave_ms), 2) if first_wave_ms else 0.0
+    last_frame_ms = round(statistics.median(last_wave_ms), 2) if last_wave_ms else first_frame_ms
+    cold_delta_ms = round(max(0.0, first_frame_ms - last_frame_ms), 2)
+    cold_spike = bool(ok_cnt > 0 and cold_delta_ms > spike_thresh)
+    if cold_spike:
+        print(
+            f"MM_COLD_START_SPIKE: stage={stage_id or 'unnamed'} "
+            f"first_frame_ms={first_frame_ms} last_frame_ms={last_frame_ms} "
+            f"delta_ms={cold_delta_ms} threshold_ms={spike_thresh} "
+            f"mode={mode} frames={ok_cnt}/{len(results)} wall={wall_s}s",
+            flush=True,
+        )
+    return {
+        "mm_warmup_mode": mode,
+        "mm_warmup_per_prefill": per_prefill,
+        "mm_warmup_num_prefill_instances": eff_prefills,
+        "mm_warmup_targets": len(dedup_targets) if use_direct else 0,
+        "mm_warmup_direct_frames": direct_frames,
+        "mm_warmup_router_frames": router_frames,
+        "mm_warmup_frames": len(results),
+        "mm_warmup_ok": ok_cnt,
+        "mm_warmup_errors": len(results) - ok_cnt,
+        "mm_warmup_resolution": res_tag,
+        "mm_warmup_first_frame_ms": first_frame_ms,
+        "mm_warmup_last_frame_ms": last_frame_ms,
+        "mm_warmup_cold_delta_ms": cold_delta_ms,
+        "mm_warmup_cold_spike": cold_spike,
+        "mm_warmup_cold_spike_threshold_ms": spike_thresh,
+        "mm_warmup_wall_s": wall_s,
+        "mm_warmup_apc_reset": apc_reset,
+    }
+
+
 _CALIBRATED_LINES: tuple[str, ...] = (
     "Distributed inference scheduling balances prefill latency and decode throughput across serving replicas.\n",
     "Prefix caching reuses shared system prompts to avoid redundant attention computation on long requests.\n",
@@ -676,6 +1016,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--concurrency-per-die", type=int, default=4, help="Load-matched concurrency per die when --concurrency=0")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--warmup", type=int, default=24)
+    ap.add_argument(
+        "--mm-warmup-per-prefill",
+        type=int,
+        default=2,
+        help="Post-readiness, pre-Round-1 multimodal PNG warmup frames per Prefill/Both instance (default 2; 0=legacy off)",
+    )
+    ap.add_argument(
+        "--mm-warmup-num-prefills",
+        type=int,
+        default=0,
+        help="Explicit Prefill/Both instance count for router-mode MM warmup (0=auto-infer from topology)",
+    )
+    ap.add_argument(
+        "--mm-warmup-target-url",
+        action="append",
+        default=[],
+        help="Optional direct Prefill/Both engine URL (repeatable) so every vision encoder die warms before Round 1",
+    )
     ap.add_argument("--seed", type=int, default=20261225)
     ap.add_argument("--mooncake-trace", default="", help="Optional Mooncake FAST'25 JSONL trace path")
     ap.add_argument("--power-source", choices=("npu", "gpu", "none"), default="none")
@@ -703,6 +1061,34 @@ def main(argv: list[str] | None = None) -> int:
     dev_str = args.gpu_indices if args.power_source == "gpu" else args.npu_ids
     dev_ids = {int(x) for x in dev_str.split(",") if x.strip()} if dev_str else None
     mc_records = load_mooncake_trace_jsonl(args.mooncake_trace, limit=512) if args.mooncake_trace else None
+
+    num_prefills = infer_num_prefill_instances(
+        args.hw_profile, args.topology, num_dies, explicit=args.mm_warmup_num_prefills
+    )
+    has_mm_subset = any(s.multimodal for s in subs)
+    mm_warmup_info = run_post_readiness_mm_warmup(
+        args.url,
+        args.model,
+        mm_warmup_per_prefill=args.mm_warmup_per_prefill,
+        num_prefill_instances=num_prefills,
+        target_urls=args.mm_warmup_target_url or None,
+        reset_urls=args.reset_url or None,
+        concurrency=eff_concurrency,
+        stage_id=args.stage_id,
+        has_multimodal_subset=has_mm_subset,
+    )
+    print(
+        f"[CCV2_MM_WARMUP] {args.stage_id} mode={mm_warmup_info['mm_warmup_mode']} "
+        f"frames={mm_warmup_info['mm_warmup_ok']}/{mm_warmup_info['mm_warmup_frames']} "
+        f"(direct={mm_warmup_info['mm_warmup_direct_frames']} router={mm_warmup_info['mm_warmup_router_frames']} "
+        f"targets={mm_warmup_info['mm_warmup_targets']} prefills={mm_warmup_info['mm_warmup_num_prefill_instances']}) "
+        f"per_prefill={mm_warmup_info['mm_warmup_per_prefill']} res={mm_warmup_info['mm_warmup_resolution']} "
+        f"first={mm_warmup_info['mm_warmup_first_frame_ms']}ms last={mm_warmup_info['mm_warmup_last_frame_ms']}ms "
+        f"delta={mm_warmup_info['mm_warmup_cold_delta_ms']}ms spike={mm_warmup_info['mm_warmup_cold_spike']} "
+        f"wall={mm_warmup_info['mm_warmup_wall_s']}s errs={mm_warmup_info['mm_warmup_errors']} "
+        f"apc_reset={mm_warmup_info['mm_warmup_apc_reset']}",
+        flush=True,
+    )
 
     rounds: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
     for r_idx in range(args.rounds):
@@ -743,6 +1129,25 @@ def main(argv: list[str] | None = None) -> int:
     card["concurrency_per_die"] = round(eff_concurrency / max(1, num_dies), 2)
     card["stacked_bar"] = build_stacked_bar(card)
     card["data_source"] = "MEASURED_REAL_STAGE"
+    card["metadata"] = {
+        "bench_version": "2.1",
+        "mm_warmup_mode": mm_warmup_info["mm_warmup_mode"],
+        "mm_warmup_per_prefill": mm_warmup_info["mm_warmup_per_prefill"],
+        "mm_warmup_frames": mm_warmup_info["mm_warmup_frames"],
+        "mm_warmup_direct_frames": mm_warmup_info["mm_warmup_direct_frames"],
+        "mm_warmup_router_frames": mm_warmup_info["mm_warmup_router_frames"],
+        "mm_warmup_targets": mm_warmup_info["mm_warmup_targets"],
+        "mm_warmup_num_prefill_instances": mm_warmup_info["mm_warmup_num_prefill_instances"],
+        "mm_warmup_resolution": mm_warmup_info["mm_warmup_resolution"],
+        "mm_warmup_first_frame_ms": mm_warmup_info["mm_warmup_first_frame_ms"],
+        "mm_warmup_last_frame_ms": mm_warmup_info["mm_warmup_last_frame_ms"],
+        "mm_warmup_cold_delta_ms": mm_warmup_info["mm_warmup_cold_delta_ms"],
+        "mm_warmup_cold_spike": mm_warmup_info["mm_warmup_cold_spike"],
+        "mm_warmup_cold_spike_threshold_ms": mm_warmup_info["mm_warmup_cold_spike_threshold_ms"],
+        "mm_warmup_wall_s": mm_warmup_info["mm_warmup_wall_s"],
+        "mm_warmup_errors": mm_warmup_info["mm_warmup_errors"],
+        "mm_warmup_apc_reset": mm_warmup_info["mm_warmup_apc_reset"],
+    }
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
     archive_run_manifest(
@@ -756,9 +1161,24 @@ def main(argv: list[str] | None = None) -> int:
             "rounds": args.rounds, "warmup": args.warmup, "seed": args.seed,
             "power_source": args.power_source,
             "sampled_device_ids": sorted(dev_ids) if dev_ids else "ALL_VISIBLE",
+            "mm_warmup_mode": mm_warmup_info["mm_warmup_mode"],
+            "mm_warmup_per_prefill": mm_warmup_info["mm_warmup_per_prefill"],
+            "mm_warmup_frames": mm_warmup_info["mm_warmup_frames"],
+            "mm_warmup_num_prefill_instances": mm_warmup_info["mm_warmup_num_prefill_instances"],
         },
-        result_summary={"composite_score": card["composite_score"], "confidence": card["confidence"],
-                        "measurements": [m.to_dict() for m in meas]},
+        result_summary={
+            "composite_score": card["composite_score"],
+            "confidence": card["confidence"],
+            "mm_warmup_mode": mm_warmup_info["mm_warmup_mode"],
+            "mm_warmup_frames": mm_warmup_info["mm_warmup_frames"],
+            "mm_warmup_first_frame_ms": mm_warmup_info["mm_warmup_first_frame_ms"],
+            "mm_warmup_last_frame_ms": mm_warmup_info["mm_warmup_last_frame_ms"],
+            "mm_warmup_cold_delta_ms": mm_warmup_info["mm_warmup_cold_delta_ms"],
+            "mm_warmup_cold_spike": mm_warmup_info["mm_warmup_cold_spike"],
+            "mm_warmup_wall_s": mm_warmup_info["mm_warmup_wall_s"],
+            "mm_warmup_errors": mm_warmup_info["mm_warmup_errors"],
+            "measurements": [m.to_dict() for m in meas],
+        },
         archive_dir=args.archive_dir,
     )
     print(f"[CCV2_SAVED] {args.out} composite={card['composite_score']} ({card['composite_grade']}) conf={card['confidence']}")

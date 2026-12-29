@@ -38,12 +38,18 @@ class _Content:
 class _Response:
     status = 200
 
-    def __init__(self):
+    def __init__(self, on_read=None):
+        self._on_read = on_read
         self.content = _Content([
             b'data: {"choices":[{"delta":{"content":"hello"}}]}\n',
             b'data: {"choices":[{"delta":{"content":" world"}}]}\n',
             b"data: [DONE]\n",
         ])
+
+    async def read(self):
+        if self._on_read is not None:
+            self._on_read()
+        return b'{"choices":[{"message":{"content":"OK"}}]}'
 
     async def __aenter__(self):
         return self
@@ -86,6 +92,34 @@ class TestGpuSweepExecution(unittest.TestCase):
             gfs.PowerSampler.stop_summary = original
         self.assertEqual(settled, [True])
         self.assertEqual(result["errs"], 0)
+
+    def test_run_mm_warmup_covers_all_gpu_prefillers_with_unique_png_frames(self) -> None:
+        seen_payloads: list[dict] = []
+        drained_bodies: list[int] = []
+
+        class _CaptureSession:
+            def post(self, _url, **kwargs):
+                seen_payloads.append(kwargs["json"])
+                return _Response(on_read=lambda: drained_bodies.append(1))
+
+        info = asyncio.run(
+            gfs.run_mm_warmup(_CaptureSession(), "http://unit", mm_warmup_per_prefill=2, num_prefillers=4)
+        )
+        self.assertEqual(info["mm_warmup_mode"], "post_readiness_router_fanout")
+        self.assertEqual(info["mm_warmup_frames"], 8)
+        self.assertEqual(info["mm_warmup_errors"], 0)
+        self.assertEqual(len(seen_payloads), 8)
+        self.assertEqual(len(drained_bodies), 8)
+        leads = {p["messages"][0]["content"][0]["text"] for p in seen_payloads}
+        self.assertEqual(len(leads), 8)
+        for p in seen_payloads:
+            self.assertTrue(p["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+        off = asyncio.run(
+            gfs.run_mm_warmup(_CaptureSession(), "http://unit", mm_warmup_per_prefill=0, num_prefillers=4)
+        )
+        self.assertEqual(off["mm_warmup_mode"], "disabled")
+        self.assertEqual(off["mm_warmup_frames"], 0)
 
 
 if __name__ == "__main__":

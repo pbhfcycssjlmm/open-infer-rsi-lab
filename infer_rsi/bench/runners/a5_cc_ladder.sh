@@ -68,6 +68,8 @@ done
 mkdir -p "$OUT_DIR" "$CACHE_DIR" "$ARCHIVE_DIR"
 find "$CACHE_DIR" -name '*lock*' -delete 2>/dev/null || true
 cp -f "$SPEC_JSON" "$OUT_DIR/${RUN_ID}_spec.json"
+_SPEC_MM_WARM="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get("mm_warmup_per_prefill"); print("" if v is None else v)' "$SPEC_JSON")"
+if [ -n "$_SPEC_MM_WARM" ]; then MM_WARMUP_PER_PREFILL="$_SPEC_MM_WARM"; else : "${MM_WARMUP_PER_PREFILL:=2}"; fi
 
 if [ -n "${ENABLE_VIT_ACLGRAPH:-}" ] && [ -z "${CUDAGRAPH_MM_ENCODER:-}" ]; then
   CUDAGRAPH_MM_ENCODER="${ENABLE_VIT_ACLGRAPH}"
@@ -338,14 +340,28 @@ PY
 )"
     fi
   fi
+  echo "MM_WARMUP_ENV mm_warmup_per_prefill=${MM_WARMUP_PER_PREFILL}"
+  printf 'MM_WARMUP_ENV mm_warmup_per_prefill=%s\n' "${MM_WARMUP_PER_PREFILL}" >> "$OUT_DIR/${RUN_ID}_effective_env.txt"
   CCV2_ARGS=(--url "http://127.0.0.1:${PORT}" --model qwen4-35b-a3b --stage-id "$RUN_ID"
     --stage-label "${STAGE_LABEL:-$RUN_ID}" --hw-profile "atlas_a5_950dt_8die" --num-dies 8
     --image-tag "$IMG" --git-sha "$GIT_SHA" --topology "$TOPOLOGY"
     --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-0}"
     --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-4}"
     --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-24}"
+    --mm-warmup-per-prefill "${MM_WARMUP_PER_PREFILL}"
     --power-source npu --chip-tag "Ascend950DT"
     --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
+  if [ "$MODE" = "dp8" ]; then
+    CCV2_ARGS+=(--mm-warmup-num-prefills 8)
+  else
+    _MM_PC=5; [ "$MODE" = "pd_6p2d" ] && _MM_PC=6; [ "$MODE" = "pd_4p4d" ] && _MM_PC=4
+    _MM_SN="${SWING_COUNT:-3}"
+    for _mi in 0 1 2 3 4 5 6 7; do
+      if [ "$_mi" -lt "$_MM_PC" ] || { [ "$USE_OPT" = "1" ] && [ "${AUTO_REBIND:-0}" = "1" ] && [ "$_mi" -ge 3 ] && [ "$_mi" -lt $((3 + _MM_SN)) ]; }; then
+        CCV2_ARGS+=(--mm-warmup-target-url "http://127.0.0.1:$((BASE_PORT+_mi))")
+      fi
+    done
+  fi
   IFS="," read -r -a _RU_ARR <<< "$RESET_URLS"
   for _ru in "${_RU_ARR[@]}"; do [ -n "$_ru" ] && CCV2_ARGS+=(--reset-url "$_ru"); done
   [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")

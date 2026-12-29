@@ -178,6 +178,297 @@ class TestCCStageScore(unittest.TestCase):
         self.assertTrue(all(":tidal_d:" in r.shared_prefix_key for r in reqs[48:96]))
         self.assertTrue(all(":tidal_p:" in r.shared_prefix_key for r in reqs[96:]))
 
+    def test_infer_num_prefill_instances_across_a3_a5_h800_topologies(self) -> None:
+        self.assertEqual(
+            runner.infer_num_prefill_instances(
+                "atlas_a3_910c_16die", "10PureP+2kv_both+4PureD", num_dies=16
+            ),
+            12,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("atlas_a3_910c_16die", "pd_10p6d_16die", num_dies=16),
+            10,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("atlas_a3_910c_8die", "pd_2tp2p_4d", num_dies=8),
+            2,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("atlas_a5_950dt_8die", "pd_4p4d", num_dies=8),
+            4,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("nvidia_h800_141g_8die_5p3d", "pd_5p3d", num_dies=8),
+            5,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("atlas_a5_950dt_8die", "dp8", num_dies=8),
+            8,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("atlas_a3_910c_8die", "standalone_1die", num_dies=1),
+            1,
+        )
+        self.assertEqual(
+            runner.infer_num_prefill_instances("atlas_a5_950dt_8die", "dp8", num_dies=8, explicit=6),
+            6,
+        )
+
+    def test_post_readiness_mm_warmup_direct_targets_and_router_unique_prefixes(self) -> None:
+        sent: list[tuple[str, dict]] = []
+        reset_calls: list[list[str]] = []
+
+        def fake_send(url: str, _model: str, payload: dict) -> dict:
+            sent.append((url, payload))
+            return {"ok": True, "status": 200, "target_url": url, "elapsed_ms": 5.0, "error": ""}
+
+        targets = [f"http://127.0.0.1:{21000 + i}" for i in range(6)]
+        with patch.object(runner.cc, "reset_prefix_cache", side_effect=lambda u: reset_calls.append(list(u))):
+            info = runner.run_post_readiness_mm_warmup(
+                "http://127.0.0.1:20000",
+                "qwen4-35b-a3b",
+                mm_warmup_per_prefill=2,
+                num_prefill_instances=6,
+                target_urls=targets,
+                reset_urls=targets,
+                sender=fake_send,
+            )
+        self.assertEqual(info["mm_warmup_mode"], "post_readiness_per_prefill_and_router")
+        self.assertEqual(info["mm_warmup_targets"], 6)
+        self.assertEqual(info["mm_warmup_direct_frames"], 12)
+        self.assertEqual(info["mm_warmup_router_frames"], 6)
+        self.assertEqual(info["mm_warmup_frames"], 18)
+        self.assertEqual(info["mm_warmup_errors"], 0)
+        self.assertEqual(info["mm_warmup_resolution"], "320x180")
+        self.assertTrue(info["mm_warmup_apc_reset"])
+        self.assertEqual(len(reset_calls), 1)
+        # Verify EVERY Prefill/Both target received exactly 2 direct frames
+        for t in targets:
+            self.assertEqual(sum(1 for u, _ in sent if u == t), 2, f"target {t} missed direct MM warmup")
+        self.assertEqual(sum(1 for u, _ in sent if u == "http://127.0.0.1:20000"), 6)
+        # Verify strictly unique leading prefixes + valid PNG data URI + trailing text on every frame
+        leads = set()
+        for _, payload in sent:
+            parts = payload["messages"][0]["content"]
+            self.assertEqual(len(parts), 3)
+            self.assertEqual(parts[0]["type"], "text")
+            self.assertEqual(parts[1]["type"], "image_url")
+            self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+            self.assertEqual(parts[2]["type"], "text")
+            leads.add(parts[0]["text"])
+        self.assertEqual(len(leads), 18)
+
+    def test_post_readiness_mm_warmup_router_fanout_and_opt_out_and_text_only_skip(self) -> None:
+        sent: list[tuple[str, dict]] = []
+
+        def fake_send(url: str, _model: str, payload: dict) -> dict:
+            sent.append((url, payload))
+            return {"ok": True, "status": 200, "target_url": url, "elapsed_ms": 3.0, "error": ""}
+
+        # Router-only mode (e.g. H800 5P3D or DP8 without direct target URLs)
+        info = runner.run_post_readiness_mm_warmup(
+            "http://127.0.0.1:20000",
+            "qwen4-35b-a3b",
+            mm_warmup_per_prefill=2,
+            num_prefill_instances=5,
+            sender=fake_send,
+        )
+        self.assertEqual(info["mm_warmup_mode"], "post_readiness_router_fanout")
+        self.assertEqual(info["mm_warmup_frames"], 10)
+        self.assertEqual(info["mm_warmup_direct_frames"], 0)
+        self.assertEqual(info["mm_warmup_router_frames"], 10)
+        self.assertEqual(len(sent), 10)
+
+        # Legacy opt-out (mm_warmup_per_prefill=0) sends zero frames
+        sent.clear()
+        off = runner.run_post_readiness_mm_warmup(
+            "http://127.0.0.1:20000", "qwen4-35b-a3b", mm_warmup_per_prefill=0, num_prefill_instances=5, sender=fake_send
+        )
+        self.assertEqual(off["mm_warmup_mode"], "disabled")
+        self.assertEqual(off["mm_warmup_frames"], 0)
+        self.assertEqual(len(sent), 0)
+
+        # Text-only subset list skips MM warmup automatically (e.g. DeepSeek-V4.1)
+        skip = runner.run_post_readiness_mm_warmup(
+            "http://127.0.0.1:20000", "dsv41", mm_warmup_per_prefill=2, num_prefill_instances=8,
+            sender=fake_send, has_multimodal_subset=False,
+        )
+        self.assertEqual(skip["mm_warmup_mode"], "skipped_no_multimodal_subset")
+        self.assertEqual(skip["mm_warmup_frames"], 0)
+        self.assertEqual(len(sent), 0)
+
+    def test_main_runs_mm_warmup_before_round1_and_records_manifest_isolation(self) -> None:
+        import json
+        from infer_rsi.ops.run_archive import diff_run_manifests
+
+        events: list[str] = []
+
+        def fake_mm_send(url: str, _model: str, _payload: dict, **_kw) -> dict:
+            events.append(f"mm:{url}")
+            return {"ok": True, "status": 200, "target_url": url, "elapsed_ms": 2.0, "error": ""}
+
+        def fake_chat(_url: str, _model: str, req, **_kw) -> dict:
+            events.append(f"chat:{req.slice_id}")
+            return {
+                "req_id": req.req_id, "ok": True, "error": "",
+                "ttft_ms": 150.0, "tpot_ms": 12.0, "prompt_tokens": 512,
+                "cached_prompt_tokens": 0, "output_tokens": 32,
+                "max_tokens": req.max_tokens, "text": "Detailed multimodal engineering answer.",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            arch = Path(td) / "archive"
+            out_new = Path(td) / "new.json"
+            out_old = Path(td) / "old.json"
+            with (
+                patch.object(runner, "send_mm_warmup_request", side_effect=fake_mm_send),
+                patch.object(runner, "stream_openai_chat", side_effect=fake_chat),
+                patch.object(runner.cc, "reset_prefix_cache", return_value={}),
+            ):
+                rc1 = runner.main([
+                    "--url", "http://127.0.0.1:20000",
+                    "--model", "qwen4-35b-a3b",
+                    "--stage-id", "run_mm_new",
+                    "--stage-label", "MM New",
+                    "--hw-profile", "atlas_a5_950dt_8die",
+                    "--num-dies", "8",
+                    "--topology", "pd_4p4d",
+                    "--subsets", "adv_multimodal",
+                    "--requests", "4",
+                    "--concurrency", "2",
+                    "--rounds", "1",
+                    "--warmup", "0",
+                    "--mm-warmup-per-prefill", "2",
+                    "--mm-warmup-target-url", "http://127.0.0.1:21000",
+                    "--mm-warmup-target-url", "http://127.0.0.1:21001",
+                    "--archive-dir", str(arch),
+                    "--out", str(out_new),
+                ])
+                self.assertEqual(rc1, 0)
+                # Chronological invariant: EVERY mm warmup request completes strictly BEFORE first chat request
+                first_chat_idx = next(i for i, e in enumerate(events) if e.startswith("chat:"))
+                self.assertGreater(first_chat_idx, 0)
+                self.assertTrue(all(e.startswith("mm:") for e in events[:first_chat_idx]))
+                self.assertTrue(all(e.startswith("chat:") for e in events[first_chat_idx:]))
+
+                rc2 = runner.main([
+                    "--url", "http://127.0.0.1:20000",
+                    "--model", "qwen4-35b-a3b",
+                    "--stage-id", "run_mm_legacy",
+                    "--stage-label", "MM Legacy",
+                    "--hw-profile", "atlas_a5_950dt_8die",
+                    "--num-dies", "8",
+                    "--topology", "pd_4p4d",
+                    "--subsets", "adv_multimodal",
+                    "--requests", "4",
+                    "--concurrency", "2",
+                    "--rounds", "1",
+                    "--warmup", "0",
+                    "--mm-warmup-per-prefill", "0",
+                    "--archive-dir", str(arch),
+                    "--out", str(out_old),
+                ])
+                self.assertEqual(rc2, 0)
+
+            card_new = json.loads(out_new.read_text(encoding="utf-8"))
+            card_old = json.loads(out_old.read_text(encoding="utf-8"))
+            self.assertEqual(card_new["metadata"]["mm_warmup_mode"], "post_readiness_per_prefill_and_router")
+            self.assertEqual(card_new["metadata"]["mm_warmup_frames"], 6)
+            self.assertGreaterEqual(card_new["metadata"]["mm_warmup_wall_s"], 0.0)
+            self.assertEqual(card_old["metadata"]["mm_warmup_mode"], "disabled")
+            self.assertEqual(card_old["metadata"]["mm_warmup_frames"], 0)
+
+            manifests = {
+                json.loads(p.read_text(encoding="utf-8"))["run_id"]: json.loads(p.read_text(encoding="utf-8"))
+                for p in arch.rglob("*.json")
+                if p.parent != arch
+            }
+            self.assertIn("run_mm_new", manifests)
+            self.assertIn("run_mm_legacy", manifests)
+            m_new = manifests["run_mm_new"]
+            m_old = manifests["run_mm_legacy"]
+            self.assertEqual(m_new["params_snapshot"]["mm_warmup_mode"], "post_readiness_per_prefill_and_router")
+            self.assertEqual(m_new["params_snapshot"]["mm_warmup_frames"], 6)
+            self.assertIn("mm_warmup_wall_s", m_new["result_summary"])
+            self.assertIn("mm_warmup_first_frame_ms", m_new["result_summary"])
+            self.assertIn("mm_warmup_last_frame_ms", m_new["result_summary"])
+            self.assertIn("mm_warmup_cold_delta_ms", m_new["result_summary"])
+            self.assertIn("mm_warmup_cold_spike", m_new["result_summary"])
+            self.assertIn("mm_warmup_first_frame_ms", card_new["metadata"])
+            self.assertIn("mm_warmup_last_frame_ms", card_new["metadata"])
+            # Legacy vs New MUST be flagged as FAIRNESS_VIOLATION to block silent mixing
+            diff = diff_run_manifests(m_new, m_old)
+            self.assertEqual(diff["verdict"], "FAIRNESS_VIOLATION")
+            self.assertIn("params.mm_warmup_mode", diff["diffs"])
+            self.assertIn("params.mm_warmup_frames", diff["diffs"])
+
+    def test_mm_warmup_detects_cold_start_spike_and_emits_diagnostic_log(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        def fake_send_spike(url: str, _model: str, payload: dict) -> dict:
+            lead = payload["messages"][0]["content"][0]["text"]
+            # Cold first frame on target 1 spikes to 4200ms; warm tail frames settle at 120ms
+            if "direct-t1-f0" in lead:
+                ms = 4200.0
+            elif "-f0-" in lead:
+                ms = 800.0
+            else:
+                ms = 120.0
+            return {"ok": True, "status": 200, "target_url": url, "elapsed_ms": ms, "error": ""}
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            info = runner.run_post_readiness_mm_warmup(
+                "http://127.0.0.1:20000",
+                "qwen4-35b-a3b",
+                mm_warmup_per_prefill=2,
+                target_urls=["http://127.0.0.1:21000", "http://127.0.0.1:21001"],
+                stage_id="a3_spike_probe",
+                sender=fake_send_spike,
+            )
+        self.assertEqual(info["mm_warmup_first_frame_ms"], 4200.0)
+        self.assertEqual(info["mm_warmup_last_frame_ms"], 120.0)
+        self.assertEqual(info["mm_warmup_cold_delta_ms"], 4080.0)
+        self.assertTrue(info["mm_warmup_cold_spike"])
+        self.assertIn("MM_COLD_START_SPIKE:", buf.getvalue())
+        self.assertIn("a3_spike_probe", buf.getvalue())
+
+        # Router-only two-wave mode with small delta (<3000ms) stays quiet
+        buf_quiet = io.StringIO()
+        def fake_send_warm(url: str, _model: str, payload: dict) -> dict:
+            lead = payload["messages"][0]["content"][0]["text"]
+            ms = 450.0 if "router-cold" in lead else 110.0
+            return {"ok": True, "status": 200, "target_url": url, "elapsed_ms": ms, "error": ""}
+
+        with redirect_stdout(buf_quiet):
+            quiet = runner.run_post_readiness_mm_warmup(
+                "http://127.0.0.1:20000",
+                "qwen4-35b-a3b",
+                mm_warmup_per_prefill=2,
+                num_prefill_instances=4,
+                stage_id="h800_warm_probe",
+                sender=fake_send_warm,
+            )
+        self.assertEqual(quiet["mm_warmup_first_frame_ms"], 450.0)
+        self.assertEqual(quiet["mm_warmup_last_frame_ms"], 110.0)
+        self.assertEqual(quiet["mm_warmup_cold_delta_ms"], 340.0)
+        self.assertFalse(quiet["mm_warmup_cold_spike"])
+        self.assertNotIn("MM_COLD_START_SPIKE", buf_quiet.getvalue())
+
+    def test_a3_and_a5_runners_wire_mm_warmup_default_and_syntax_clean(self) -> None:
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parents[1]
+        for fname in ("a3_cc_ladder.sh", "a5_cc_ladder.sh"):
+            fpath = repo_root / "infer_rsi" / "bench" / "runners" / fname
+            src = fpath.read_text(encoding="utf-8")
+            self.assertIn("MM_WARMUP_PER_PREFILL", src)
+            self.assertIn("--mm-warmup-per-prefill", src)
+            self.assertIn("--mm-warmup-target-url", src)
+            res = subprocess.run(["bash", "-n", str(fpath)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, f"bash -n failed for {fname}: {res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

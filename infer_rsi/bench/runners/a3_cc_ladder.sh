@@ -12,7 +12,7 @@ python3 -m infer_rsi.cli ops verify-spec "$SPEC_JSON" --script-id a3_cc_ladder -
 eval "$(python3 - "$SPEC_JSON" <<'PY'
 import json, os, shlex, sys
 s = json.load(open(sys.argv[1]))
-for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mooncake_trace","auto_saturation_probe","auto_rebind","rebind_instance","rebind_port","rebind_from","rebind_to"):
+for k in ("run_id","mode","img","va_tar","git_sha","devs","npu_ids","port","base_port","sched_policy","rs_mode","rs_bin","sweeps","enable_slice_priority","cache_dir","out_dir","archive_dir","topology","use_opt","model_dir","bench_mode","stage_label","ccv2_requests","ccv2_concurrency","ccv2_concurrency_per_die","ccv2_rounds","ccv2_warmup","mm_warmup_per_prefill","mooncake_trace","auto_saturation_probe","auto_rebind","rebind_instance","rebind_port","rebind_from","rebind_to"):
     env_k = k.upper()
     raw = s.get(k, None)
     v = str(raw) if (raw is not None and str(raw) != "") else os.environ.get(env_k, "")
@@ -110,7 +110,8 @@ elif [ -n "${PRESET:-}" ]; then
   echo "ABORT: unknown PRESET=${PRESET}" >&2
   exit 2
 fi
-EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} ec_bytes=${EC_CPU_BYTES:-auto} swing=${SWING_COUNT:-auto} min_p=${AUTO_REBIND_MIN_P:-auto} min_d=${AUTO_REBIND_MIN_D:-auto} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0}"
+: "${MM_WARMUP_PER_PREFILL:=2}"
+EFF_ENV_LINE="EFFECTIVE_ENV preset=${PRESET:-none} kv_layout=${KV_CACHE_LAYOUT:-BLHNC} p_mbt=${PREFILL_MBT:-auto} d_mbt=${DECODE_MBT:-auto} d_mns=${DECODE_MAX_SEQS:-auto} engram_off=${ENGRAM_CPU_OFFLOAD:-true} ec_bytes=${EC_CPU_BYTES:-auto} swing=${SWING_COUNT:-auto} min_p=${AUTO_REBIND_MIN_P:-auto} min_d=${AUTO_REBIND_MIN_D:-auto} hc_persist=${HC_DECOMPOSED_PERSISTENT:-0} hc_max_r=${HC_DECOMPOSED_MAX_ROWS:-default} hc_pmin=${HC_DECOMPOSED_PREFILL_MIN_ROWS:-default} vit_cg=${CUDAGRAPH_MM_ENCODER:-0} vit_b=${ENCODER_CUDAGRAPH_TOKEN_BUDGETS:-none} p_decouple=${PREFILL_DECOUPLE_VIT_CG:-0} sjf=${AUTO_SJF_PRIORITY:-0} tpot_donor=${AUTO_REBIND_TPOT_DONOR_RATIO:-0} p_mtp_attn=${PREFILL_MTP_ATTN_ONLY:-0} vfirst_f=${VLLM_ASCEND_GDN_PREFILL_VFIRST_FALSE:-0} gdn_ckpt=${GDN_INTERNAL_PREFILL_CHECKPOINTS:-0} spec_tok=${SPECULATIVE_TOKENS:-${MTP_TOKENS:-2}} dis_mtp=${DISABLE_MTP:-0} mm_warm=${MM_WARMUP_PER_PREFILL}"
 echo "$EFF_ENV_LINE"
 printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 
@@ -480,8 +481,32 @@ PY
     --requests "${CCV2_REQUESTS:-48}" --concurrency "${CCV2_CONCURRENCY:-0}"
     --concurrency-per-die "${CCV2_CONCURRENCY_PER_DIE:-4}"
     --rounds "${CCV2_ROUNDS:-3}" --warmup "${CCV2_WARMUP:-24}"
+    --mm-warmup-per-prefill "${MM_WARMUP_PER_PREFILL}"
     --power-source npu --chip-tag "Ascend910" --npu-ids "$NPU_IDS"
     --archive-dir "$ARCHIVE_DIR" --out "$OUT_DIR/${RUN_ID}.json")
+  if [ "$MODE" = "dp8" ]; then
+    CCV2_ARGS+=(--mm-warmup-num-prefills 8)
+  elif [ "$MODE" = "standalone_1die" ]; then
+    CCV2_ARGS+=(--mm-warmup-num-prefills 1)
+  elif [ "$MODE" = "pd_2tp2p_4d" ] || [ "$MODE" = "pd_3tp2p_2d" ]; then
+    _MM_NP=2; [ "$MODE" = "pd_3tp2p_2d" ] && _MM_NP=3
+    for ((_mi=0; _mi<_MM_NP; _mi++)); do CCV2_ARGS+=(--mm-warmup-target-url "http://127.0.0.1:$((BASE_PORT+_mi))"); done
+  else
+    _MM_N=8; _MM_PC=5; _MM_SS=3; _MM_SDEF=3
+    [ "$MODE" = "pd_6p2d" ] && _MM_PC=6
+    [ "$MODE" = "pd_4p4d" ] && _MM_PC=4
+    [ "$MODE" = "pd_12p4d_16die" ] && { _MM_N=16; _MM_PC=12; _MM_SS=6; _MM_SDEF=6; }
+    [ "$MODE" = "pd_10p6d_16die" ] && { _MM_N=16; _MM_PC=10; _MM_SS=6; _MM_SDEF=6; }
+    [ "$MODE" = "pd_13p3d_16die" ] && { _MM_N=16; _MM_PC=13; _MM_SS=7; _MM_SDEF=6; }
+    [ "$MODE" = "pd_14p2d_16die" ] && { _MM_N=16; _MM_PC=14; _MM_SS=8; _MM_SDEF=6; }
+    _MM_SN="${SWING_COUNT:-$_MM_SDEF}"
+    for ((_mi=0; _mi<_MM_N; _mi++)); do
+      if [ "${STANDBY_SLEEP_MODE:-0}" = "1" ] && [ "$MODE" = "pd_5p3d" ] && [ "$_mi" -eq 4 ]; then continue; fi
+      if [ "$_mi" -lt "$_MM_PC" ] || { [ "$USE_OPT" = "1" ] && [ "${AUTO_REBIND:-0}" = "1" ] && [ "$_mi" -ge "$_MM_SS" ] && [ "$_mi" -lt $((_MM_SS + _MM_SN)) ]; }; then
+        CCV2_ARGS+=(--mm-warmup-target-url "http://127.0.0.1:$((BASE_PORT+_mi))")
+      fi
+    done
+  fi
   IFS="," read -r -a _RU_ARR <<< "$RESET_URLS"
   for _ru in "${_RU_ARR[@]}"; do [ -n "$_ru" ] && CCV2_ARGS+=(--reset-url "$_ru"); done
   [ -n "${MOONCAKE_TRACE:-}" ] && [ -f "$MOONCAKE_TRACE" ] && CCV2_ARGS+=(--mooncake-trace "$MOONCAKE_TRACE")

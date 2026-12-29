@@ -237,6 +237,102 @@ def build_workload(seed: int, tenants: int, zipf_alpha: float) -> dict[str, list
     }
 
 
+async def run_mm_warmup(
+    sess: aiohttp.ClientSession,
+    rs_url: str,
+    *,
+    mm_warmup_per_prefill: int = 2,
+    num_prefillers: int = 4,
+    model: str = MODEL,
+    cold_spike_threshold_ms: float = 3000.0,
+    arm: str = "",
+) -> dict[str, Any]:
+    """Post-readiness, pre-Phase-1 two-wave unique-prefix 320x180 PNG warmup across GPU Prefillers."""
+    import statistics
+    from infer_rsi.bench.cc_stage_score import _build_mm_warmup_payload
+
+    per_p = max(0, int(mm_warmup_per_prefill))
+    n_p = max(1, int(num_prefillers))
+    thresh = float(cold_spike_threshold_ms)
+    if per_p <= 0:
+        return {
+            "mm_warmup_mode": "disabled",
+            "mm_warmup_per_prefill": 0,
+            "mm_warmup_num_prefill_instances": n_p,
+            "mm_warmup_frames": 0,
+            "mm_warmup_ok": 0,
+            "mm_warmup_errors": 0,
+            "mm_warmup_resolution": "320x180",
+            "mm_warmup_first_frame_ms": 0.0,
+            "mm_warmup_last_frame_ms": 0.0,
+            "mm_warmup_cold_delta_ms": 0.0,
+            "mm_warmup_cold_spike": False,
+            "mm_warmup_cold_spike_threshold_ms": thresh,
+            "mm_warmup_wall_s": 0.0,
+        }
+
+    total_frames = max(2, n_p * per_p)
+    wave1_n = min(n_p, total_frames - 1) if total_frames >= 2 else total_frames
+    wave2_n = total_frames - wave1_n
+    t0 = time.perf_counter()
+
+    async def _send_one(idx: int, tag: str) -> tuple[bool, float]:
+        payload = _build_mm_warmup_payload(
+            model,
+            frame_idx=idx,
+            salt=f"gpu-{tag}-{idx:03d}",
+            max_tokens=4,
+            vision_width=320,
+            vision_height=180,
+        )
+        req_t0 = time.perf_counter()
+        try:
+            async with sess.post(
+                f"{rs_url.rstrip('/')}/v1/chat/completions",
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=180),
+            ) as resp:
+                await resp.read()
+                ok = 200 <= resp.status < 300
+                return ok, round((time.perf_counter() - req_t0) * 1000.0, 2)
+        except Exception:
+            return False, round((time.perf_counter() - req_t0) * 1000.0, 2)
+
+    w1 = await asyncio.gather(*[_send_one(i, "cold") for i in range(wave1_n)])
+    w2 = await asyncio.gather(*[_send_one(wave1_n + i, "warm") for i in range(wave2_n)]) if wave2_n > 0 else []
+    results = list(w1) + list(w2)
+    wall_s = round(time.perf_counter() - t0, 3)
+    ok_cnt = sum(1 for ok, _ in results if ok)
+    w1_ms = [ms for ok, ms in w1 if ok]
+    w2_ms = [ms for ok, ms in w2 if ok]
+    first_ms = round(max(w1_ms), 2) if w1_ms else 0.0
+    last_ms = round(statistics.median(w2_ms), 2) if w2_ms else first_ms
+    delta_ms = round(max(0.0, first_ms - last_ms), 2)
+    cold_spike = bool(ok_cnt > 0 and delta_ms > thresh)
+    if cold_spike:
+        print(
+            f"MM_COLD_START_SPIKE: stage={arm or 'gpu_sweep'} first_frame_ms={first_ms} "
+            f"last_frame_ms={last_ms} delta_ms={delta_ms} threshold_ms={thresh} "
+            f"frames={ok_cnt}/{total_frames} wall={wall_s}s",
+            flush=True,
+        )
+    return {
+        "mm_warmup_mode": "post_readiness_router_fanout",
+        "mm_warmup_per_prefill": per_p,
+        "mm_warmup_num_prefill_instances": n_p,
+        "mm_warmup_frames": total_frames,
+        "mm_warmup_ok": ok_cnt,
+        "mm_warmup_errors": total_frames - ok_cnt,
+        "mm_warmup_resolution": "320x180",
+        "mm_warmup_first_frame_ms": first_ms,
+        "mm_warmup_last_frame_ms": last_ms,
+        "mm_warmup_cold_delta_ms": delta_ms,
+        "mm_warmup_cold_spike": cold_spike,
+        "mm_warmup_cold_spike_threshold_ms": thresh,
+        "mm_warmup_wall_s": wall_s,
+    }
+
+
 async def main() -> None:
     if aiohttp is None:
         raise SystemExit("gpu_fair_sweep requires `aiohttp` (pip install aiohttp)")
@@ -251,6 +347,18 @@ async def main() -> None:
     ap.add_argument("--tenants", type=int, default=32)
     ap.add_argument("--zipf-alpha", type=float, default=1.30)
     ap.add_argument("--warmup-reqs", type=int, default=24)
+    ap.add_argument(
+        "--mm-warmup-per-prefill",
+        type=int,
+        default=2,
+        help="Post-readiness, pre-Phase-1 multimodal PNG warmup frames per Prefill instance (default 2; 0=off)",
+    )
+    ap.add_argument(
+        "--mm-warmup-num-prefills",
+        type=int,
+        default=0,
+        help="Explicit Prefill instance count for MM warmup (0=auto-infer from --topology, fallback 4)",
+    )
     ap.add_argument(
         "--gpu-indices",
         default="",
@@ -282,6 +390,20 @@ async def main() -> None:
             if not r["ok"]:
                 print(f"WARM_WARN_{i}: {r}", flush=True)
         print("WARMUP_DONE", flush=True)
+
+        from infer_rsi.bench.cc_stage_score import infer_num_prefill_instances
+
+        n_prefills = infer_num_prefill_instances(
+            args.hw_profile, args.topology, num_dies=4, explicit=args.mm_warmup_num_prefills
+        )
+        mm_warm = await run_mm_warmup(
+            sess,
+            args.rs_url,
+            mm_warmup_per_prefill=args.mm_warmup_per_prefill,
+            num_prefillers=n_prefills,
+            arm=args.arm,
+        )
+        print("MM_WARMUP_GPU:", json.dumps(mm_warm), flush=True)
 
         fault_res: dict[str, Any] = {}
 
@@ -321,7 +443,7 @@ async def main() -> None:
             gpu_indices=gpu_set,
         )
 
-    out = {"arm": args.arm, "phases": [r1, r2, r3], "fault_leave": fault_res}
+    out = {"arm": args.arm, "metadata": mm_warm, "phases": [r1, r2, r3], "fault_leave": fault_res}
     Path(args.out).write_text(json.dumps(out, indent=2, ensure_ascii=False))
     print(f"SAVED_GPU_SWEEP: {args.out}", flush=True)
 
@@ -337,6 +459,10 @@ async def main() -> None:
                 "tenants": args.tenants,
                 "zipf_alpha": args.zipf_alpha,
                 "warmup_reqs": args.warmup_reqs,
+                "mm_warmup_mode": mm_warm["mm_warmup_mode"],
+                "mm_warmup_per_prefill": mm_warm["mm_warmup_per_prefill"],
+                "mm_warmup_frames": mm_warm["mm_warmup_frames"],
+                "mm_warmup_num_prefill_instances": mm_warm["mm_warmup_num_prefill_instances"],
                 "rs_url": args.rs_url,
             }
         )
