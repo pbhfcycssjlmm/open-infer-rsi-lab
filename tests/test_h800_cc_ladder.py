@@ -226,7 +226,7 @@ class TestH800CcLadderRunner(unittest.TestCase):
             targets1 = [args1[i + 1] for i, a in enumerate(args1) if a == "--mm-warmup-target-url"]
             self.assertEqual(targets1, [f"http://127.0.0.1:{22500 + i}" for i in range(5)])
             dlog = docker_log.read_text(encoding="utf-8")
-            self.assertIn("--name ccbench-h800-h800_s4_champ --gpus device=0,1,2,3,4,5,6,7", dlog)
+            self.assertIn('--name ccbench-h800-h800_s4_champ --gpus "device=0,1,2,3,4,5,6,7"', dlog)
             self.assertIn("CLEANED_ccbench-h800-h800_s4_champ_OK", res1.stdout)
 
             # 2) PRESET=h800_dp8_champion with explicit mm_warmup_per_prefill=0 (legacy parity)

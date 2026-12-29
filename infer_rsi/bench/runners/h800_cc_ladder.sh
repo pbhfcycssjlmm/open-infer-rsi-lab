@@ -227,7 +227,7 @@ printf '%s\n' "$EFF_ENV_LINE" > "$OUT_DIR/${RUN_ID}_effective_env.txt"
 CONTAINER_STARTED=1
 "$DOCKER" stop -t 15 "$CNAME" >/dev/null 2>&1 || true
 "$DOCKER" rm -f "$CNAME" >/dev/null 2>&1 || true
-"$DOCKER" run -d --name "$CNAME" --gpus "device=${DEVS}" --net=host --ipc=host --shm-size=64g \
+"$DOCKER" run -d --name "$CNAME" --gpus "\"device=${DEVS}\"" --net=host --ipc=host --shm-size=64g \
   -v "$MODEL_DIR":/models/qwen4:ro -v "$OUT_DIR":/run_out -v "$CACHE_DIR":/local_cache \
   -v "$LAB_ROOT":/lab_root:ro \
   --entrypoint tail "$IMG" -f /dev/null >/dev/null
