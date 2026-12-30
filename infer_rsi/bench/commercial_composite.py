@@ -169,6 +169,11 @@ class CompositeRequest:
     has_vision_frame: bool = False
     vision_frame_idx: int = 0
     priority: int | None = None
+    vision_image_uris: tuple[str, ...] = ()
+    vision_frame_refs: tuple[tuple[str, str, str, int], ...] = ()
+    ttft_sla_ms_override: float | None = None
+    tpot_sla_ms_override: float | None = None
+    request_tier: str = ""
 
 
 @dataclass(frozen=True)

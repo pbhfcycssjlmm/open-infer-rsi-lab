@@ -698,7 +698,7 @@ def build_scorecard(
     )
     peak_pool_mfu = round(max((float(r["measured"].get("pool_prefill_mfu_pct") or 0.0) for r in rows), default=0.0), 2)
     peak_decode_mbu = round(max((float(r["measured"].get("decode_mbu_pct") or 0.0) for r in rows), default=0.0), 2)
-    return {
+    out: dict[str, Any] = {
         "schema_version": SCORECARD_SCHEMA_VERSION,
         "dataset_id": DATASET_ID,
         "service_label": service_label,
@@ -717,8 +717,15 @@ def build_scorecard(
         "weakest_sub_id": weakest["sub_id"],
         "strongest_sub_id": strongest["sub_id"],
         "subdataset_count": len(rows),
+        "unit_mode": unit_mode,
         "normalization_mode": "leaderboard_best_100" if peer_max_by_sub else "standalone_half_sat",
     }
+    sub_ids_set = {s.sub_id for s in subs}
+    if sub_ids_set and sub_ids_set.issubset(set(AD6_LADDER_BY_ID)):
+        out["exam_profile"] = "ad_6_unified"
+        out["prerequisite_gates"] = dict(AD6_PREREQUISITE_GATES)
+        out["offline_certifications"] = list(AD6_OFFLINE_CERTIFICATIONS)
+    return out
 
 
 def build_leaderboard(
@@ -1030,6 +1037,140 @@ COMPOSITE_LADDER: tuple[SubDataset, ...] = (
 
 LADDER_BY_ID: dict[str, SubDataset] = {s.sub_id: s for s in COMPOSITE_LADDER}
 
+# --- AD-6 Unified Autonomous Driving & Smart Cockpit Benchmark (6 sub-datasets, sum=1.00) ---
+AD6_PREREQUISITE_GATES: dict[str, dict[str, Any]] = {
+    "mme_2374": {
+        "name_zh": "全量 MME 2,374 题精度硬门禁",
+        "required_questions": 2374,
+        "min_score": 2120.64,
+        "max_errors": 0,
+        "enable_thinking": False,
+        "veto": True,
+    },
+    "cockpit_200_func_call": {
+        "name_zh": "座舱 200 车控 Function-Call AST 回归门禁",
+        "required_cases": 200,
+        "min_pass_rate": 0.99,
+        "max_errors": 0,
+        "veto": True,
+    },
+    "anti_cheat_and_warmup": {
+        "name_zh": "6 道防作弊硬门禁 + 首轮预热丢弃稳态验收",
+        "anti_cheat_gates": 6,
+        "round_1_warmup_discard": True,
+        "forbid_synthetic_vision": True,
+        "veto": True,
+    },
+}
+
+AD6_OFFLINE_CERTIFICATIONS: tuple[str, ...] = (
+    "512k_to_1m_driving_log_replay",
+)
+
+AD6_LADDER: tuple[SubDataset, ...] = (
+    SubDataset(
+        sub_id="ad_1_short_cmd",
+        name_zh="高频短交互与车控响应",
+        tier=1,
+        difficulty=0.15,
+        capability_zh="真实车控语音与 Function-Call 响应（128–512 输入、128 输出、0% 纯冷缓存）",
+        input_tokens=(128, 512),
+        output_tokens=128,
+        ttft_sla_ms=800.0,
+        tpot_sla_ms=35.0,
+        ref_goodput_per_die=1.5,
+        ref_tok_per_mw=600_000.0,
+        prefix_reuse=0.0,
+        data_source_type="ad6_short_cmd",
+        drilldown_tech_bench="tech_short_decode_roofline",
+    ),
+    SubDataset(
+        sub_id="ad_2_long_gen",
+        name_zh="长篇播报与连续吐字稳态",
+        tier=1,
+        difficulty=0.10,
+        capability_zh="真实故障排查与行程播报连续长吐字稳态（256–512 输入、512 输出、0% 纯冷缓存）",
+        input_tokens=(256, 512),
+        output_tokens=512,
+        ttft_sla_ms=2000.0,
+        tpot_sla_ms=50.0,
+        ref_goodput_per_die=0.8,
+        ref_tok_per_mw=800_000.0,
+        prefix_reuse=0.0,
+        data_source_type="ad6_long_gen",
+        drilldown_tech_bench="tech_fa3_vs_fia_micro",
+    ),
+    SubDataset(
+        sub_id="ad_3_vision_cockpit",
+        name_zh="车端多模态视觉并发",
+        tier=2,
+        difficulty=0.25,
+        capability_zh="权威真实 4 路环视实拍多图（nuScenes/DriveLM）+ 文本并发，校验亚秒首字与低抖动吐字",
+        input_tokens=(3584, 6144),
+        output_tokens=160,
+        ttft_sla_ms=800.0,
+        tpot_sla_ms=25.0,
+        ref_goodput_per_die=0.8,
+        ref_tok_per_mw=500_000.0,
+        prefix_reuse=0.0,
+        multimodal=True,
+        data_source_type="ad6_vision_cockpit",
+        drilldown_tech_bench="tech_media_url_prefix_weight",
+    ),
+    SubDataset(
+        sub_id="ad_4_longctx_hol",
+        name_zh="长文手册/复盘与抗队头阻塞",
+        tier=2,
+        difficulty=0.20,
+        capability_zh="短车控（512，TTFT≤800ms）与长手册/行车日志（16K–32K，TTFT≤3000ms）同池混跑分档判定 SLA",
+        input_tokens=(512, 32768),
+        output_tokens=192,
+        ttft_sla_ms=3000.0,
+        tpot_sla_ms=50.0,
+        ref_goodput_per_die=1.0,
+        ref_tok_per_mw=600_000.0,
+        prefix_reuse=0.5,
+        data_source_type="ad6_longctx_hol",
+        drilldown_tech_bench="tech_lane_isolation_hol",
+    ),
+    SubDataset(
+        sub_id="ad_5_fleet_hotspot",
+        name_zh="车队多租户热点与前缀复用",
+        tier=3,
+        difficulty=0.15,
+        capability_zh="Zipf α=1.3 车队多租户热点洪峰，共享 24 项车控 Schema 与突发天气/拥堵 V2X 预警（APC 90%）",
+        input_tokens=(7168, 10240),
+        output_tokens=128,
+        ttft_sla_ms=1500.0,
+        tpot_sla_ms=50.0,
+        ref_goodput_per_die=1.8,
+        ref_tok_per_mw=600_000.0,
+        prefix_reuse=0.9,
+        data_source_type="ad6_fleet_hotspot",
+        drilldown_tech_bench="tech_srbring_fanout_crossover",
+    ),
+    SubDataset(
+        sub_id="ad_6_tidal_elastic",
+        name_zh="早晚高峰潮汐弹性切换",
+        tier=3,
+        difficulty=0.15,
+        capability_zh="纯黑盒车联网潮汐流量在早晚高峰长预填（12K–16K）与夜间长复盘（512 tok）间相变轮换",
+        input_tokens=(128, 16384),
+        output_tokens=512,
+        ttft_sla_ms=2500.0,
+        tpot_sla_ms=50.0,
+        ref_goodput_per_die=0.8,
+        ref_tok_per_mw=500_000.0,
+        prefix_reuse=0.0,
+        fault_injection=False,
+        data_source_type="ad6_tidal_elastic",
+        drilldown_tech_bench="tech_o35_kv_both_rebind_probe",
+    ),
+)
+
+AD6_LADDER_BY_ID: dict[str, SubDataset] = {s.sub_id: s for s in AD6_LADDER}
+ALL_SUBDATASETS_BY_ID: dict[str, SubDataset] = {**LADDER_BY_ID, **AD6_LADDER_BY_ID}
+
 # Business-aligned Exam Profiles: select the exact commercial sub-datasets matching
 # the model's target production workload (raw 8-subset manifests stay archived for audit).
 EXAM_PROFILES: dict[str, dict[str, Any]] = {
@@ -1053,6 +1194,15 @@ EXAM_PROFILES: dict[str, dict[str, Any]] = {
         "excluded_sub_ids": (),
         "rationale_zh": "保留全部 8 商业子集，供 Coding/Agent 旗舰模型与历史全量归档对照。",
     },
+    "ad_6_unified": {
+        "name_zh": "智驾云推理统一考卷（AD-6 · 6 场景 1 对 1 · 单物理卡对齐）",
+        "sub_ids": tuple(s.sub_id for s in AD6_LADDER),
+        "excluded_sub_ids": (),
+        "default_unit_mode": "card",
+        "prerequisite_gates": AD6_PREREQUISITE_GATES,
+        "offline_certifications": AD6_OFFLINE_CERTIFICATIONS,
+        "rationale_zh": "面向智能驾驶与智能座舱云推理服务的 6 维严格 1 对 1 统一考卷（权重和 1.00），叠加 3 项前置一票否决精度/合规门禁与 512K–1M 离线日志复盘认证。",
+    },
 }
 
 
@@ -1061,7 +1211,7 @@ def ladder_for_exam(exam_profile: str = "qwen4_multimodal_online") -> tuple[SubD
     prof = EXAM_PROFILES.get(exam_profile)
     if prof is None:
         raise ValueError(f"Unknown exam_profile: {exam_profile!r} (expected one of {tuple(EXAM_PROFILES)})")
-    return tuple(LADDER_BY_ID[sid] for sid in prof["sub_ids"])
+    return tuple(ALL_SUBDATASETS_BY_ID[sid] for sid in prof["sub_ids"])
 
 SUB_COLORS: dict[str, str] = {
     "basic_short_chat": "#94a3b8",
@@ -1072,6 +1222,12 @@ SUB_COLORS: dict[str, str] = {
     "high_hotspot_skew": "#9a5b13",
     "high_mixed_interference": "#0f766e",
     "high_tidal_phase_shift": "#a82828",
+    "ad_1_short_cmd": "#3b82f6",
+    "ad_2_long_gen": "#6366f1",
+    "ad_3_vision_cockpit": "#0891b2",
+    "ad_4_longctx_hol": "#0f766e",
+    "ad_5_fleet_hotspot": "#d97706",
+    "ad_6_tidal_elastic": "#dc2626",
 }
 
 
