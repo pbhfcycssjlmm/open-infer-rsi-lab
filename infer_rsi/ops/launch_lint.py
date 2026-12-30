@@ -52,7 +52,12 @@ def _strip_comments(text: str, *, strip_docstrings: bool = False) -> str:
     return "\n".join(lines)
 
 
-def lint_launch_text(text: str, *, source: str = "<inline>") -> list[LintFinding]:
+def lint_launch_text(
+    text: str,
+    *,
+    source: str = "<inline>",
+    check_host_fs: bool = False,
+) -> list[LintFinding]:
     """Run static launch command / shell script lint rules against raw text."""
     findings: list[LintFinding] = []
     clean = _strip_comments(text)
@@ -106,8 +111,8 @@ def lint_launch_text(text: str, *, source: str = "<inline>") -> list[LintFinding
             remediation="Use `TASK_QUEUE_ENABLE=1` (or unset) with ACLGraph, or add `--enforce-eager` only for debug runs.",
         ))
 
-    # Rule 7: MODEL_PATH_UNMOUNTED in `docker run` launch scripts
-    findings.extend(_check_docker_model_path_mounted(clean, source=source))
+    # Rule 7: MODEL_PATH_UNMOUNTED (and optional --check-host-fs) in `docker run` launch scripts
+    findings.extend(_check_docker_model_path_mounted(clean, source=source, check_host_fs=check_host_fs))
 
     return findings
 
@@ -125,8 +130,9 @@ def _expand_simple_vars(raw: str, literal_vars: dict[str, str]) -> str:
     return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", _sub, raw)
 
 
-def _extract_docker_mount_targets(joined: str, literal_vars: dict[str, str]) -> list[str]:
-    targets: list[str] = []
+def _extract_docker_mounts(joined: str, literal_vars: dict[str, str]) -> list[tuple[str, str]]:
+    """Return list of (host_src, container_target) literal absolute mount pairs."""
+    mounts: list[tuple[str, str]] = []
     try:
         tokens = shlex.split(joined)
     except ValueError:
@@ -160,59 +166,91 @@ def _extract_docker_mount_targets(joined: str, literal_vars: dict[str, str]) -> 
             expanded = _expand_simple_vars(vol_spec, literal_vars)
             parts = expanded.split(":")
             if len(parts) >= 2 and _is_literal_abs_path(parts[1]):
-                targets.append(posixpath.normpath(parts[1].strip()))
+                host_src = posixpath.normpath(parts[0].strip()) if _is_literal_abs_path(parts[0]) else ""
+                mounts.append((host_src, posixpath.normpath(parts[1].strip())))
         elif mount_spec:
             expanded = _expand_simple_vars(mount_spec, literal_vars)
+            host_src = ""
+            tgt = ""
             for item in expanded.split(","):
                 if "=" not in item:
                     continue
                 k, v = item.split("=", 1)
-                if k.strip() in ("target", "dst", "destination") and _is_literal_abs_path(v):
-                    targets.append(posixpath.normpath(v.strip()))
-    return targets
+                ks = k.strip()
+                if ks in ("source", "src") and _is_literal_abs_path(v):
+                    host_src = posixpath.normpath(v.strip())
+                elif ks in ("target", "dst", "destination") and _is_literal_abs_path(v):
+                    tgt = posixpath.normpath(v.strip())
+            if tgt:
+                mounts.append((host_src, tgt))
+    return mounts
 
 
-def _path_covered_by_mounts(model_path: str, mount_targets: list[str]) -> bool:
+def _resolve_host_path_for_mount(model_path: str, mounts: list[tuple[str, str]]) -> tuple[bool, str]:
+    """Return (covered, resolved_host_path) preferring longest matching container mount prefix."""
     mp = posixpath.normpath(model_path)
-    for tgt in mount_targets:
+    best: tuple[int, str, str] | None = None
+    for host_src, tgt in mounts:
         if tgt == "/" or mp == tgt or mp.startswith(tgt + "/"):
-            return True
-    return False
+            if best is None or len(tgt) > best[0]:
+                best = (len(tgt), host_src, tgt)
+    if best is None:
+        return False, ""
+    _, host_src, tgt = best
+    if not host_src:
+        return True, ""
+    rel = posixpath.relpath(mp, tgt)
+    host_resolved = host_src if rel == "." else posixpath.normpath(posixpath.join(host_src, rel))
+    return True, host_resolved
 
 
-def _check_docker_model_path_mounted(clean: str, *, source: str) -> list[LintFinding]:
+def _check_docker_model_path_mounted(
+    clean: str,
+    *,
+    source: str,
+    check_host_fs: bool = False,
+) -> list[LintFinding]:
     joined = re.sub(r"\\\s*\n", " ", clean)
     if not re.search(r"\bdocker\s+run\b", joined):
         return []
 
     literal_vars: dict[str, str] = {}
     for m in re.finditer(
-        r"(?:^|[;\s])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=['\"]?(/[^'\"\s$;`]+)['\"]?",
+        r"(?:^|[;\s])(?:export\s+|ENV\s+|-e\s+|--env(?:=|\s+))?['\"]?([A-Za-z_][A-Za-z0-9_]*)=['\"]?(/[^'\"\s$;`]+)['\"]?",
         joined,
     ):
         literal_vars[m.group(1)] = posixpath.normpath(m.group(2))
 
-    mount_targets = _extract_docker_mount_targets(joined, literal_vars)
+    mounts = _extract_docker_mounts(joined, literal_vars)
+    mount_targets = [tgt for _, tgt in mounts]
 
     model_paths: list[str] = []
     seen: set[str] = set()
-    for m in re.finditer(r"(?:--model)\s*(?:=|\s+)\s*(['\"]?)([^\s'\";]+)\1", joined):
-        raw_val = m.group(2).strip()
-        if _is_literal_abs_path(raw_val):
-            norm = posixpath.normpath(raw_val)
+
+    def _add_candidate(raw_val: str) -> None:
+        expanded = _expand_simple_vars(raw_val.strip().strip("'\""), literal_vars)
+        if _is_literal_abs_path(expanded):
+            norm = posixpath.normpath(expanded)
             if norm not in seen:
                 seen.add(norm)
                 model_paths.append(norm)
 
-    if "MODEL_PATH" in literal_vars:
-        norm = literal_vars["MODEL_PATH"]
-        if norm not in seen:
-            seen.add(norm)
-            model_paths.append(norm)
+    for m in re.finditer(r"(?:--model)\s*(?:=|\s+)\s*(['\"]?)([^\s'\";]+)\1", joined):
+        _add_candidate(m.group(2))
+    # Also support positional `vllm serve <model_path_or_$VAR>` (when next token is not a flag)
+    for m in re.finditer(r"\bvllm\s+serve\s+(['\"]?)([^\s'\";]+)\1", joined):
+        tok = m.group(2).strip()
+        if tok and not tok.startswith("-"):
+            _add_candidate(tok)
+
+    for key in ("MODEL_PATH", "MODEL"):
+        if key in literal_vars:
+            _add_candidate(literal_vars[key])
 
     findings: list[LintFinding] = []
     for mp in model_paths:
-        if not _path_covered_by_mounts(mp, mount_targets):
+        covered, host_path = _resolve_host_path_for_mount(mp, mounts)
+        if not covered:
             findings.append(LintFinding(
                 rule_id="MODEL_PATH_UNMOUNTED",
                 severity="error",
@@ -223,6 +261,16 @@ def _check_docker_model_path_mounted(clean: str, *, source: str) -> list[LintFin
                 ),
                 remediation=f"Add `-v {mp}:{mp}:ro` to `docker run` so the model directory is visible inside the container.",
             ))
+        elif check_host_fs and host_path:
+            hp = Path(host_path)
+            if not hp.exists() or (hp.is_dir() and not any(hp.iterdir())):
+                findings.append(LintFinding(
+                    rule_id="MODEL_HOST_DIR_EMPTY_OR_MISSING",
+                    severity="error",
+                    source=source,
+                    message=f"Mounted host model path `{host_path}` (container `{mp}`) is missing or empty.",
+                    remediation=f"Verify model weights exist at host path `{host_path}` or fix the `-v <host>:{mp}:ro` source path.",
+                ))
     return findings
 
 
@@ -273,16 +321,17 @@ def lint_all(
     cmd: str = "",
     scripts: list[str | Path] | None = None,
     proxy_files: list[str | Path] | None = None,
+    check_host_fs: bool = False,
 ) -> dict[str, Any]:
     """Run all launch & proxy lint checks and return a structured report."""
     findings: list[LintFinding] = []
     if cmd.strip():
-        findings.extend(lint_launch_text(cmd, source="<cmd>"))
+        findings.extend(lint_launch_text(cmd, source="<cmd>", check_host_fs=check_host_fs))
         findings.extend(lint_proxy_text(cmd, source="<cmd>"))
     for sp in scripts or ():
         p = Path(sp)
         text = p.read_text(encoding="utf-8", errors="replace")
-        findings.extend(lint_launch_text(text, source=str(p)))
+        findings.extend(lint_launch_text(text, source=str(p), check_host_fs=check_host_fs))
         if p.suffix == ".py":
             findings.extend(lint_proxy_text(text, source=str(p)))
     for pp in proxy_files or ():
@@ -305,13 +354,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cmd", default="", help="Inline launch command string to lint")
     ap.add_argument("--script", action="append", default=[], help="Launch shell/Python script file path (repeatable)")
     ap.add_argument("--proxy-file", action="append", default=[], help="Proxy Python/config file path (repeatable)")
+    ap.add_argument("--check-host-fs", action="store_true", help="Stat resolved host mount directory for --model to catch missing/empty host dirs")
     ap.add_argument("--json", action="store_true", help="Emit structured JSON report")
     args = ap.parse_args(argv)
 
     if not args.cmd and not args.script and not args.proxy_file:
         ap.error("Specify at least one of --cmd, --script, or --proxy-file")
 
-    report = lint_all(cmd=args.cmd, scripts=args.script, proxy_files=args.proxy_file)
+    report = lint_all(cmd=args.cmd, scripts=args.script, proxy_files=args.proxy_file, check_host_fs=args.check_host_fs)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

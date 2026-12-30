@@ -359,6 +359,39 @@ class TestLaunchLint(unittest.TestCase):
         rep_dyn = launch_lint.lint_all(cmd=ok_dyn)
         self.assertTrue(rep_dyn["ok"], f"Dynamic var caused false positive: {rep_dyn['findings']}")
 
+        # -e MODEL=/models/X + positional `vllm serve "$MODEL"` without mount -> FAIL
+        bad_docker_e = (
+            "docker run --rm -v /cache:/cache -e MODEL=/models/qwen4-35b img \\\n"
+            "  vllm serve \"$MODEL\" --port 18100\n"
+        )
+        rep_e = launch_lint.lint_all(cmd=bad_docker_e)
+        self.assertFalse(rep_e["ok"])
+        self.assertIn("MODEL_PATH_UNMOUNTED", {f["rule_id"] for f in rep_e["findings"]})
+
+        # Same -e MODEL=/models/X with matching mount -> PASS
+        ok_docker_e = (
+            "docker run --rm -v /mnt/weights:/models:ro -e MODEL=/models/qwen4-35b img \\\n"
+            "  vllm serve \"$MODEL\" --port 18100\n"
+        )
+        rep_e_ok = launch_lint.lint_all(cmd=ok_docker_e)
+        self.assertTrue(rep_e_ok["ok"], f"Unexpected failures: {rep_e_ok['findings']}")
+
+        # Optional --check-host-fs catches empty host mount directory
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            empty_dir = Path(td) / "empty_models"
+            empty_dir.mkdir()
+            cmd_empty = (
+                f"docker run --rm -v {empty_dir}:/models:ro -e MODEL=/models img vllm serve \"$MODEL\"\n"
+            )
+            rep_empty = launch_lint.lint_all(cmd=cmd_empty, check_host_fs=True)
+            self.assertFalse(rep_empty["ok"])
+            self.assertIn("MODEL_HOST_DIR_EMPTY_OR_MISSING", {f["rule_id"] for f in rep_empty["findings"]})
+
+            (empty_dir / "config.json").write_text("{}", encoding="utf-8")
+            rep_nonempty = launch_lint.lint_all(cmd=cmd_empty, check_host_fs=True)
+            self.assertTrue(rep_nonempty["ok"], f"Unexpected failures: {rep_nonempty['findings']}")
+
 
 if __name__ == "__main__":
     unittest.main()
