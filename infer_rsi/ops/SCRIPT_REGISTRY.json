@@ -519,6 +519,26 @@
         "json"
       ],
       "sunset_condition": "Active overlay source-tree prebuilt asset preserver (_build_info.py and *.so) and persistent compile cache docker flag generator."
+    },
+    "prefill_capacity_model": {
+      "path": "infer_rsi/ops/prefill_capacity_model.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.prefill_capacity_model",
+      "category": "capacity_envelope",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "dies",
+        "c_per_die",
+        "prompt_len",
+        "apc_hit",
+        "frontend",
+        "hotspot_set_gib",
+        "die_kv_gib",
+        "validate",
+        "gate",
+        "steady_tol"
+      ],
+      "sunset_condition": "Active analytical prefill capacity, frontend admission ceiling, hotspot-vs-affinity knee, and mandatory round-1-discard steady-state convergence gate."
     }
   }
 }

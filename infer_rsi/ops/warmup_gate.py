@@ -22,7 +22,9 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
+
+from infer_rsi.ops.prefill_capacity_model import steady_state_gate
 
 PROFILE_ALIASES: dict[str, str] = {
     "online_chat": "mixed_chat",
@@ -329,6 +331,8 @@ def run_warmup_gate(
     request_timeout_s: float = 60.0,
     enable_thinking: bool | None = None,
     announce: bool = True,
+    steady_rounds: Sequence[float] | None = None,
+    steady_tol: float = 0.02,
 ) -> dict[str, Any]:
     """Execute delivery-grade health wait + 3-tier silent warm-up gate and emit ready status."""
     cfg = resolve_warmup_config(
@@ -436,7 +440,9 @@ def run_warmup_gate(
     errs = [p for p in all_probes if not p["ok"]]
     split_ok = (not req_split) or any(p.get("has_reasoning_split") for p in all_probes if p["ok"])
     latency_ok = post["ok"] and post["latency_ms"] <= max_ready_ms
-    passed = (len(errs) == 0) and split_ok and latency_ok
+    steady_gate_res = steady_state_gate(steady_rounds, tol=steady_tol) if steady_rounds is not None else None
+    steady_ok = True if steady_gate_res is None else bool(steady_gate_res.get("ok"))
+    passed = (len(errs) == 0) and split_ok and latency_ok and steady_ok
     warm_lats = [p["latency_ms"] for p in wave if p["ok"]]
     banner = (
         "SERVICE_WARMUP_READY: 服务已热身完毕，可以开始正式对话体验"
@@ -460,7 +466,7 @@ def run_warmup_gate(
     if announce:
         print(banner, file=sys.stderr, flush=True)
         print(completion_summary, file=sys.stderr, flush=True)
-    return {
+    res: dict[str, Any] = {
         "passed": passed,
         "start_banner": start_banner,
         "estimated_duration_s": est_eta,
@@ -482,3 +488,11 @@ def run_warmup_gate(
         "warmup_wall_s": wall_s,
         "probes": all_probes,
     }
+    if steady_gate_res is not None:
+        res["steady_state_gate"] = steady_gate_res
+    return res
+
+
+def check_steady_state_gate(rounds: Sequence[float], *, steady_tol: float = 0.02) -> dict[str, Any]:
+    """Opt-in steady-state convergence helper (discards round 1; checks 2 consecutive rounds within ``steady_tol``)."""
+    return steady_state_gate(rounds, tol=steady_tol)
