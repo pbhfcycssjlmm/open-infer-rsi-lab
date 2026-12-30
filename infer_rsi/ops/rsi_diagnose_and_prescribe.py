@@ -389,8 +389,8 @@ def _detect_queueing_or_proxy_ceiling(
         ),
         "recommended_commands": [
             "curl -s <proxy_url>/metrics_lite | python3 -m json.tool",
-            f"python3 -m infer_rsi.ops.prefill_capacity_model --die-kv-gib {die_kv_gib:.2f} --frontend py-proxy",
-            "Switch to multi-process / compiled proxy or enable wave-based concurrency admission control (waves) & chunked prefill.",
+            "python3 starter_rr_proxy.py --workers 4 --max-inflight-per-backend <c> --backends <urls>",
+            f"Compare hot-prefix working set against die_kv_gib={die_kv_gib:.2f} (scatter when smaller, affinity when larger) and tune wave admission / chunked prefill.",
         ],
         "wiki_keywords": ["queueing", "hol", "proxy", "hotspot", "affinity", "scatter", "waves", "kv_cache", "router"],
         "_locator_ops": [],

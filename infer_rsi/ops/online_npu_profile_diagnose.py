@@ -60,9 +60,9 @@ SOURCE_KEYWORD_MAP: tuple[tuple[tuple[str, ...], str, str], ...] = (
         "vllm_ascend/worker/v2/sample/ (sampler.py, rejection_sampler.py)",
     ),
     (
-        ("maskedfill", "searchsorted", "qsa"),
-        "Enable Triton QSA metadata builder to eliminate per-step MaskedFill/SearchSorted AiCPU fallbacks.",
-        "vllm_ascend/ops/triton/qwen4_exp/qsa_meta.py (VLLM_ASCEND_QSA_META_TRITON=1)",
+        ("maskedfill", "searchsorted"),
+        "Replace per-step MaskedFill/SearchSorted AiCPU fallbacks with fused AiCore/Triton metadata kernels.",
+        "vllm_ascend/attention/ or vllm_ascend/ops/triton/ (locate exact call site via source_hotspot_locator.py)",
     ),
     (
         ("cast", "transdata", "nonzero", "where", "masked_select", "index", "gather", "scatter"),
