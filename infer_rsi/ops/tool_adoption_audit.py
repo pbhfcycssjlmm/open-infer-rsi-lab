@@ -30,7 +30,7 @@ from typing import Any
 DEFAULT_AUDIT_LOG = ".tool_adoption_audit.jsonl"
 DEFAULT_FRICTION_LOG = ".tool_friction_log.jsonl"
 
-ALLOWED_TOOLS: tuple[str, ...] = (
+CORE_TRACKED_TOOLS: tuple[str, ...] = (
     "launch_lint",
     "parallel_min_unit_ablate",
     "online_npu_profile_diagnose",
@@ -38,6 +38,26 @@ ALLOWED_TOOLS: tuple[str, ...] = (
     "symptom_decision_tree",
     "negative_registry",
 )
+
+AUXILIARY_TOOLS: tuple[str, ...] = (
+    "starter_rr_proxy",
+    "warmup_gate",
+    "cc_stage_score",
+    "eval_mme_2800",
+    "verify_submission",
+    "custom",
+)
+
+ALLOWED_TOOLS: tuple[str, ...] = CORE_TRACKED_TOOLS + AUXILIARY_TOOLS
+
+SEVERITY_ALIASES: dict[str, str] = {
+    "high": "high",
+    "medium": "medium",
+    "low": "low",
+    "p0": "high",
+    "p1": "medium",
+    "p2": "low",
+}
 
 KB_CITATION_TOOLS: frozenset[str] = frozenset({
     "symptom_decision_tree",
@@ -114,6 +134,7 @@ def log_event(
     exit_code: int,
     artifact_path: str = "",
     action_taken: str = "",
+    launch_batch: str = "",
     timestamp_utc: str | None = None,
 ) -> dict[str, Any]:
     """Validate and append one tool invocation event to the audit JSONL log."""
@@ -132,8 +153,18 @@ def log_event(
         "action_taken": str(action_taken or "").strip(),
         "timestamp_utc": ts,
     }
+    lb = str(launch_batch or "").strip()
+    if lb:
+        rec["launch_batch"] = lb
     append_jsonl(audit_log, rec)
     return rec
+
+
+def normalize_severity(severity: str) -> str:
+    key = str(severity or "medium").strip().lower()
+    if key not in SEVERITY_ALIASES:
+        raise ValueError(f"Unsupported severity '{severity}'; expected high/medium/low or P0/P1/P2")
+    return SEVERITY_ALIASES[key]
 
 
 def log_friction(
@@ -141,8 +172,10 @@ def log_friction(
     friction_log: str | Path = DEFAULT_FRICTION_LOG,
     tool: str,
     symptom: str,
-    blocker: str,
-    suggested_fix: str,
+    blocker: str = "",
+    suggested_fix: str = "",
+    workaround: str = "",
+    severity: str = "medium",
     round_id: str = "",
     timestamp_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -150,19 +183,30 @@ def log_friction(
     t_str = str(tool).strip()
     if not t_str:
         raise ValueError("tool must be non-empty")
-    for field_name, val in (("symptom", symptom), ("blocker", blocker), ("suggested_fix", suggested_fix)):
-        if not str(val).strip():
-            raise ValueError(f"{field_name} must be non-empty")
+    sym_str = str(symptom).strip()
+    if not sym_str:
+        raise ValueError("symptom must be non-empty")
+    wa_str = str(workaround or "").strip()
+    blk_str = str(blocker or "").strip() or wa_str
+    fix_str = str(suggested_fix or "").strip() or wa_str
+    if not blk_str:
+        raise ValueError("blocker (or workaround) must be non-empty")
+    if not fix_str:
+        raise ValueError("suggested_fix (or workaround) must be non-empty")
+    sev_norm = normalize_severity(severity)
     ts = timestamp_utc.strip() if timestamp_utc else utc_now_iso()
     parse_iso_utc(ts)
     rec: dict[str, Any] = {
         "tool": t_str,
-        "symptom": str(symptom).strip(),
-        "blocker": str(blocker).strip(),
-        "suggested_fix": str(suggested_fix).strip(),
+        "severity": sev_norm,
+        "symptom": sym_str,
+        "blocker": blk_str,
+        "suggested_fix": fix_str,
         "round": str(round_id or "").strip(),
         "timestamp_utc": ts,
     }
+    if wa_str:
+        rec["workaround"] = wa_str
     append_jsonl(friction_log, rec)
     return rec
 
@@ -226,34 +270,51 @@ def _check_launch_lint_skipped(
 ) -> list[AuditFinding]:
     if not require_launch_lint:
         return []
-    passed_rounds = {
-        str(ev.get("round", "")).strip()
-        for ev in events
+    lint_passes = [
+        ev for ev in events
         if ev.get("tool") == "launch_lint" and int(ev.get("exit_code", -1)) == 0
+    ]
+    passed_rounds = {str(ev.get("round", "")).strip() for ev in lint_passes if ev.get("round")}
+    passed_batches = {
+        str(ev.get("launch_batch") or ev.get("boot_id") or "").strip()
+        for ev in lint_passes
+        if str(ev.get("launch_batch") or ev.get("boot_id") or "").strip()
     }
     if rounds:
-        missing = [
-            str(r.get("round", "")).strip()
-            for r in rounds
-            if bool(r.get("launched_or_benched", True))
-            and str(r.get("round", "")).strip() not in passed_rounds
-        ]
+        missing: list[str] = []
+        for r in rounds:
+            if not bool(r.get("launched_or_benched", True)):
+                continue
+            rnd = str(r.get("round", "")).strip()
+            batch = str(r.get("launch_batch") or r.get("boot_id") or "").strip()
+            reused = bool(r.get("reused_server", False))
+            if rnd in passed_rounds:
+                continue
+            if batch and batch in passed_batches:
+                continue
+            if reused and (passed_rounds or passed_batches):
+                continue
+            missing.append(rnd)
         if missing:
             return [AuditFinding(
                 trap_id="LAUNCH_LINT_SKIPPED",
                 severity="error",
                 message=f"Boot/bench executed in round(s) {missing} without a passing `launch_lint` (exit_code=0).",
                 action_required="RUN_LAUNCH_LINT: run `python3 -m infer_rsi.ops.launch_lint` and pass before booting.",
-                evidence={"missing_rounds": missing, "passed_rounds": sorted(passed_rounds)},
+                evidence={
+                    "missing_rounds": missing,
+                    "passed_rounds": sorted(passed_rounds),
+                    "passed_batches": sorted(passed_batches),
+                },
             )]
         return []
-    if not passed_rounds:
+    if not passed_rounds and not passed_batches:
         return [AuditFinding(
             trap_id="LAUNCH_LINT_SKIPPED",
             severity="error",
             message="No passing `launch_lint` (exit_code=0) event recorded before boot/bench.",
             action_required="RUN_LAUNCH_LINT: run `python3 -m infer_rsi.ops.launch_lint` and pass before booting.",
-            evidence={"passed_rounds": []},
+            evidence={"passed_rounds": [], "passed_batches": []},
         )]
     return []
 
@@ -525,7 +586,7 @@ def build_adoption_report(
         verify_artifact_exists=verify_artifact_exists,
     )
     per_tool: dict[str, dict[str, Any]] = {}
-    for t in ALLOWED_TOOLS:
+    for t in CORE_TRACKED_TOOLS:
         t_events = [e for e in events if e.get("tool") == t]
         pass_cnt = sum(1 for e in t_events if int(e.get("exit_code", -1)) == 0)
         per_tool[t] = {
@@ -534,26 +595,41 @@ def build_adoption_report(
             "failed": len(t_events) - pass_cnt,
             "adopted": len(t_events) > 0,
         }
+    aux_per_tool: dict[str, dict[str, Any]] = {}
+    for t in AUXILIARY_TOOLS:
+        t_events = [e for e in events if e.get("tool") == t]
+        if t_events:
+            pass_cnt = sum(1 for e in t_events if int(e.get("exit_code", -1)) == 0)
+            aux_per_tool[t] = {
+                "invocations": len(t_events),
+                "passed": pass_cnt,
+                "failed": len(t_events) - pass_cnt,
+            }
     adopted_tools = [t for t, stat in per_tool.items() if stat["adopted"]]
-    adoption_rate = round(len(adopted_tools) / len(ALLOWED_TOOLS), 4) if ALLOWED_TOOLS else 0.0
+    adoption_rate = round(len(adopted_tools) / len(CORE_TRACKED_TOOLS), 4) if CORE_TRACKED_TOOLS else 0.0
     friction_by_tool: dict[str, int] = {}
+    friction_by_severity: dict[str, int] = {}
     for fr in frictions:
         tk = str(fr.get("tool", "unknown")).strip() or "unknown"
         friction_by_tool[tk] = friction_by_tool.get(tk, 0) + 1
+        sv = str(fr.get("severity", "medium")).strip().lower() or "medium"
+        friction_by_severity[sv] = friction_by_severity.get(sv, 0) + 1
 
     return {
         "adoption": {
             "adopted_tool_count": len(adopted_tools),
-            "total_tracked_tools": len(ALLOWED_TOOLS),
+            "total_tracked_tools": len(CORE_TRACKED_TOOLS),
             "adoption_rate": adoption_rate,
             "adopted_tools": adopted_tools,
-            "unused_tools": [t for t in ALLOWED_TOOLS if t not in adopted_tools],
+            "unused_tools": [t for t in CORE_TRACKED_TOOLS if t not in adopted_tools],
             "per_tool": per_tool,
+            "auxiliary_per_tool": aux_per_tool,
         },
         "self_audit": audit,
         "friction": {
             "total_entries": len(frictions),
             "by_tool": friction_by_tool,
+            "by_severity": friction_by_severity,
             "entries": frictions,
         },
     }
@@ -575,9 +651,14 @@ def render_report_markdown(report: dict[str, Any]) -> str:
         "| Tool | Invocations | Passed | Failed | Adopted |",
         "|---|---:|---:|---:|---|",
     ]
-    for t in ALLOWED_TOOLS:
+    for t in CORE_TRACKED_TOOLS:
         s = ad["per_tool"][t]
         lines.append(f"| `{t}` | {s['invocations']} | {s['passed']} | {s['failed']} | {'YES' if s['adopted'] else 'NO'} |")
+    if ad.get("auxiliary_per_tool"):
+        lines.append("")
+        lines.append("### Auxiliary Tool Invocations")
+        for t, s in sorted(ad["auxiliary_per_tool"].items()):
+            lines.append(f"- `{t}`: {s['invocations']} run(s) ({s['passed']} passed, {s['failed']} failed)")
     lines.append("")
     lines.append(render_self_audit_markdown(au).rstrip())
     lines.append("")
@@ -585,9 +666,11 @@ def render_report_markdown(report: dict[str, Any]) -> str:
     if fr["entries"]:
         for idx, item in enumerate(fr["entries"], 1):
             rnd_tag = f" ({item['round']})" if item.get("round") else ""
+            sev_tag = f"[{item.get('severity', 'medium')}] "
+            wa_part = f" | Workaround: {item['workaround']}" if item.get("workaround") else ""
             lines.append(
-                f"{idx}. **`{item['tool']}`{rnd_tag}** — Symptom: {item['symptom']} | "
-                f"Blocker: {item['blocker']} | Suggested Fix: {item['suggested_fix']}"
+                f"{idx}. {sev_tag}**`{item['tool']}`{rnd_tag}** — Symptom: {item['symptom']} | "
+                f"Blocker: {item['blocker']}{wa_part} | Suggested Fix: {item['suggested_fix']}"
             )
     else:
         lines.append("- No tool friction entries recorded.")
@@ -616,6 +699,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--exit-code", required=True, type=int)
     p_ev.add_argument("--artifact-path", default="")
     p_ev.add_argument("--action-taken", default="")
+    p_ev.add_argument("--launch-batch", "--boot-id", default="", dest="launch_batch")
     p_ev.add_argument("--timestamp-utc", default=None)
 
     p_au = sub.add_parser("self-audit", help="Run 6 mechanical self-audit trap checks (JSON + Markdown).")
@@ -634,8 +718,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_fr.add_argument("--friction-log", default=DEFAULT_FRICTION_LOG)
     p_fr.add_argument("--tool", required=True)
     p_fr.add_argument("--symptom", required=True)
-    p_fr.add_argument("--blocker", required=True)
-    p_fr.add_argument("--suggested-fix", required=True)
+    p_fr.add_argument("--blocker", default="")
+    p_fr.add_argument("--suggested-fix", default="")
+    p_fr.add_argument("--workaround", default="")
+    p_fr.add_argument("--severity", default="medium", choices=("high", "medium", "low", "P0", "P1", "P2"))
     p_fr.add_argument("--round", default="", dest="round_id")
     p_fr.add_argument("--timestamp-utc", default=None)
 
@@ -660,7 +746,8 @@ def main(argv: list[str] | None = None) -> int:
         rec = log_event(
             audit_log=args.audit_log, round_id=args.round_id, tool=args.tool,
             exit_code=args.exit_code, artifact_path=args.artifact_path,
-            action_taken=args.action_taken, timestamp_utc=args.timestamp_utc,
+            action_taken=args.action_taken, launch_batch=args.launch_batch,
+            timestamp_utc=args.timestamp_utc,
         )
         print(json.dumps(rec, ensure_ascii=False))
         return 0
@@ -668,6 +755,7 @@ def main(argv: list[str] | None = None) -> int:
         rec = log_friction(
             friction_log=args.friction_log, tool=args.tool, symptom=args.symptom,
             blocker=args.blocker, suggested_fix=args.suggested_fix,
+            workaround=args.workaround, severity=args.severity,
             round_id=args.round_id, timestamp_utc=args.timestamp_utc,
         )
         print(json.dumps(rec, ensure_ascii=False))

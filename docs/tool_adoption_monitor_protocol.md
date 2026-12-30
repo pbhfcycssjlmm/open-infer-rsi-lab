@@ -5,12 +5,14 @@
 
 ## 1. 实时打卡纪律（严禁事后集中补录）
 
-每次调用 6 类核心工具后，**立即**在当轮追加一条真实记录至 `.tool_adoption_audit.jsonl`：
-- 允许工具集合：`launch_lint`、`parallel_min_unit_ablate`、`online_npu_profile_diagnose`、`confidence_precheck`、`symptom_decision_tree`、`negative_registry`。
+每次调用工具后，**立即**在当轮追加一条真实记录至 `.tool_adoption_audit.jsonl`：
+- **6 类核心纪律工具（计入采用率分母）**：`launch_lint`、`parallel_min_unit_ablate`、`online_npu_profile_diagnose`、`confidence_precheck`、`symptom_decision_tree`、`negative_registry`；
+- **6 类扩展辅助工具（同步追踪）**：`starter_rr_proxy`、`warmup_gate`、`cc_stage_score`、`eval_mme_2800`、`verify_submission`、`custom`；
+- 同一批起服实例跨多轮复用时，传 `--launch-batch <boot_id>`（或在 `rounds_summary.json` 标 `launch_batch` / `reused_server: true`）即可安全继承已通过的 `launch_lint`（新批次起服仍必须重新通过）。
 
 ```bash
 python3 -m infer_rsi.ops.tool_adoption_audit log-event \
-  --round R1 --tool launch_lint --exit-code 0 \
+  --round R1 --tool launch_lint --exit-code 0 --launch-batch boot_01 \
   --artifact-path artifacts/r1_lint.json \
   --action-taken "validated proxy backlog=1024 and VLLM_SERVER_DEV_MODE=1"
 ```
@@ -37,11 +39,11 @@ python3 -m infer_rsi.ops.tool_adoption_audit self-audit \
 
 ## 3. 真实工具摩擦反馈（驱动工具链持续演进）
 
-使用任意工具遇到卡点、报错不清或流程繁琐时，立即写入 `.tool_friction_log.jsonl`：
+使用任意工具遇到卡点、报错不清或流程繁琐时，立即写入 `.tool_friction_log.jsonl`（支持 `--severity {high,medium,low,P0,P1,P2}` 与 `--workaround` 兼容参数）：
 
 ```bash
 python3 -m infer_rsi.ops.tool_adoption_audit log-friction \
-  --round R2 --tool online_npu_profile_diagnose \
+  --round R2 --tool online_npu_profile_diagnose --severity high \
   --symptom "trace directory empty after stop_profile" \
   --blocker "VLLM_TORCH_PROFILER_DIR not exported before boot" \
   --suggested-fix "add pre-check hint when /start_profile returns 200 with empty dir"

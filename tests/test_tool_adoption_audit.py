@@ -14,6 +14,8 @@ import infer_rsi.ops as ops_pkg
 from infer_rsi.ops.run_archive import verify_registered_script
 from infer_rsi.ops.tool_adoption_audit import (
     ALLOWED_TOOLS,
+    AUXILIARY_TOOLS,
+    CORE_TRACKED_TOOLS,
     build_adoption_report,
     log_event,
     log_friction,
@@ -32,7 +34,10 @@ class TestToolAdoptionAudit(unittest.TestCase):
         self.assertEqual(meta["status"], "active")
         self.assertEqual(meta["path"], "infer_rsi/ops/tool_adoption_audit.py")
         self.assertIs(ops_pkg.run_self_audit, run_self_audit)
-        self.assertEqual(len(ALLOWED_TOOLS), 6)
+        self.assertEqual(len(CORE_TRACKED_TOOLS), 6)
+        self.assertEqual(len(ALLOWED_TOOLS), len(CORE_TRACKED_TOOLS) + len(AUXILIARY_TOOLS))
+        self.assertIn("starter_rr_proxy", ALLOWED_TOOLS)
+        self.assertIn("warmup_gate", ALLOWED_TOOLS)
 
     def test_clean_run_passes_all_six_gates(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -113,6 +118,30 @@ class TestToolAdoptionAudit(unittest.TestCase):
         events.append({"round": "R1", "tool": "launch_lint", "exit_code": 2, "timestamp_utc": "2026-12-30T08:00:10Z"})
         res_fail = run_self_audit(events=events, rounds=[{"round": "R1", "launched_or_benched": True}])
         self.assertIn("LAUNCH_LINT_SKIPPED", res_fail["traps_triggered"])
+
+    def test_trap2_launch_lint_inherits_same_launch_batch_and_reused_server(self) -> None:
+        events = [
+            {
+                "round": "R1",
+                "tool": "launch_lint",
+                "exit_code": 0,
+                "launch_batch": "boot_s3_a",
+                "timestamp_utc": "2026-12-30T08:00:00Z",
+            },
+        ]
+        rounds = [
+            {"round": "R1", "launched_or_benched": True, "launch_batch": "boot_s3_a"},
+            {"round": "R2", "launched_or_benched": True, "launch_batch": "boot_s3_a"},
+            {"round": "R3", "launched_or_benched": True, "reused_server": True},
+        ]
+        res = run_self_audit(events=events, rounds=rounds)
+        self.assertNotIn("LAUNCH_LINT_SKIPPED", res["traps_triggered"])
+
+        # A brand-new boot batch without launch_lint MUST still trigger
+        rounds.append({"round": "R4", "launched_or_benched": True, "launch_batch": "boot_s3_b"})
+        res_new = run_self_audit(events=events, rounds=rounds)
+        self.assertIn("LAUNCH_LINT_SKIPPED", res_new["traps_triggered"])
+        self.assertEqual(res_new["findings"][0]["evidence"]["missing_rounds"], ["R4"])
 
     def test_trap3_proxy_only_stuck(self) -> None:
         events = [
@@ -244,6 +273,41 @@ class TestToolAdoptionAudit(unittest.TestCase):
             )
             rep3 = build_adoption_report(audit_log=audit_log, friction_log=friction_log)
             self.assertEqual(rep3["friction"]["total_entries"], 2)
+
+    def test_w0005_ergonomics_auxiliary_tools_severity_and_workaround(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            audit_log = root / ".tool_adoption_audit.jsonl"
+            friction_log = root / ".tool_friction_log.jsonl"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(main([
+                    "log-event", "--audit-log", str(audit_log), "--round", "R1",
+                    "--tool", "launch_lint", "--exit-code", "0", "--launch-batch", "boot_1",
+                    "--timestamp-utc", "2026-12-30T08:00:00Z",
+                ]), 0)
+                self.assertEqual(main([
+                    "log-event", "--audit-log", str(audit_log), "--round", "R1",
+                    "--tool", "starter_rr_proxy", "--exit-code", "0",
+                    "--timestamp-utc", "2026-12-30T08:01:00Z",
+                ]), 0)
+                self.assertEqual(main([
+                    "log-friction", "--friction-log", str(friction_log), "--round", "R1",
+                    "--tool", "track2_kit", "--symptom", "extra nested dir",
+                    "--workaround", "tar -xzf bundle.tar.gz -C /root/track2_codev",
+                    "--severity", "P0",
+                    "--timestamp-utc", "2026-12-30T08:02:00Z",
+                ]), 0)
+            rep = build_adoption_report(audit_log=audit_log, friction_log=friction_log)
+            # Core adoption stays 1/6; auxiliary logged separately
+            self.assertEqual(rep["adoption"]["adopted_tool_count"], 1)
+            self.assertEqual(rep["adoption"]["total_tracked_tools"], 6)
+            self.assertEqual(rep["adoption"]["auxiliary_per_tool"]["starter_rr_proxy"]["passed"], 1)
+            self.assertEqual(rep["friction"]["by_severity"]["high"], 1)
+            self.assertEqual(rep["friction"]["entries"][0]["workaround"], "tar -xzf bundle.tar.gz -C /root/track2_codev")
+            md = render_report_markdown(rep)
+            self.assertIn("starter_rr_proxy", md)
+            self.assertIn("[high]", md)
 
 
 if __name__ == "__main__":
