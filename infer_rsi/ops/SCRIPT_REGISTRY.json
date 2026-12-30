@@ -127,7 +127,15 @@
         "topology",
         "image_tag",
         "git_sha",
+        "exam_profile",
         "subsets",
+        "vision_dataset_dir",
+        "text_dataset_dir",
+        "allow_synthetic_vision",
+        "ad6_vision_res",
+        "ad6_vision_cams",
+        "discard_first_round",
+        "unit_mode",
         "requests",
         "concurrency",
         "concurrency_per_die",
@@ -381,9 +389,32 @@
         "min_mme_score",
         "t0_cst",
         "deadline_cst",
+        "exam_profile",
         "json"
       ],
-      "sunset_condition": "Active CC-Bench v2.1 anti-gaming submission auditor enforcing 6 hard gates (provenance, sample floor, cluster consistency, APC reset/MM warmup, strict enable_thinking/MME linkage, and contest time window)."
+      "sunset_condition": "Active CC-Bench v2.1 / AD-6 anti-gaming submission auditor enforcing 6 hard gates (provenance, sample floor, cluster consistency, APC reset/MM warmup/real vision provenance, strict enable_thinking/MME linkage, and contest time window)."
+    },
+    "ad6_corpus": {
+      "path": "infer_rsi/bench/ad6_corpus.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.ad6_corpus",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "cmd",
+        "raw_tgz",
+        "out_dir",
+        "cameras_only",
+        "cams",
+        "max_bundles",
+        "vision_dataset_dir",
+        "subset",
+        "count",
+        "seed",
+        "allow_synthetic_vision",
+        "vision_res"
+      ],
+      "sunset_condition": "Active AD-6 automotive corpus diversity auditor and official nuScenes v1.0-mini multi-camera dataset preparer."
     },
     "starter_rr_proxy": {
       "path": "infer_rsi/ops/starter_rr_proxy.py",

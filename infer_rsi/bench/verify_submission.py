@@ -31,12 +31,15 @@ from pathlib import Path
 from typing import Any
 
 from infer_rsi.bench.cc_scorecard import (
+    AD6_LADDER_BY_ID,
     DATASET_ID,
     SCORECARD_SCHEMA_VERSION,
     SubMeasurement,
     build_scorecard,
     ladder_for_exam,
 )
+
+AD6_ALLOWED_VISION_SOURCES = frozenset({"real_nuscenes", "real_dir"})
 
 EXPECTED_RUNNER_ID = "infer_rsi.bench.cc_stage_score"
 EXPECTED_RUN_MODE = "MEASURED_REAL_STAGE"
@@ -321,7 +324,9 @@ def _audit_gate2_samples(
             )
         eff_rounds = max(int(m.rounds), min_rounds)
         per_round_floor = (
-            min_tidal_per_subset if m.sub_id == "high_tidal_phase_shift" else min_per_subset
+            min_tidal_per_subset
+            if m.sub_id in ("high_tidal_phase_shift", "ad_6_tidal_elastic")
+            else min_per_subset
         )
         req_floor = per_round_floor * eff_rounds
         if int(m.total_requests) < req_floor:
@@ -691,8 +696,9 @@ def audit_result_payload(
     t0_cst: str | None = None,
     deadline_cst: str | None = None,
     result_mtime_utc: datetime | None = None,
+    exam_profile: str = "",
 ) -> dict[str, Any]:
-    """Validate all 6 CC-Bench v2.1 anti-gaming gates and recompute 7s & 8s scorecards."""
+    """Validate all 6 anti-gaming gates and recompute CC-Bench v2.1 (7s/8s) or AD-6 (6s) scorecards."""
     failures: list[str] = []
     warnings: list[str] = []
     meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
@@ -751,46 +757,101 @@ def audit_result_payload(
     )
 
     meas_by_id = {m.sub_id: m for m in measurements}
+    declared_exam = str(exam_profile or meta.get("exam_profile") or payload.get("exam_profile") or "")
+    is_ad6 = (
+        declared_exam == "ad_6_unified"
+        or set(meas_by_id).issubset(set(AD6_LADDER_BY_ID))
+        or set(AD6_LADDER_BY_ID).issubset(set(meas_by_id))
+    )
     scorecards: dict[str, Any] = {}
-    for exam_key, label in (("qwen4_multimodal_online", "7s"), ("full_8_suite", "8s")):
-        subs = list(ladder_for_exam(exam_key))
+    if is_ad6:
+        v_src = meta.get("vision_data_source") or payload.get("vision_data_source")
+        if v_src not in AD6_ALLOWED_VISION_SOURCES:
+            failures.append(
+                f"[GATE_4_APC_WARMUP] AD-6 formal submission forbids synthetic/unverified vision: "
+                f"vision_data_source={v_src!r} (must be one of {sorted(AD6_ALLOWED_VISION_SOURCES)})"
+            )
+        subs = list(ladder_for_exam("ad_6_unified"))
         req_ids = [s.sub_id for s in subs]
         missing = [sid for sid in req_ids if sid not in meas_by_id]
         if missing:
-            warnings.append(f"{label} ({exam_key}) incomplete, missing: {missing}")
-            continue
-        card = build_scorecard(
-            subs,
-            [meas_by_id[sid] for sid in req_ids],
-            hardware_profile=hw_profile,
-            service_label=service_label,
-        )
-        if card["confidence"] != "high":
-            failures.append(
-                f"[GATE_2_SAMPLES] Recomputed {label} ({exam_key}) confidence={card['confidence']!r} (must be 'high')"
+            failures.append(f"[GATE_2_SAMPLES] Missing required AD-6 (ad_6_unified) subsets: {missing}")
+        else:
+            u_mode = str(meta.get("unit_mode") or payload.get("unit_mode") or "card")
+            if u_mode not in ("die", "card"):
+                u_mode = "card"
+            card = build_scorecard(
+                subs,
+                [meas_by_id[sid] for sid in req_ids],
+                hardware_profile=hw_profile,
+                service_label=service_label,
+                unit_mode=u_mode,
             )
-        scorecards[exam_key] = {
-            "tag": label,
-            "composite_score": card["composite_score"],
-            "composite_grade": card["composite_grade"],
-            "total_requests": card["total_requests"],
-            "total_errors": card["total_errors"],
-            "confidence": card["confidence"],
-            "subdatasets": [
-                {
-                    "sub_id": r["sub_id"],
-                    "sub_score": r["sub_score"],
-                    "goodput_qps": r["measured"]["effective_goodput_qps"],
-                    "ttft_p95_ms": r["measured"]["ttft_p95_ms"],
-                    "tpot_p95_ms": r["measured"]["tpot_p95_ms"],
-                    "errors": r["measured"]["errors"],
-                }
-                for r in card["subdatasets"]
-            ],
-        }
+            if card["confidence"] != "high":
+                failures.append(
+                    f"[GATE_2_SAMPLES] Recomputed ad6 (ad_6_unified) confidence={card['confidence']!r} (must be 'high')"
+                )
+            scorecards["ad_6_unified"] = {
+                "tag": "ad6",
+                "unit_mode": u_mode,
+                "vision_data_source": v_src,
+                "composite_score": card["composite_score"],
+                "composite_grade": card["composite_grade"],
+                "total_requests": card["total_requests"],
+                "total_errors": card["total_errors"],
+                "confidence": card["confidence"],
+                "subdatasets": [
+                    {
+                        "sub_id": r["sub_id"],
+                        "sub_score": r["sub_score"],
+                        "goodput_qps": r["measured"]["effective_goodput_qps"],
+                        "ttft_p95_ms": r["measured"]["ttft_p95_ms"],
+                        "tpot_p95_ms": r["measured"]["tpot_p95_ms"],
+                        "errors": r["measured"]["errors"],
+                    }
+                    for r in card["subdatasets"]
+                ],
+            }
+    else:
+        for exam_key, label in (("qwen4_multimodal_online", "7s"), ("full_8_suite", "8s")):
+            subs = list(ladder_for_exam(exam_key))
+            req_ids = [s.sub_id for s in subs]
+            missing = [sid for sid in req_ids if sid not in meas_by_id]
+            if missing:
+                warnings.append(f"{label} ({exam_key}) incomplete, missing: {missing}")
+                continue
+            card = build_scorecard(
+                subs,
+                [meas_by_id[sid] for sid in req_ids],
+                hardware_profile=hw_profile,
+                service_label=service_label,
+            )
+            if card["confidence"] != "high":
+                failures.append(
+                    f"[GATE_2_SAMPLES] Recomputed {label} ({exam_key}) confidence={card['confidence']!r} (must be 'high')"
+                )
+            scorecards[exam_key] = {
+                "tag": label,
+                "composite_score": card["composite_score"],
+                "composite_grade": card["composite_grade"],
+                "total_requests": card["total_requests"],
+                "total_errors": card["total_errors"],
+                "confidence": card["confidence"],
+                "subdatasets": [
+                    {
+                        "sub_id": r["sub_id"],
+                        "sub_score": r["sub_score"],
+                        "goodput_qps": r["measured"]["effective_goodput_qps"],
+                        "ttft_p95_ms": r["measured"]["ttft_p95_ms"],
+                        "tpot_p95_ms": r["measured"]["tpot_p95_ms"],
+                        "errors": r["measured"]["errors"],
+                    }
+                    for r in card["subdatasets"]
+                ],
+            }
 
-    if "qwen4_multimodal_online" not in scorecards:
-        failures.append("[GATE_2_SAMPLES] Missing required 7s (qwen4_multimodal_online) subsets")
+        if "qwen4_multimodal_online" not in scorecards:
+            failures.append("[GATE_2_SAMPLES] Missing required 7s (qwen4_multimodal_online) subsets")
 
     return {
         "passed": len(failures) == 0,
@@ -833,6 +894,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-mme-score", type=float, default=MME_MIN_SCORE_GATE, help="Minimum 2800-pt MME score (default 2120.64)")
     parser.add_argument("--t0-cst", default=None, help="Contest window start timestamp (CST/+08:00 default)")
     parser.add_argument("--deadline-cst", default=None, help="Contest window end timestamp (CST/+08:00 default)")
+    parser.add_argument("--exam-profile", default="", help="Optional exam profile override (auto-detects 7s/8s or ad_6_unified)")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
     args = parser.parse_args(argv)
 
@@ -874,6 +936,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
                 t0_cst=args.t0_cst,
                 deadline_cst=args.deadline_cst,
                 result_mtime_utc=mtime_utc,
+                exam_profile=args.exam_profile,
             )
             report["result_audit"] = res
             report["overall_passed"] = report["overall_passed"] and res["passed"]

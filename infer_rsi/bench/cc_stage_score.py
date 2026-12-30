@@ -28,16 +28,21 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from infer_rsi.bench import ad6_corpus
 from infer_rsi.bench import commercial_composite as cc
 from infer_rsi.bench._common import percentile_or_zero, sample_npu_power
 from infer_rsi.bench.cc_scorecard import (
+    AD6_LADDER_BY_ID,
+    ALL_SUBDATASETS_BY_ID,
     COMPOSITE_LADDER,
+    EXAM_PROFILES,
     Anchor,
     SubDataset,
     SubMeasurement,
     build_scorecard,
     build_stacked_bar,
     compute_mfu_mbu,
+    ladder_for_exam,
 )
 from infer_rsi.bench.mooncake_trace_adapter import load_mooncake_trace_jsonl
 from infer_rsi.bench.proofs import audit_output_quality, is_degenerate_output
@@ -107,17 +112,22 @@ def stream_openai_chat(
     if mm_payload_order not in ("text-first", "image-first"):
         raise ValueError(f"Unsupported mm_payload_order={mm_payload_order!r}; expected 'text-first' or 'image-first'")
     content: Any = req.prompt
-    if req.has_vision_frame:
-        uri = cc.make_deterministic_png_data_uri(frame_idx=req.vision_frame_idx)
+    vision_uris: list[str] = []
+    if req.has_vision_frame or req.vision_image_uris:
+        vision_uris = (
+            list(req.vision_image_uris)
+            if req.vision_image_uris
+            else [cc.make_deterministic_png_data_uri(frame_idx=req.vision_frame_idx)]
+        )
         text_part = {"type": "text", "text": req.prompt}
-        img_part = {"type": "image_url", "image_url": {"url": uri}}
+        img_parts = [{"type": "image_url", "image_url": {"url": u}} for u in vision_uris]
         if mm_payload_order == "image-first":
             # Image-first keeps vision placeholder near offset 0 so NixlConnector P-side block
             # truncation never slices off a trailing image_url and breaks M-RoPE tail offsets.
-            content = [img_part, text_part]
+            content = [*img_parts, text_part]
         else:
-            # Prefix hygiene: shared system text precedes dynamic vision frame so APC reuses text blocks.
-            content = [text_part, img_part]
+            # Prefix hygiene: shared system text precedes dynamic vision frames so APC reuses text blocks.
+            content = [text_part, *img_parts]
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
@@ -171,13 +181,13 @@ def stream_openai_chat(
                         text_parts.append(str(tok))
         t1 = time.perf_counter()
         out_toks = usage_out if usage_out is not None else chunks
-        est_prompt = max(1, len(req.prompt) // 4 + (1024 if req.has_vision_frame else 0))
+        est_prompt = max(1, len(req.prompt) // 4 + 1024 * len(vision_uris))
         prompt_toks = usage_prompt if (usage_prompt is not None and usage_prompt > 0) else est_prompt
         cached_toks = max(0, min(prompt_toks, usage_cached)) if usage_cached is not None else 0
         ttft_ms = ((first_tok_t - t0) * 1000.0) if first_tok_t is not None else ((t1 - t0) * 1000.0)
         gen_ms = ((t1 - first_tok_t) * 1000.0) if first_tok_t is not None else 0.0
         tpot_ms = (gen_ms / max(out_toks - 1, 1)) if out_toks > 1 else 0.0
-        return {
+        res: dict[str, Any] = {
             "req_id": req.req_id,
             "ok": True,
             "error": "",
@@ -188,9 +198,17 @@ def stream_openai_chat(
             "output_tokens": out_toks,
             "max_tokens": req.max_tokens,
             "text": "".join(text_parts),
+            "vision_frames": len(vision_uris),
         }
+        if req.ttft_sla_ms_override is not None:
+            res["ttft_sla_ms"] = req.ttft_sla_ms_override
+        if req.tpot_sla_ms_override is not None:
+            res["tpot_sla_ms"] = req.tpot_sla_ms_override
+        if req.request_tier:
+            res["request_tier"] = req.request_tier
+        return res
     except Exception as exc:
-        return {
+        err_res: dict[str, Any] = {
             "req_id": req.req_id,
             "ok": False,
             "error": str(exc)[:180],
@@ -201,7 +219,15 @@ def stream_openai_chat(
             "output_tokens": 0,
             "max_tokens": req.max_tokens,
             "text": "",
+            "vision_frames": len(vision_uris),
         }
+        if req.ttft_sla_ms_override is not None:
+            err_res["ttft_sla_ms"] = req.ttft_sla_ms_override
+        if req.tpot_sla_ms_override is not None:
+            err_res["tpot_sla_ms"] = req.tpot_sla_ms_override
+        if req.request_tier:
+            err_res["request_tier"] = req.request_tier
+        return err_res
 
 
 def infer_num_dies(hw_profile: str, topology: str, explicit: int = 0) -> int:
@@ -260,23 +286,25 @@ def _build_mm_warmup_payload(
     max_tokens: int = 1,
     vision_width: int = 320,
     vision_height: int = 180,
+    image_uri: str | None = None,
 ) -> dict[str, Any]:
-    """Build one unique-prefix multimodal warmup request reusing CC-Bench's 320x180 PNG generator.
+    """Build one unique-prefix multimodal warmup request reusing CC-Bench's PNG or real dataset frames.
 
     Leading text is strictly unique from byte 0 so prefix-aware PD routers (`p_balanced` / `apc`)
     fan out concurrent frames across all active Prefill instances instead of collapsing onto 1-2
     instances; trailing text after `image_url` keeps M-RoPE tail offsets strictly positive.
     """
-    uri = cc.make_deterministic_png_data_uri(
+    uri = image_uri or cc.make_deterministic_png_data_uri(
         width=vision_width, height=vision_height, frame_idx=frame_idx
     )
+    res_desc = "real-dataset" if image_uri else f"{vision_width}x{vision_height}"
     lead = (
         f"[MM-WARMUP-UNIQUE-{salt}-{frame_idx:04d}] "
         f"Post-readiness vision encoder warmup probe {frame_idx} ({salt}) across prefill instances. "
         f"Disjoint routing token {frame_idx * 7919 + 17}."
     )
     tail = (
-        f"Inspect deterministic {vision_width}x{vision_height} frame #{frame_idx} ({salt}) "
+        f"Inspect deterministic {res_desc} frame #{frame_idx} ({salt}) "
         "and confirm readiness briefly with OK."
     )
     return {
@@ -386,6 +414,7 @@ def run_post_readiness_mm_warmup(
     stage_id: str = "",
     sender: Any = None,
     has_multimodal_subset: bool = True,
+    warmup_image_uris: list[str] | None = None,
 ) -> dict[str, Any]:
     """Execute unified post-readiness, pre-Round-1 multimodal warmup across all Prefill/Both instances.
 
@@ -406,7 +435,11 @@ def run_post_readiness_mm_warmup(
     import statistics
 
     per_prefill = max(0, int(mm_warmup_per_prefill))
-    res_tag = f"{vision_width}x{vision_height}"
+    real_uris = [u for u in (warmup_image_uris or ()) if u]
+    res_tag = "real_dataset" if real_uris else f"{vision_width}x{vision_height}"
+
+    def _pick_uri(idx: int) -> str | None:
+        return real_uris[idx % len(real_uris)] if real_uris else None
     eff_prefills = max(1, int(num_prefill_instances))
     spike_thresh = float(cold_spike_threshold_ms)
     if per_prefill <= 0:
@@ -481,6 +514,7 @@ def run_post_readiness_mm_warmup(
                     max_tokens=1,
                     vision_width=vision_width,
                     vision_height=vision_height,
+                    image_uri=_pick_uri(f_idx),
                 )
                 out_t.append(send_fn(t_url, model, payload))
             return out_t
@@ -505,6 +539,7 @@ def run_post_readiness_mm_warmup(
                 max_tokens=4,
                 vision_width=vision_width,
                 vision_height=vision_height,
+                image_uri=_pick_uri(direct_frames + ri),
             )
             for ri in range(router_frames)
         ]
@@ -526,6 +561,7 @@ def run_post_readiness_mm_warmup(
                 max_tokens=4,
                 vision_width=vision_width,
                 vision_height=vision_height,
+                image_uri=_pick_uri(ri),
             )
             for ri in range(wave1_n)
         ]
@@ -544,6 +580,7 @@ def run_post_readiness_mm_warmup(
                     max_tokens=4,
                     vision_width=vision_width,
                     vision_height=vision_height,
+                    image_uri=_pick_uri(wave1_n + ri),
                 )
                 for ri in range(wave2_n)
             ]
@@ -632,8 +669,15 @@ def build_subdataset_requests(
     mooncake_records: list[Any] | None = None,
     concurrency: int = 0,
     shuffle_seed: int | None = None,
+    vision_dataset_dir: str | Path | None = None,
+    text_dataset_dir: str | Path | None = None,
+    allow_synthetic_vision: bool = False,
+    ad6_vision_res: str = "1280x720",
+    ad6_vision_cams: int = 4,
+    preloaded_vision: tuple[str, list[ad6_corpus.VisionFrameBundle]] | None = None,
+    preloaded_texts: list[str] | None = None,
 ) -> list[cc.CompositeRequest]:
-    """Deterministically build commercial requests for one sub-dataset (CC-Bench v2.1).
+    """Deterministically build commercial requests for one sub-dataset (CC-Bench v2.1 / AD-6).
 
     `prefix_tag` MUST differ between warmup ("WARMUP") and each measured round ("MEAS-R1",
     "MEAS-R2", ...) so neither warmup nor prior rounds leak APC caches into later rounds.
@@ -642,6 +686,23 @@ def build_subdataset_requests(
     """
     if count <= 0:
         raise ValueError("count must be positive")
+    if sub.data_source_type.startswith("ad6_"):
+        reqs_ad6, _vsrc = ad6_corpus.build_ad6_subdataset_requests(
+            sub.sub_id,
+            count,
+            seed=seed,
+            prefix_tag=prefix_tag,
+            concurrency=concurrency,
+            shuffle_seed=shuffle_seed,
+            vision_dataset_dir=vision_dataset_dir,
+            text_dataset_dir=text_dataset_dir,
+            allow_synthetic_vision=allow_synthetic_vision,
+            vision_res=ad6_vision_res,
+            vision_cams=ad6_vision_cams,
+            preloaded_vision=preloaded_vision,
+            preloaded_texts=preloaded_texts,
+        )
+        return reqs_ad6
     rng = random.Random(seed)
     lo_tok, hi_tok = sub.input_tokens
     reqs: list[cc.CompositeRequest] = []
@@ -754,6 +815,22 @@ def build_subdataset_requests(
     return reqs
 
 
+def _obs_passes_sla(obs: dict[str, Any], sub: SubDataset) -> bool:
+    """Evaluate per-request SLA compliance honoring optional per-request SLA overrides."""
+    if not obs.get("ok"):
+        return False
+    if is_degenerate_output(obs.get("text", "")):
+        return False
+    ttft_lim = obs.get("ttft_sla_ms")
+    ttft_budget = float(ttft_lim) if ttft_lim is not None else sub.ttft_sla_ms
+    tpot_lim = obs.get("tpot_sla_ms")
+    tpot_budget = float(tpot_lim) if tpot_lim is not None else sub.tpot_sla_ms
+    return (
+        float(obs["ttft_ms"]) <= ttft_budget
+        and (float(obs["tpot_ms"]) <= tpot_budget or int(obs["output_tokens"]) <= 1)
+    )
+
+
 def run_one_subdataset(
     base_url: str,
     model: str,
@@ -773,6 +850,13 @@ def run_one_subdataset(
     prefix_tag: str = "MEAS",
     shuffle_seed: int | None = None,
     mm_payload_order: str = "text-first",
+    vision_dataset_dir: str | Path | None = None,
+    text_dataset_dir: str | Path | None = None,
+    allow_synthetic_vision: bool = False,
+    ad6_vision_res: str = "1280x720",
+    ad6_vision_cams: int = 4,
+    preloaded_vision: tuple[str, list[ad6_corpus.VisionFrameBundle]] | None = None,
+    preloaded_texts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run one isolated sub-dataset: reset APC -> disjoint warmup -> measure -> reset APC."""
     send_fn = sender or (
@@ -788,9 +872,18 @@ def run_one_subdataset(
         if not apc_reset_pre:
             apc_reset_failures += 1
 
+    ad6_kw = dict(
+        vision_dataset_dir=vision_dataset_dir,
+        text_dataset_dir=text_dataset_dir,
+        allow_synthetic_vision=allow_synthetic_vision,
+        ad6_vision_res=ad6_vision_res,
+        ad6_vision_cams=ad6_vision_cams,
+        preloaded_vision=preloaded_vision,
+        preloaded_texts=preloaded_texts,
+    )
     if warmup > 0:
         warmup_reqs = build_subdataset_requests(
-            sub, warmup, seed=seed + 101, prefix_tag="WARMUP", mooncake_records=mooncake_records
+            sub, warmup, seed=seed + 101, prefix_tag="WARMUP", mooncake_records=mooncake_records, **ad6_kw
         )
         # Concurrent warmup primes all P->D URMA/NIXL channels and multi-batch graph shapes before Round 1.
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as wpool:
@@ -806,6 +899,7 @@ def run_one_subdataset(
         mooncake_records=mooncake_records,
         concurrency=concurrency,
         shuffle_seed=shuffle_seed,
+        **ad6_kw,
     )
     sem = threading.Semaphore(max(1, concurrency))
     completed = 0
@@ -815,7 +909,13 @@ def run_one_subdataset(
     def one(req: cc.CompositeRequest) -> dict[str, Any]:
         nonlocal completed
         with sem:
-            obs = send_fn(base_url, model, req)
+            obs = dict(send_fn(base_url, model, req))
+        if req.ttft_sla_ms_override is not None and "ttft_sla_ms" not in obs:
+            obs["ttft_sla_ms"] = req.ttft_sla_ms_override
+        if req.tpot_sla_ms_override is not None and "tpot_sla_ms" not in obs:
+            obs["tpot_sla_ms"] = req.tpot_sla_ms_override
+        if req.request_tier and not obs.get("request_tier"):
+            obs["request_tier"] = req.request_tier
         with lock:
             completed += 1
             fire = (
@@ -856,17 +956,41 @@ def run_one_subdataset(
             apc_reset_failures += 1
 
     ok = [r for r in rows if r["ok"]]
-    # SLA pass: succeeded + non-degenerate output + meets TTFT & TPOT budgets
-    passed = [
-        r for r in ok
-        if not is_degenerate_output(r.get("text", ""))
-        and r["ttft_ms"] <= sub.ttft_sla_ms
-        and (r["tpot_ms"] <= sub.tpot_sla_ms or r["output_tokens"] <= 1)
-    ]
+    # SLA pass: succeeded + non-degenerate output + meets per-request (or subset) TTFT & TPOT budgets
+    passed = [r for r in ok if _obs_passes_sla(r, sub)]
+    per_tier_sla: dict[str, dict[str, Any]] = {}
+    tiers_present = sorted({str(r.get("request_tier")) for r in rows if r.get("request_tier")})
+    for t_name in tiers_present:
+        t_rows = [r for r in rows if r.get("request_tier") == t_name]
+        t_ok = [r for r in t_rows if r["ok"]]
+        t_pass = [r for r in t_ok if _obs_passes_sla(r, sub)]
+        t_ttft_sla = next((float(r["ttft_sla_ms"]) for r in t_rows if r.get("ttft_sla_ms") is not None), sub.ttft_sla_ms)
+        t_tpot_sla = next((float(r["tpot_sla_ms"]) for r in t_rows if r.get("tpot_sla_ms") is not None), sub.tpot_sla_ms)
+        per_tier_sla[t_name] = {
+            "total": len(t_rows),
+            "ok": len(t_ok),
+            "passed": len(t_pass),
+            "sla_pass_rate": round(len(t_pass) / max(len(t_rows), 1), 4),
+            "ttft_sla_ms": t_ttft_sla,
+            "tpot_sla_ms": t_tpot_sla,
+            "ttft_p95_ms": percentile_or_zero([r["ttft_ms"] for r in t_ok], 0.95),
+            "tpot_p95_ms": percentile_or_zero([r["tpot_ms"] for r in t_ok if r["output_tokens"] > 1], 0.95),
+        }
+    div_audit = ad6_corpus.audit_corpus_diversity(
+        reqs, cold_cache_expected=(sub.prefix_reuse == 0.0)
+    ) if sub.data_source_type.startswith("ad6_") else None
+    v_prov = None
+    if sub.data_source_type == "ad6_vision_cockpit":
+        vsrc_tag = (
+            preloaded_vision[0]
+            if preloaded_vision is not None
+            else (ad6_corpus.VISION_SOURCE_SYNTHETIC_UT if allow_synthetic_vision and not vision_dataset_dir else ad6_corpus.VISION_SOURCE_REAL_DIR)
+        )
+        v_prov = ad6_corpus.summarize_vision_provenance(reqs, vsrc_tag)
     avg_power = sum(samples) / len(samples) if samples else 0.0
     out_tok_s = sum(r["output_tokens"] for r in ok) / wall
     pool_tel = stats_sampler.summary() if stats_sampler is not None else {}
-    return {
+    out_dict: dict[str, Any] = {
         "sub_id": sub.sub_id,
         "total_requests": len(rows),
         "passed_requests": len(passed),
@@ -891,6 +1015,13 @@ def run_one_subdataset(
         "router_pool_telemetry": pool_tel,
         "raw_observations": rows,
     }
+    if per_tier_sla:
+        out_dict["per_tier_sla"] = per_tier_sla
+    if div_audit is not None:
+        out_dict["corpus_diversity_audit"] = div_audit
+    if v_prov is not None:
+        out_dict["vision_provenance"] = v_prov
+    return out_dict
 
 
 def aggregate_rounds(
@@ -1072,7 +1203,22 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--image-tag", default="unknown")
     ap.add_argument("--git-sha", default="unknown")
     ap.add_argument("--topology", required=True)
-    ap.add_argument("--subsets", default="", help="Comma-separated sub_ids; default all 8")
+    ap.add_argument(
+        "--exam-profile",
+        "--suite",
+        dest="exam_profile",
+        default="",
+        choices=("", *tuple(EXAM_PROFILES.keys())),
+        help="Named exam suite (`qwen4_multimodal_online`, `full_8_suite`, `ad_6_unified`)",
+    )
+    ap.add_argument("--subsets", default="", help="Comma-separated sub_ids; default all 8 (or exam-profile ladder)")
+    ap.add_argument("--vision-dataset-dir", default="", help="Real multi-camera dataset dir or manifest (nuScenes / real_dir; required for AD-6 formal runs)")
+    ap.add_argument("--text-dataset-dir", default="", help="Optional real driving QA text dataset dir/file (e.g. DriveLM QA JSON)")
+    ap.add_argument("--allow-synthetic-vision", action="store_true", help="CI unit-test ONLY: allow synthetic 4-cam PNGs tagged synthetic_ut_only")
+    ap.add_argument("--ad6-vision-res", default="1280x720", help="Synthetic UT vision resolution WIDTHxHEIGHT (default 1280x720)")
+    ap.add_argument("--ad6-vision-cams", type=int, default=4, help="Number of synchronized surround-view cameras for AD-6 (default 4)")
+    ap.add_argument("--discard-first-round", action="store_true", help="Run an extra Round 0 warmup-discard round per subset and record steady-state convergence")
+    ap.add_argument("--unit-mode", choices=("auto", "die", "card"), default="auto", help="Per-unit scoring alignment (auto=card for ad_6_unified, die for legacy)")
     ap.add_argument("--requests", type=int, default=48, help="Measured requests per subset per round")
     ap.add_argument("--concurrency", type=int, default=0, help="Explicit total concurrency (0=use --concurrency-per-die)")
     ap.add_argument("--concurrency-per-die", type=int, default=4, help="Load-matched concurrency per die when --concurrency=0")
@@ -1120,15 +1266,47 @@ def _main_impl(argv: list[str] | None = None) -> int:
     eff_concurrency = args.concurrency if args.concurrency > 0 else max(1, num_dies * max(1, args.concurrency_per_die))
 
     wanted = [x.strip() for x in args.subsets.split(",") if x.strip()] if args.subsets else None
-    subs = [s for s in COMPOSITE_LADDER if wanted is None or s.sub_id in wanted]
+    if args.exam_profile:
+        base_ladder = list(ladder_for_exam(args.exam_profile))
+        unknown = set(wanted or ()) - {s.sub_id for s in base_ladder}
+        if unknown:
+            raise SystemExit(f"unknown sub-datasets for {args.exam_profile}: {sorted(unknown)}")
+        subs = [s for s in base_ladder if wanted is None or s.sub_id in wanted]
+    elif wanted is not None:
+        unknown = set(wanted) - set(ALL_SUBDATASETS_BY_ID)
+        if unknown:
+            raise SystemExit(f"unknown sub-datasets: {sorted(unknown)}")
+        subs = [ALL_SUBDATASETS_BY_ID[sid] for sid in wanted]
+    else:
+        subs = list(COMPOSITE_LADDER)
     if not subs:
         raise SystemExit("no valid sub-datasets selected")
-    unknown = set(wanted or ()) - {s.sub_id for s in COMPOSITE_LADDER}
-    if unknown:
-        raise SystemExit(f"unknown sub-datasets: {sorted(unknown)}")
+    is_ad6_run = bool(args.exam_profile == "ad_6_unified" or all(s.sub_id in AD6_LADDER_BY_ID for s in subs))
+    eff_unit_mode = (
+        ("card" if is_ad6_run else "die") if args.unit_mode == "auto" else args.unit_mode
+    )
     dev_str = args.gpu_indices if args.power_source == "gpu" else args.npu_ids
     dev_ids = {int(x) for x in dev_str.split(",") if x.strip()} if dev_str else None
     mc_records = load_mooncake_trace_jsonl(args.mooncake_trace, limit=512) if args.mooncake_trace else None
+    preloaded_texts = ad6_corpus.load_real_text_dataset(args.text_dataset_dir) if args.text_dataset_dir else None
+
+    # Enforce AD-6 anti-fake vision gate BEFORE warmup or measured traffic!
+    vision_data_source = "none"
+    preloaded_vision: tuple[str, list[ad6_corpus.VisionFrameBundle]] | None = None
+    warmup_image_uris: list[str] | None = None
+    if any(s.data_source_type == "ad6_vision_cockpit" for s in subs):
+        try:
+            vision_data_source, v_bundles = ad6_corpus.resolve_ad6_vision_source(
+                vision_dataset_dir=args.vision_dataset_dir or None,
+                allow_synthetic_vision=bool(args.allow_synthetic_vision),
+                num_cams=args.ad6_vision_cams,
+                max_bundles=max(256, args.requests),
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            raise SystemExit(f"[AD6_VISION_GATE_BLOCKED] {exc}") from exc
+        preloaded_vision = (vision_data_source, v_bundles)
+        if v_bundles:
+            warmup_image_uris = [u for b in v_bundles[:8] for u in b.image_uris[:1]]
 
     num_prefills = infer_num_prefill_instances(
         args.hw_profile, args.topology, num_dies, explicit=args.mm_warmup_num_prefills
@@ -1145,6 +1323,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
         concurrency=eff_concurrency,
         stage_id=args.stage_id,
         has_multimodal_subset=has_mm_subset,
+        warmup_image_uris=warmup_image_uris,
     )
     print(
         f"[CCV2_MM_WARMUP] {args.stage_id} mode={mm_warmup_info['mm_warmup_mode']} "
@@ -1160,14 +1339,51 @@ def _main_impl(argv: list[str] | None = None) -> int:
     )
 
     rounds: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
+    discarded_rounds: dict[str, dict[str, Any]] = {}
     per_subset_timestamps: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
+    diversity_by_sub: dict[str, dict[str, Any]] = {}
+    vision_dataset_audit: dict[str, Any] = {}
     total_apc_resets = 1 if mm_warmup_info.get("mm_warmup_apc_reset") else 0
     total_apc_reset_failures = 1 if mm_warmup_info.get("mm_warmup_apc_reset_failed") else 0
+
+    ad6_run_kw = dict(
+        vision_dataset_dir=args.vision_dataset_dir or None,
+        text_dataset_dir=args.text_dataset_dir or None,
+        allow_synthetic_vision=bool(args.allow_synthetic_vision),
+        ad6_vision_res=args.ad6_vision_res,
+        ad6_vision_cams=args.ad6_vision_cams,
+        preloaded_vision=preloaded_vision,
+        preloaded_texts=preloaded_texts,
+    )
+
+    if args.discard_first_round:
+        for s_idx, sub in enumerate(subs):
+            d_res = run_one_subdataset(
+                args.url, args.model, sub, count=args.requests, concurrency=eff_concurrency,
+                seed=args.seed + s_idx * 97, warmup=args.warmup,
+                reset_urls=args.reset_url, mooncake_records=mc_records,
+                prefix_tag="MEAS-DISCARD-R0",
+                shuffle_seed=args.seed + 90000 + s_idx * 97,
+                mm_payload_order=args.mm_payload_order,
+                **ad6_run_kw,
+            )
+            discarded_rounds[sub.sub_id] = {
+                "effective_goodput_qps": d_res["effective_goodput_qps"],
+                "sla_pass_rate": d_res["sla_pass_rate"],
+                "ttft_p95_ms": d_res["ttft_p95_ms"],
+                "tpot_p95_ms": d_res["tpot_p95_ms"],
+            }
+            total_apc_resets += int(d_res.get("apc_reset_count", 0))
+            total_apc_reset_failures += int(d_res.get("apc_reset_failures", 0))
+            raw_d = Path(args.archive_dir) / f"{args.stage_id}_{sub.sub_id}_r0_discarded.json"
+            raw_d.parent.mkdir(parents=True, exist_ok=True)
+            raw_d.write_text(json.dumps(d_res, ensure_ascii=False, indent=2), encoding="utf-8")
+
     for r_idx in range(args.rounds):
         for s_idx, sub in enumerate(subs):
             samples: list[float] = []
             sampler = _DevicePowerSampler(args.power_source, samples, args.chip_tag, dev_ids) if args.power_source != "none" else None
-            # CC-Bench v2.1: keep base workload seed identical across rounds so token-length
+            # CC-Bench v2.1 / AD-6: keep base workload seed identical across rounds so token-length
             # and Zipf frequency distributions stay 100% invariant, while salting `prefix_tag`
             # per round ("MEAS-R1", "MEAS-R2", ...) for strict inter-round APC cold isolation!
             res = run_one_subdataset(
@@ -1178,8 +1394,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
                 prefix_tag=f"MEAS-R{r_idx + 1}",
                 shuffle_seed=args.seed + r_idx * 1000 + s_idx * 97,
                 mm_payload_order=args.mm_payload_order,
+                **ad6_run_kw,
             )
             rounds[sub.sub_id].append(res)
+            if r_idx == 0 and isinstance(res.get("corpus_diversity_audit"), dict):
+                diversity_by_sub[sub.sub_id] = res["corpus_diversity_audit"]
+            if r_idx == 0 and isinstance(res.get("vision_provenance"), dict):
+                vision_dataset_audit = res["vision_provenance"]
             per_subset_timestamps[sub.sub_id].append({
                 "round": r_idx + 1,
                 "started_at_utc": res.get("started_at_utc", ""),
@@ -1202,7 +1423,12 @@ def _main_impl(argv: list[str] | None = None) -> int:
     mfam = args.model_family or ("deepseek_v41_flash" if "dsv41" in args.model.lower() or "v4.1" in args.model.lower() else "qwen4_35b_a3b")
     meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile, num_dies=num_dies, model_family=mfam) for s in subs]
     anchors = [Anchor(**a) for a in json.loads(Path(args.anchors).read_text())] if args.anchors else []
-    card = build_scorecard(subs, meas, anchors, hardware_profile=args.hw_profile, service_label=args.stage_label)
+    card = build_scorecard(
+        subs, meas, anchors,
+        hardware_profile=args.hw_profile,
+        service_label=args.stage_label,
+        unit_mode=eff_unit_mode,
+    )
     card["stage_id"] = args.stage_id
     card["topology"] = args.topology
     card["bench_version"] = "2.1"
@@ -1213,10 +1439,31 @@ def _main_impl(argv: list[str] | None = None) -> int:
     card["data_source"] = "MEASURED_REAL_STAGE"
     card["run_mode"] = "MEASURED_REAL_STAGE"
     card["runner_id"] = RUNNER_ID
+    if args.exam_profile:
+        card["exam_profile"] = args.exam_profile
+    if is_ad6_run or vision_data_source != "none":
+        card["vision_data_source"] = vision_data_source
+    diversity_summary = (
+        {
+            "all_passed": all(bool(v.get("passed")) for v in diversity_by_sub.values()),
+            "subsets": diversity_by_sub,
+        }
+        if diversity_by_sub
+        else None
+    )
+    if diversity_summary is not None:
+        card["corpus_diversity_audit"] = diversity_summary
     card["metadata"] = {
         "bench_version": "2.1",
         "runner_id": RUNNER_ID,
         "run_mode": "MEASURED_REAL_STAGE",
+        "exam_profile": args.exam_profile or ("ad_6_unified" if is_ad6_run else "full_8_suite"),
+        "unit_mode": eff_unit_mode,
+        "vision_data_source": vision_data_source,
+        "vision_dataset_audit": vision_dataset_audit or None,
+        "corpus_diversity_audit": diversity_summary,
+        "round_1_warmup_discard": bool(args.discard_first_round),
+        "first_round_discard": discarded_rounds or None,
         "enable_thinking": False,
         "concurrency_policy": CONCURRENCY_POLICY,
         "requested_rounds": int(args.rounds),
@@ -1254,6 +1501,10 @@ def _main_impl(argv: list[str] | None = None) -> int:
         hardware_fingerprint={"hardware_profile": args.hw_profile, "image_tag": args.image_tag, "model_id": args.model},
         params_snapshot={
             "topology": args.topology, "subsets": [s.sub_id for s in subs],
+            "exam_profile": args.exam_profile or ("ad_6_unified" if is_ad6_run else "full_8_suite"),
+            "unit_mode": eff_unit_mode,
+            "vision_data_source": vision_data_source,
+            "discard_first_round": bool(args.discard_first_round),
             "requests": args.requests, "concurrency": eff_concurrency, "num_dies": num_dies,
             "rounds": args.rounds, "warmup": args.warmup, "seed": args.seed,
             "power_source": args.power_source,
