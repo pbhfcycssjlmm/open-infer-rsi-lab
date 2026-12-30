@@ -38,3 +38,12 @@ creating Git conflicts against concurrent edits in `open-infer-rsi-lab/router/`:
 ```bash
 python3 -m unittest tests/test_smart_router.py
 ```
+
+## Running Inside a Container (When Host Lacks `aiohttp`)
+
+If the host Python environment does not have `aiohttp` installed, launch the router inside an existing vLLM container (or any container image with `aiohttp`) sharing the host network namespace:
+
+```bash
+docker run --rm --network host -v "$PWD":/workspace -w /workspace <vllm-image> \
+  python3 -m router.python_smart_router.server --host 127.0.0.1 --port 18000 --backend-base-port 18100 --num-backends 16
+```
