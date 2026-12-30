@@ -12,6 +12,8 @@ Catches known silent SLA-killing or crashing combinations before any NPU boot:
   6. `LINT_TASK_QUEUE_ACLGRAPH_CONFLICT`: `TASK_QUEUE_ENABLE=2` combined with ACLGraph (missing `--enforce-eager`).
   7. `MODEL_PATH_UNMOUNTED`: literal absolute `--model` / `MODEL_PATH` not covered by any `docker run` mount prefix.
   8. `LINT_DOCKER_ENTRYPOINT_SKIPS_CANN_ENV`: `docker run --entrypoint bash/sh` skips image CANN `set_env.sh` without sourcing it (causes EZ1009).
+  9. `LINT_A5_DEVMM_SVM_NOT_EXIST`: Atlas A5 (`Ascend950DT`) has no `/dev/devmm_svm`; explicit `--device=/dev/devmm_svm` fails container start.
+  10. `LINT_A5_REQUIRES_PRIVILEGED`: Atlas A5 (`Ascend950DT`) `docker run` requires `--privileged` (else `507033 TsdOpen failed devId=0`).
 """
 from __future__ import annotations
 
@@ -60,6 +62,7 @@ def lint_launch_text(
     source: str = "<inline>",
     check_host_fs: bool = False,
     allow_mbt_ablation: bool = False,
+    target_chip: str = "auto",
 ) -> list[LintFinding]:
     """Run static launch command / shell script lint rules against raw text."""
     findings: list[LintFinding] = []
@@ -133,6 +136,31 @@ def lint_launch_text(
                 source=source,
                 message="`docker run --entrypoint bash/sh` bypasses the image entrypoint that sources CANN `set_env.sh` (causes EZ1009).",
                 remediation="Keep the image default entrypoint, or explicitly `source /usr/local/Ascend/ascend-toolkit/set_env.sh` (and custom ops `set_env.bash`) before running vLLM.",
+            ))
+
+    # Rules 9 & 10: Atlas A5 (Ascend950DT) container guardrails (explicit --target-chip a5 -> error; auto-detected -> warning)
+    chip_norm = (target_chip or "auto").strip().lower()
+    is_a5_cmd = chip_norm == "a5" or (
+        chip_norm == "auto"
+        and bool(re.search(r"(?:\b950dt\b|ascend950|vllm[-_]ascend[^\s]*[-_]a5\b|[-_]a5[-_]\d{8})", joined_cmd, re.IGNORECASE))
+    )
+    if is_a5_cmd and re.search(r"\bdocker\s+run\b", joined_cmd):
+        a5_sev = "error" if chip_norm == "a5" else "warning"
+        if re.search(r"--device(?:=|\s+)/dev/devmm_svm\b", joined_cmd):
+            findings.append(LintFinding(
+                rule_id="LINT_A5_DEVMM_SVM_NOT_EXIST",
+                severity=a5_sev,
+                source=source,
+                message="Atlas A5 (`Ascend950DT`) hosts do not expose `/dev/devmm_svm`; mounting it fails `docker run`.",
+                remediation="Remove `--device=/dev/devmm_svm` on Atlas A5 and rely on `--privileged` + `ASCEND_RT_VISIBLE_DEVICES`.",
+            ))
+        if not re.search(r"(?:^|\s)--privileged(?:\s|$|=true)", joined_cmd):
+            findings.append(LintFinding(
+                rule_id="LINT_A5_REQUIRES_PRIVILEGED",
+                severity=a5_sev,
+                source=source,
+                message="Atlas A5 (`Ascend950DT`) containers require `--privileged` to avoid `507033 TsdOpen failed devId=0`.",
+                remediation="Add `--privileged` to `docker run` on Atlas A5 while isolating cards via `-e ASCEND_RT_VISIBLE_DEVICES=...`.",
             ))
 
     return findings
@@ -344,19 +372,32 @@ def lint_all(
     proxy_files: list[str | Path] | None = None,
     check_host_fs: bool = False,
     allow_mbt_ablation: bool = False,
+    target_chip: str = "auto",
 ) -> dict[str, Any]:
     """Run all launch & proxy lint checks and return a structured report."""
     findings: list[LintFinding] = []
     if cmd.strip():
         findings.extend(
-            lint_launch_text(cmd, source="<cmd>", check_host_fs=check_host_fs, allow_mbt_ablation=allow_mbt_ablation)
+            lint_launch_text(
+                cmd,
+                source="<cmd>",
+                check_host_fs=check_host_fs,
+                allow_mbt_ablation=allow_mbt_ablation,
+                target_chip=target_chip,
+            )
         )
         findings.extend(lint_proxy_text(cmd, source="<cmd>"))
     for sp in scripts or ():
         p = Path(sp)
         text = p.read_text(encoding="utf-8", errors="replace")
         findings.extend(
-            lint_launch_text(text, source=str(p), check_host_fs=check_host_fs, allow_mbt_ablation=allow_mbt_ablation)
+            lint_launch_text(
+                text,
+                source=str(p),
+                check_host_fs=check_host_fs,
+                allow_mbt_ablation=allow_mbt_ablation,
+                target_chip=target_chip,
+            )
         )
         if p.suffix == ".py":
             findings.extend(lint_proxy_text(text, source=str(p)))
@@ -382,6 +423,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--proxy-file", action="append", default=[], help="Proxy Python/config file path (repeatable)")
     ap.add_argument("--check-host-fs", action="store_true", help="Stat resolved host mount directory for --model to catch missing/empty host dirs")
     ap.add_argument("--allow-mbt-ablation", action="store_true", help="Downgrade LINT_MBT_TOO_LARGE_A3 to warning for justified A/B ablation runs")
+    ap.add_argument("--target-chip", choices=("auto", "a3", "a5", "gpu"), default="auto", help="Target hardware chip for hardware-scoped lint rules (default auto)")
     ap.add_argument("--json", action="store_true", help="Emit structured JSON report")
     args = ap.parse_args(argv)
 
@@ -394,6 +436,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
         proxy_files=args.proxy_file,
         check_host_fs=args.check_host_fs,
         allow_mbt_ablation=args.allow_mbt_ablation,
+        target_chip=args.target_chip,
     )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))

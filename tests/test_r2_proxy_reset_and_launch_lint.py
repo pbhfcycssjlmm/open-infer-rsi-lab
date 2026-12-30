@@ -17,7 +17,7 @@ from infer_rsi.bench import cc_stage_score as runner
 from infer_rsi.bench import commercial_composite as cc
 from infer_rsi.bench.cc_scorecard import LADDER_BY_ID
 from infer_rsi.ops import launch_lint
-from infer_rsi.ops.starter_rr_proxy import RRProxyServer, parse_backends
+from infer_rsi.ops.starter_rr_proxy import RRProxyServer, extract_prefix_key_and_weight, parse_backends
 
 
 def _start_server(handler_cls: type[BaseHTTPRequestHandler]) -> tuple[ThreadingHTTPServer, int]:
@@ -413,6 +413,97 @@ class TestLaunchLint(unittest.TestCase):
         rep_ab = launch_lint.lint_all(cmd=mbt_cmd, allow_mbt_ablation=True)
         self.assertTrue(rep_ab["ok"])
         self.assertEqual(rep_ab["warning_count"], 1)
+
+    def test_a5_container_guardrails_auto_and_strict(self) -> None:
+        bad_a5 = (
+            "docker run --rm --device=/dev/devmm_svm -v /data/models:/models:ro "
+            "vllm-ascend:v0.35.0rc1-a5-20261230 vllm serve /models/qwen4"
+        )
+        rep_auto = launch_lint.lint_all(cmd=bad_a5)
+        self.assertTrue(rep_auto["ok"])
+        auto_rules = {f["rule_id"] for f in rep_auto["findings"]}
+        self.assertIn("LINT_A5_DEVMM_SVM_NOT_EXIST", auto_rules)
+        self.assertIn("LINT_A5_REQUIRES_PRIVILEGED", auto_rules)
+
+        rep_strict = launch_lint.lint_all(cmd=bad_a5, target_chip="a5")
+        self.assertFalse(rep_strict["ok"])
+        self.assertEqual(rep_strict["error_count"], 2)
+
+        ok_a5 = (
+            "docker run --rm --privileged -e ASCEND_RT_VISIBLE_DEVICES=0 -v /data/models:/models:ro "
+            "vllm-ascend:v0.35.0rc1-a5-20261230 vllm serve /models/qwen4"
+        )
+        rep_ok = launch_lint.lint_all(cmd=ok_a5, target_chip="a5")
+        self.assertTrue(rep_ok["ok"], f"Unexpected A5 lint failure: {rep_ok['findings']}")
+        self.assertEqual(rep_ok["warning_count"], 0)
+
+
+class TestLaneAffinityRRStrategy(unittest.TestCase):
+    def test_fast_multimodal_prefix_key_skips_full_json_parse(self) -> None:
+        raw = b"0" * 5000 + b"UNIQUE_FRAME_A" + b"1" * 260000
+        k1, w1 = extract_prefix_key_and_weight(raw)
+        k2, w2 = extract_prefix_key_and_weight(raw)
+        self.assertTrue(k1)
+        self.assertEqual(k1, k2)
+        self.assertEqual(w1, 1_000_000)
+        self.assertEqual(w2, 1_000_000)
+
+    def test_long_affinity_concentration_short_clean_lane_and_reset_clear(self) -> None:
+        backends = [
+            ("127.0.0.1", 19201, "http://127.0.0.1:19201"),
+            ("127.0.0.1", 19202, "http://127.0.0.1:19202"),
+            ("127.0.0.1", 19203, "http://127.0.0.1:19203"),
+        ]
+        srv = RRProxyServer(
+            ("127.0.0.1", 0),
+            backends,
+            timeout=5.0,
+            router_strategy="lane_affinity_rr",
+            long_chars=200,
+            long_per_die=2,
+        )
+        try:
+            doc_a = json.dumps({"messages": [{"role": "user", "content": "DOC_A_" + ("x" * 250)}]}).encode()
+            doc_b = json.dumps({"messages": [{"role": "user", "content": "DOC_B_" + ("y" * 250)}]}).encode()
+            short_req = json.dumps({"messages": [{"role": "user", "content": "turn on ac"}]}).encode()
+
+            # Same long prefix concentrates onto 1 replica (APC affinity hit) up to long_per_die
+            be_a1, is_l1, w1 = srv.select_and_reserve_backend(doc_a)
+            be_a2, is_l2, w2 = srv.select_and_reserve_backend(doc_a)
+            self.assertTrue(is_l1 and is_l2)
+            self.assertEqual(be_a1[2], be_a2[2])
+
+            # 3rd concurrent request for doc_a spills because long_per_die=2
+            be_a3, _, w3 = srv.select_and_reserve_backend(doc_a)
+            self.assertNotEqual(be_a3[2], be_a1[2])
+
+            # Release spill, send distinct doc_b -> picks a clean replica (different from be_a1)
+            srv.release_backend_weight(be_a3[2], is_long=True, weight=w3)
+            be_b1, _, wb1 = srv.select_and_reserve_backend(doc_b)
+            self.assertNotEqual(be_b1[2], be_a1[2])
+
+            # Short requests avoid both dirty replicas (be_a1 and be_b1) and land on the 3rd clean replica
+            clean_expected = ({b[2] for b in backends} - {be_a1[2], be_b1[2]}).pop()
+            for _ in range(3):
+                be_s, is_ls, ws = srv.select_and_reserve_backend(short_req)
+                self.assertFalse(is_ls)
+                self.assertEqual(be_s[2], clean_expected)
+                srv.release_backend_weight(be_s[2], is_long=False, weight=ws)
+
+            snap = srv.metrics_snapshot()
+            self.assertEqual(snap["router_strategy"], "lane_affinity_rr")
+            self.assertEqual(snap["router_stats"]["affinity_hits"], 1)
+            self.assertEqual(snap["router_stats"]["short_requests"], 3)
+            self.assertGreaterEqual(snap["router_stats"]["tracked_prefix_keys"], 2)
+
+            # Reset clears prefix bindings cleanly
+            srv.clear_prefix_affinity()
+            self.assertEqual(srv.metrics_snapshot()["router_stats"]["tracked_prefix_keys"], 0)
+            srv.release_backend_weight(be_a1[2], is_long=True, weight=w1)
+            srv.release_backend_weight(be_a2[2], is_long=True, weight=w2)
+            srv.release_backend_weight(be_b1[2], is_long=True, weight=wb1)
+        finally:
+            srv.server_close()
 
 
 if __name__ == "__main__":
