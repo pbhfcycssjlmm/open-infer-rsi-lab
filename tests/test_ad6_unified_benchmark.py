@@ -591,6 +591,61 @@ class TestAD6ExecutionAndAudit(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_aggregate_rounds_spread_avoids_low_sla_binomial_explosion(self) -> None:
+        from infer_rsi.bench.cc_scorecard import confidence_for
+
+        sub = AD6_LADDER_BY_ID["ad_3_vision_cockpit"]
+
+        def _mk_round(offered: float, sla: float, total: int = 48) -> dict:
+            passed = round(total * sla)
+            dur = total / offered
+            obs = [
+                {"ok": True, "ttft_ms": 2000.0, "tpot_ms": 15.0, "output_tokens": 16, "prompt_tokens": 100, "max_tokens": 64, "text": "ok"}
+                for _ in range(total)
+            ]
+            return {
+                "raw_observations": obs,
+                "duration_s": dur,
+                "total_requests": total,
+                "passed_requests": passed,
+                "sla_pass_rate": passed / total,
+                "offered_qps": offered,
+                "effective_goodput_qps": passed / dur,
+                "avg_power_w": 0.0,
+                "lost_packets": 0,
+                "fault_event": {"triggered": False},
+            }
+
+        # Case 1: Stable overloaded hardware (offered=2.0, SLA 2.1%..6.2%) -> spread ~4.2% (high), NOT 100%
+        m_low_sla = runner.aggregate_rounds(
+            [_mk_round(2.0, 1 / 48), _mk_round(2.0, 2 / 48), _mk_round(2.0, 3 / 48)],
+            sub,
+            "nvidia_h800_141g_8die",
+            num_dies=8,
+        )
+        self.assertLess(m_low_sla.spread_pct, 10.0)
+        self.assertEqual(confidence_for(m_low_sla), "high")
+
+        # Case 2: Genuine throughput jitter (offered 2.0 -> 3.0) -> still caught as low!
+        m_jitter = runner.aggregate_rounds(
+            [_mk_round(2.0, 0.9), _mk_round(3.0, 0.9), _mk_round(2.5, 0.9)],
+            sub,
+            "nvidia_h800_141g_8die",
+            num_dies=8,
+        )
+        self.assertGreater(m_jitter.spread_pct, 30.0)
+        self.assertEqual(confidence_for(m_jitter), "low")
+
+        # Case 3: Genuine large SLA cliff swing (20% -> 80%) -> still caught as low!
+        m_swing = runner.aggregate_rounds(
+            [_mk_round(2.0, 0.20), _mk_round(2.0, 0.50), _mk_round(2.0, 0.80)],
+            sub,
+            "nvidia_h800_141g_8die",
+            num_dies=8,
+        )
+        self.assertGreater(m_swing.spread_pct, 30.0)
+        self.assertEqual(confidence_for(m_swing), "low")
+
 
 if __name__ == "__main__":
     unittest.main()

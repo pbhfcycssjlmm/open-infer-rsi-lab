@@ -1043,8 +1043,16 @@ def aggregate_rounds(
         for r in rounds
     )
     qps_values = [r["effective_goodput_qps"] for r in rounds]
+    offered_values = [r["offered_qps"] for r in rounds]
     mean_qps = sum(qps_values) / len(qps_values)
-    spread = (max(qps_values) - min(qps_values)) / mean_qps * 100.0 if mean_qps > 0 else 0.0
+    mean_offered = sum(offered_values) / len(offered_values)
+    # Normalize goodput spread on the full offered_qps scale so low-SLA overload cliffs
+    # (e.g. 2%-6% SLA) do not explode via tiny denominators, while still catching both
+    # offered-throughput jitter and genuine large SLA swings.
+    denom = max(mean_qps, mean_offered)
+    eff_spread = (max(qps_values) - min(qps_values)) / denom * 100.0 if denom > 0 else 0.0
+    offered_spread = (max(offered_values) - min(offered_values)) / mean_offered * 100.0 if mean_offered > 0 else 0.0
+    spread = max(eff_spread, offered_spread)
     out_tok_s = sum(o["output_tokens"] for o in ok) / max(duration, 1e-6)
     prompt_tok_s = sum(o.get("prompt_tokens", 0) for o in ok) / max(duration, 1e-6)
     cached_obs_tok = sum(o.get("cached_prompt_tokens", 0) for o in ok)
