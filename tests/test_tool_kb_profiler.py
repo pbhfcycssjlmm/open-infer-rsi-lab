@@ -282,6 +282,51 @@ class TestToolKbProfiler(unittest.TestCase):
         self.assertIn("INFER_RSI_PROFILE_LOG", cli_src)
         self.assertIn("profile_cli_main", cli_src)
 
+    def test_gate_linter_expected_reject_not_misclassified_as_tool_defect(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log_path = root / "gate.jsonl"
+            ledger_path = root / "ledger.json"
+            out_md = root / "profile.md"
+            env_patch = {
+                ENV_PROFILE_LOG: str(log_path),
+                ENV_ACTOR_MODEL: "model-strong",
+                ENV_ACTOR_ROLE: "optimizer",
+            }
+            with patch.dict(os.environ, env_patch, clear=False):
+                rc = profile_cli_main("launch_lint", lambda _a: 2, ["draft_launch.sh"])
+                self.assertEqual(rc, 2)
+            # Legacy record format before gate_reject tag should also not trip TOOL_CEILING_FIX_NOW
+            record_tool_trace(
+                "launch_lint",
+                actor_model="model-strong",
+                exit_code=2,
+                error_class="exit_2",
+                duration_ms=4.0,
+                log_path=log_path,
+            )
+            recs = load_profile_records(log_path)
+            self.assertEqual(recs[0]["outcome_tag"], "gate_reject")
+            self.assertEqual(recs[0]["error_class"], "gate_reject_2")
+            rep = analyze_profile_logs([log_path], ledger_path=ledger_path)
+            self.assertEqual(rep["tools"]["launch_lint"]["error_rate_pct"], 0.0)
+            self.assertEqual(rep["summary"]["unconsumed_p0_count"], 0)
+            self.assertEqual(audit_tool_kb_profile(log_path, ledger_path=ledger_path, out_md_path=out_md), [])
+
+            # Real CLI argparse crash (SystemExit_2) on a gate tool MUST still trigger TOOL_CEILING_FIX_NOW
+            for _ in range(2):
+                record_tool_trace(
+                    "launch_lint",
+                    actor_model="model-strong",
+                    exit_code=2,
+                    error_class="SystemExit_2",
+                    duration_ms=3.0,
+                    log_path=log_path,
+                )
+            rep2 = analyze_profile_logs([log_path], ledger_path=ledger_path)
+            quads = {(a["quadrant"], a["target"]) for a in rep2["evolution_actions"]}
+            self.assertIn(("TOOL_CEILING_FIX_NOW", "launch_lint"), quads)
+
 
 if __name__ == "__main__":
     unittest.main()

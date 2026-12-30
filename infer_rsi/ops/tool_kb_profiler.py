@@ -51,10 +51,14 @@ ENV_ACTOR_ROLE = "INFER_RSI_ACTOR_ROLE"
 ENV_TRACK = "INFER_RSI_TRACK"
 
 _POSITIVE_OUTCOMES: frozenset[str] = frozenset({
-    "ok", "pass", "passed", "promoted", "improved", "win", "cited", "applied", "success",
+    "ok", "pass", "passed", "promoted", "improved", "win", "cited", "applied", "success", "gate_reject",
 })
 _NEGATIVE_OUTCOMES: frozenset[str] = frozenset({
     "fail", "failed", "error", "rejected", "no_gain", "timeout", "blocked", "misuse",
+})
+_GATE_LINT_TOOLS: frozenset[str] = frozenset({
+    "launch_lint", "verify_submission", "tool_adoption_audit", "confidence_precheck",
+    "fast_ablation_runner", "warmup_gate", "self_audit",
 })
 _ARTIFACT_FLAGS: frozenset[str] = frozenset({
     "--out", "--out-json", "--out-md", "--output", "--output-json",
@@ -160,6 +164,19 @@ def _is_positive_outcome(record: dict[str, Any]) -> bool:
     if tag in _NEGATIVE_OUTCOMES:
         return False
     return int(record.get("exit_code", 0)) == 0
+
+
+def _is_tool_defect_record(record: dict[str, Any]) -> bool:
+    """Distinguish real tool crashes/CLI-usage errors from expected gate/linter rejections."""
+    otag = str(record.get("outcome_tag") or "").strip().lower()
+    if otag == "gate_reject":
+        return False
+    tname = str(record.get("tool_name") or "").strip()
+    rc = int(record.get("exit_code", 0))
+    ec = str(record.get("error_class") or "").strip()
+    if tname in _GATE_LINT_TOOLS and rc in (1, 2) and ec in ("", "exit_1", "exit_2", "gate_reject_1", "gate_reject_2"):
+        return False
+    return rc != 0 or bool(ec)
 
 
 def record_tool_trace(
@@ -327,7 +344,11 @@ def profile_cli_main(
         rc = int(main_fn(argv))
         span.exit_code = rc
         if rc != 0 and not span.error_class:
-            span.error_class = f"exit_{rc}"
+            if tool_name in _GATE_LINT_TOOLS and rc in (1, 2):
+                span.outcome_tag = "gate_reject"
+                span.error_class = f"gate_reject_{rc}"
+            else:
+                span.error_class = f"exit_{rc}"
         return rc
 
 
@@ -503,7 +524,7 @@ def _aggregate_records(
     tools_summary: dict[str, Any] = {}
     for tname, recs in sorted(tool_recs.items()):
         calls = len(recs)
-        errs = [r for r in recs if int(r.get("exit_code", 0)) != 0 or str(r.get("error_class") or "").strip()]
+        errs = [r for r in recs if _is_tool_defect_record(r)]
         ok_n = calls - len(errs)
         pos_n = sum(1 for r in recs if _is_positive_outcome(r))
         durs = [float(r.get("duration_ms") or 0.0) for r in recs]
@@ -511,17 +532,15 @@ def _aggregate_records(
         by_model_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in recs:
             by_model_groups[str(r.get("actor_model") or "unknown")].append(r)
-            ec = str(r.get("error_class") or "").strip()
-            if ec:
-                err_counter[ec] += 1
-            elif int(r.get("exit_code", 0)) != 0:
-                err_counter[f"exit_{int(r.get('exit_code', 1))}"] += 1
+            if _is_tool_defect_record(r):
+                ec = str(r.get("error_class") or "").strip()
+                err_counter[ec or f"exit_{int(r.get('exit_code', 1))}"] += 1
         by_model_calls: dict[str, int] = {}
         by_model_err_pct: dict[str, float] = {}
         by_model_conv_pct: dict[str, float] = {}
         for mname, mrecs in sorted(by_model_groups.items()):
             mc = len(mrecs)
-            me = sum(1 for r in mrecs if int(r.get("exit_code", 0)) != 0 or str(r.get("error_class") or "").strip())
+            me = sum(1 for r in mrecs if _is_tool_defect_record(r))
             mp = sum(1 for r in mrecs if _is_positive_outcome(r))
             by_model_calls[mname] = mc
             by_model_err_pct[mname] = round(100.0 * me / mc, 2)
@@ -545,7 +564,7 @@ def _aggregate_records(
     for mname in all_models:
         mrecs = model_tool_recs.get(mname, [])
         mc = len(mrecs)
-        me = sum(1 for r in mrecs if int(r.get("exit_code", 0)) != 0 or str(r.get("error_class") or "").strip())
+        me = sum(1 for r in mrecs if _is_tool_defect_record(r))
         mp = sum(1 for r in mrecs if _is_positive_outcome(r))
         models_summary[mname] = {
             "total_calls": mc,
