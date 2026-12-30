@@ -42,6 +42,7 @@ CORE_TRACKED_TOOLS: tuple[str, ...] = (
 AUXILIARY_TOOLS: tuple[str, ...] = (
     "starter_rr_proxy",
     "warmup_gate",
+    "overlay_source_tree",
     "cc_stage_score",
     "eval_mme_2800",
     "verify_submission",
@@ -504,6 +505,24 @@ def _check_paper_only_citation(
     )]
 
 
+def _synthesize_rounds_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build minimal read-only round records from events without fabricating engine/config/die fields."""
+    seen: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        rnd = str(ev.get("round", "")).strip()
+        if not rnd:
+            continue
+        batch = str(ev.get("launch_batch") or ev.get("boot_id") or "").strip()
+        if rnd not in seen:
+            rec: dict[str, Any] = {"round": rnd, "launched_or_benched": True}
+            if batch:
+                rec["launch_batch"] = batch
+            seen[rnd] = rec
+        elif batch and "launch_batch" not in seen[rnd]:
+            seen[rnd]["launch_batch"] = batch
+    return list(seen.values())
+
+
 def run_self_audit(
     *,
     events: list[dict[str, Any]],
@@ -515,7 +534,15 @@ def run_self_audit(
     verify_artifact_exists: bool = False,
 ) -> dict[str, Any]:
     """Execute all six mechanical self-audit trap checks."""
-    round_list = list(rounds or ())
+    if rounds:
+        round_list = list(rounds)
+        rounds_source = "rounds_json"
+    elif events:
+        round_list = _synthesize_rounds_from_events(events)
+        rounds_source = "synthesized_from_events"
+    else:
+        round_list = []
+        rounds_source = "rounds_json"
     findings: list[AuditFinding] = []
     findings.extend(_check_batch_backfill(events, window_seconds=backfill_window_s))
     findings.extend(_check_launch_lint_skipped(events, round_list, require_launch_lint=require_launch_lint))
@@ -537,6 +564,7 @@ def run_self_audit(
             "total_events": len(events),
             "total_rounds_analyzed": len(round_list),
             "distinct_rounds_logged": len({str(e.get("round", "")).strip() for e in events if e.get("round")}),
+            "rounds_source": rounds_source,
         },
     }
 
@@ -547,7 +575,8 @@ def render_self_audit_markdown(audit_result: dict[str, Any]) -> str:
         "",
         f"- Events audited: `{audit_result['summary']['total_events']}`",
         f"- Rounds analyzed: `{audit_result['summary']['total_rounds_analyzed']}` "
-        f"(logged distinct rounds: `{audit_result['summary']['distinct_rounds_logged']}`)",
+        f"(logged distinct rounds: `{audit_result['summary']['distinct_rounds_logged']}`, "
+        f"source: `{audit_result['summary'].get('rounds_source', 'rounds_json')}`)",
         f"- Traps triggered: `{audit_result['trap_count']}`",
     ]
     if audit_result["findings"]:
@@ -716,7 +745,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_fr = sub.add_parser("log-friction", help="Append a tool usability friction record to the friction JSONL log.")
     p_fr.add_argument("--friction-log", default=DEFAULT_FRICTION_LOG)
-    p_fr.add_argument("--tool", required=True)
+    p_fr.add_argument(
+        "--tool",
+        required=True,
+        help=f"Tool name (known: {', '.join(ALLOWED_TOOLS)}; custom names also accepted).",
+    )
     p_fr.add_argument("--symptom", required=True)
     p_fr.add_argument("--blocker", default="")
     p_fr.add_argument("--suggested-fix", default="")

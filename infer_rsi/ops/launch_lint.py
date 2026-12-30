@@ -10,6 +10,7 @@ Catches known silent SLA-killing or crashing combinations before any NPU boot:
   4. `LINT_PROXY_BLOCKING_SSE_READ`: blocking `read(8192)` / `read(4096)` used in HTTP proxy forwarding instead of `read1(...)`.
   5. `LINT_DISABLE_PREFIX_CACHING`: `--disable-prefix-caching` / `--no-enable-prefix-caching` / `enable_prefix_caching=False`.
   6. `LINT_TASK_QUEUE_ACLGRAPH_CONFLICT`: `TASK_QUEUE_ENABLE=2` combined with ACLGraph (missing `--enforce-eager`).
+  7. `MODEL_PATH_UNMOUNTED`: literal absolute `--model` / `MODEL_PATH` not covered by any `docker run` mount prefix.
 """
 from __future__ import annotations
 
@@ -17,7 +18,9 @@ import argparse
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
+import posixpath
 import re
+import shlex
 from typing import Any
 
 MIN_PROXY_BACKLOG = 128
@@ -103,6 +106,123 @@ def lint_launch_text(text: str, *, source: str = "<inline>") -> list[LintFinding
             remediation="Use `TASK_QUEUE_ENABLE=1` (or unset) with ACLGraph, or add `--enforce-eager` only for debug runs.",
         ))
 
+    # Rule 7: MODEL_PATH_UNMOUNTED in `docker run` launch scripts
+    findings.extend(_check_docker_model_path_mounted(clean, source=source))
+
+    return findings
+
+
+def _is_literal_abs_path(raw: str) -> bool:
+    s = raw.strip().strip("'\"")
+    return s.startswith("/") and "$" not in s and "`" not in s
+
+
+def _expand_simple_vars(raw: str, literal_vars: dict[str, str]) -> str:
+    def _sub(match: re.Match[str]) -> str:
+        name = match.group(1) or match.group(2)
+        return literal_vars.get(name, match.group(0))
+
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", _sub, raw)
+
+
+def _extract_docker_mount_targets(joined: str, literal_vars: dict[str, str]) -> list[str]:
+    targets: list[str] = []
+    try:
+        tokens = shlex.split(joined)
+    except ValueError:
+        tokens = joined.split()
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        vol_spec = ""
+        mount_spec = ""
+        if tok in ("-v", "--volume") and i + 1 < n:
+            vol_spec = tokens[i + 1]
+            i += 2
+        elif tok.startswith("--volume="):
+            vol_spec = tok.split("=", 1)[1]
+            i += 1
+        elif tok.startswith("-v="):
+            vol_spec = tok.split("=", 1)[1]
+            i += 1
+        elif tok == "--mount" and i + 1 < n:
+            mount_spec = tokens[i + 1]
+            i += 2
+        elif tok.startswith("--mount="):
+            mount_spec = tok.split("=", 1)[1]
+            i += 1
+        else:
+            i += 1
+            continue
+
+        if vol_spec:
+            expanded = _expand_simple_vars(vol_spec, literal_vars)
+            parts = expanded.split(":")
+            if len(parts) >= 2 and _is_literal_abs_path(parts[1]):
+                targets.append(posixpath.normpath(parts[1].strip()))
+        elif mount_spec:
+            expanded = _expand_simple_vars(mount_spec, literal_vars)
+            for item in expanded.split(","):
+                if "=" not in item:
+                    continue
+                k, v = item.split("=", 1)
+                if k.strip() in ("target", "dst", "destination") and _is_literal_abs_path(v):
+                    targets.append(posixpath.normpath(v.strip()))
+    return targets
+
+
+def _path_covered_by_mounts(model_path: str, mount_targets: list[str]) -> bool:
+    mp = posixpath.normpath(model_path)
+    for tgt in mount_targets:
+        if tgt == "/" or mp == tgt or mp.startswith(tgt + "/"):
+            return True
+    return False
+
+
+def _check_docker_model_path_mounted(clean: str, *, source: str) -> list[LintFinding]:
+    joined = re.sub(r"\\\s*\n", " ", clean)
+    if not re.search(r"\bdocker\s+run\b", joined):
+        return []
+
+    literal_vars: dict[str, str] = {}
+    for m in re.finditer(
+        r"(?:^|[;\s])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=['\"]?(/[^'\"\s$;`]+)['\"]?",
+        joined,
+    ):
+        literal_vars[m.group(1)] = posixpath.normpath(m.group(2))
+
+    mount_targets = _extract_docker_mount_targets(joined, literal_vars)
+
+    model_paths: list[str] = []
+    seen: set[str] = set()
+    for m in re.finditer(r"(?:--model)\s*(?:=|\s+)\s*(['\"]?)([^\s'\";]+)\1", joined):
+        raw_val = m.group(2).strip()
+        if _is_literal_abs_path(raw_val):
+            norm = posixpath.normpath(raw_val)
+            if norm not in seen:
+                seen.add(norm)
+                model_paths.append(norm)
+
+    if "MODEL_PATH" in literal_vars:
+        norm = literal_vars["MODEL_PATH"]
+        if norm not in seen:
+            seen.add(norm)
+            model_paths.append(norm)
+
+    findings: list[LintFinding] = []
+    for mp in model_paths:
+        if not _path_covered_by_mounts(mp, mount_targets):
+            findings.append(LintFinding(
+                rule_id="MODEL_PATH_UNMOUNTED",
+                severity="error",
+                source=source,
+                message=(
+                    f"Literal model path `{mp}` is not covered by any `docker run` mount "
+                    f"(mounts: {mount_targets or ['<none>']})."
+                ),
+                remediation=f"Add `-v {mp}:{mp}:ro` to `docker run` so the model directory is visible inside the container.",
+            ))
     return findings
 
 

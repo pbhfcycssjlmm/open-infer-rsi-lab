@@ -502,6 +502,23 @@
         "out_md"
       ],
       "sunset_condition": "Active Track-2 tool adoption monitor, 6-trap mechanical self-audit gate, and tool friction feedback collector."
+    },
+    "overlay_source_tree": {
+      "path": "infer_rsi/ops/overlay_source_tree.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.overlay_source_tree",
+      "category": "ops_safety",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "image_pkg_dir",
+        "overlay_pkg_dir",
+        "host_cache_root",
+        "container_cache_root",
+        "create_cache_dirs",
+        "dry_run",
+        "json"
+      ],
+      "sunset_condition": "Active overlay source-tree prebuilt asset preserver (_build_info.py and *.so) and persistent compile cache docker flag generator."
     }
   }
 }

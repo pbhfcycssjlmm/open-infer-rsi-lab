@@ -309,6 +309,50 @@ class TestToolAdoptionAudit(unittest.TestCase):
             self.assertIn("starter_rr_proxy", md)
             self.assertIn("[high]", md)
 
+    def test_w0006_overlay_tool_and_synthesized_rounds_without_rounds_json(self) -> None:
+        self.assertIn("overlay_source_tree", AUXILIARY_TOOLS)
+        self.assertIn("overlay_source_tree", ALLOWED_TOOLS)
+
+        # Verify log-friction --help lists ALLOWED_TOOLS including overlay_source_tree
+        help_buf = io.StringIO()
+        with redirect_stdout(help_buf):
+            with self.assertRaises(SystemExit) as cm:
+                main(["log-friction", "--help"])
+        self.assertEqual(cm.exception.code, 0)
+        help_text = help_buf.getvalue()
+        self.assertIn("overlay_source_tree", help_text)
+        self.assertIn("launch_lint", help_text)
+
+        # When rounds is omitted, synthesize rounds from events without triggering Trap 3/4/5
+        events = [
+            {"round": "R1", "tool": "launch_lint", "exit_code": 0, "timestamp_utc": "2026-12-30T08:00:00Z"},
+            {"round": "R1", "tool": "overlay_source_tree", "exit_code": 0, "timestamp_utc": "2026-12-30T08:01:00Z"},
+            {"round": "R2", "tool": "launch_lint", "exit_code": 0, "timestamp_utc": "2026-12-30T08:05:00Z"},
+            {"round": "R3", "tool": "launch_lint", "exit_code": 0, "timestamp_utc": "2026-12-30T08:10:00Z"},
+        ]
+        res = run_self_audit(events=events)
+        self.assertTrue(res["ok"], f"Unexpected traps: {res['findings']}")
+        self.assertEqual(res["summary"]["rounds_source"], "synthesized_from_events")
+        self.assertEqual(res["summary"]["total_rounds_analyzed"], 3)
+        self.assertEqual(res["summary"]["distinct_rounds_logged"], 3)
+        self.assertIn("synthesized_from_events", render_self_audit_markdown(res))
+
+        # Trap 2 still fires on synthesized rounds when a round lacks launch_lint
+        events_missing = list(events) + [
+            {"round": "R4", "tool": "overlay_source_tree", "exit_code": 0, "timestamp_utc": "2026-12-30T08:15:00Z"},
+        ]
+        res_t2 = run_self_audit(events=events_missing)
+        self.assertIn("LAUNCH_LINT_SKIPPED", res_t2["traps_triggered"])
+        self.assertEqual(res_t2["summary"]["total_rounds_analyzed"], 4)
+        self.assertEqual(res_t2["summary"]["rounds_source"], "synthesized_from_events")
+
+        # Explicit rounds_json sets rounds_source = "rounds_json"
+        res_explicit = run_self_audit(
+            events=events[:1],
+            rounds=[{"round": "R1", "launched_or_benched": True}],
+        )
+        self.assertEqual(res_explicit["summary"]["rounds_source"], "rounds_json")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@
 
 每次调用工具后，**立即**在当轮追加一条真实记录至 `.tool_adoption_audit.jsonl`：
 - **6 类核心纪律工具（计入采用率分母）**：`launch_lint`、`parallel_min_unit_ablate`、`online_npu_profile_diagnose`、`confidence_precheck`、`symptom_decision_tree`、`negative_registry`；
-- **6 类扩展辅助工具（同步追踪）**：`starter_rr_proxy`、`warmup_gate`、`cc_stage_score`、`eval_mme_2800`、`verify_submission`、`custom`；
+- **7 类扩展辅助工具（同步追踪）**：`starter_rr_proxy`、`warmup_gate`、`overlay_source_tree`、`cc_stage_score`、`eval_mme_2800`、`verify_submission`、`custom`；
 - 同一批起服实例跨多轮复用时，传 `--launch-batch <boot_id>`（或在 `rounds_summary.json` 标 `launch_batch` / `reused_server: true`）即可安全继承已通过的 `launch_lint`（新批次起服仍必须重新通过）。
 
 ```bash
@@ -35,7 +35,7 @@ python3 -m infer_rsi.ops.tool_adoption_audit self-audit \
 | 5 | `UNUSED_PARALLEL_DIES` | 空闲卡满足 `floor(N_idle / min_unit_dies) >= 2` 却 `0` 次并行最小单元消融 | `RUN_PARALLEL_ABLATE`：启用 `parallel_min_unit_ablate` |
 | 6 | `PAPER_ONLY_CITATION` | 引用 `symptom_decision_tree` 或 `negative_registry` 却无具体 `action_taken` 或 `artifact_path` | `ATTACH_VERIFIABLE_EVIDENCE`：补齐可验证产物与动作 |
 
-`self-audit` 命中任意陷阱即返回非零退出码（`1`），阻断盲目继续重跑或空谈交卷。
+`self-audit` 命中任意陷阱即返回非零退出码（`1`），阻断盲目继续重跑或空谈交卷；未传 `--rounds-json` 时自动从事件日志按首次出现顺序合成基础轮次（`summary.rounds_source = "synthesized_from_events"`），确保 `total_rounds_analyzed == distinct_rounds_logged` 且不伪造 Trap 3/4/5 字段。
 
 ## 3. 真实工具摩擦反馈（驱动工具链持续演进）
 

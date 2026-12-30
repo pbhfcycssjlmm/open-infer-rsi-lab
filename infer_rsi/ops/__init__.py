@@ -62,6 +62,12 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "diagnose_profile_artifact",
         "trigger_online_profile",
     ),
+    "infer_rsi.ops.overlay_source_tree": (
+        "CACHE_ENV_SUBDIRS",
+        "build_persistent_cache_docker_args",
+        "discover_prebuilt_assets",
+        "sync_prebuilt_assets",
+    ),
     "infer_rsi.ops.parallel_min_unit_ablate": (
         "UnitSizingResult",
         "build_parallel_ablation_plan",

@@ -306,6 +306,59 @@ class TestLaunchLint(unittest.TestCase):
             rc_bad = launch_lint.main(["--cmd", "vllm serve m --disable-prefix-caching", "--json"])
         self.assertEqual(rc_bad, 2)
 
+    def test_model_path_unmounted_rule_pass_fail_and_dynamic_var(self) -> None:
+        # Covered by -v mount with multi-line backslash continuation -> PASS
+        ok_v = (
+            "docker run --rm \\\n"
+            "  -v /data/models:/data/models:ro \\\n"
+            "  vllm-ascend:latest \\\n"
+            "  python3 -m vllm.entrypoints.openai.api_server \\\n"
+            "  --model /data/models/qwen4-35b\n"
+        )
+        rep_v = launch_lint.lint_all(cmd=ok_v)
+        self.assertTrue(rep_v["ok"], f"Unexpected failures: {rep_v['findings']}")
+
+        # Covered by --mount ...,target=<container> -> PASS
+        ok_mount = (
+            "docker run --rm \\\n"
+            "  --mount type=bind,source=/host/weights,target=/models,readonly \\\n"
+            "  vllm-ascend:latest vllm serve --model /models/qwen4\n"
+        )
+        rep_mount = launch_lint.lint_all(cmd=ok_mount)
+        self.assertTrue(rep_mount["ok"], f"Unexpected failures: {rep_mount['findings']}")
+
+        # Unmounted literal --model (and prefix trap /data/mod vs /data/models) -> FAIL
+        bad_unmounted = (
+            "docker run --rm \\\n"
+            "  -v /data/mod:/data/mod:ro \\\n"
+            "  --volume /cache:/cache \\\n"
+            "  vllm-ascend:latest \\\n"
+            "  vllm serve --model /data/models/qwen4\n"
+        )
+        rep_bad = launch_lint.lint_all(cmd=bad_unmounted)
+        self.assertFalse(rep_bad["ok"])
+        unmounted = [f for f in rep_bad["findings"] if f["rule_id"] == "MODEL_PATH_UNMOUNTED"]
+        self.assertEqual(len(unmounted), 1)
+        self.assertEqual(unmounted[0]["severity"], "error")
+        self.assertIn("-v /data/models/qwen4:/data/models/qwen4:ro", unmounted[0]["remediation"])
+
+        # Literal MODEL_PATH=... without matching mount -> FAIL
+        bad_env = (
+            "MODEL_PATH=/weights/qwen4-35b\n"
+            "docker run --rm -v /cache:/cache img vllm serve --model \"$MODEL_PATH\"\n"
+        )
+        rep_env = launch_lint.lint_all(cmd=bad_env)
+        self.assertFalse(rep_env["ok"])
+        self.assertIn("MODEL_PATH_UNMOUNTED", {f["rule_id"] for f in rep_env["findings"]})
+
+        # Dynamic variable without literal assignment -> PASS (no false positive)
+        ok_dyn = (
+            "docker run --rm -v /cache:/cache img \\\n"
+            "  vllm serve --model \"${MODEL_DIR}/qwen4\"\n"
+        )
+        rep_dyn = launch_lint.lint_all(cmd=ok_dyn)
+        self.assertTrue(rep_dyn["ok"], f"Dynamic var caused false positive: {rep_dyn['findings']}")
+
 
 if __name__ == "__main__":
     unittest.main()
