@@ -471,6 +471,37 @@
         "json"
       ],
       "sunset_condition": "Active CC-Bench spread_pct root-cause prechecker and post-breakthrough plateau REPROFILE_REQUIRED trigger."
+    },
+    "tool_adoption_audit": {
+      "path": "infer_rsi/ops/tool_adoption_audit.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.tool_adoption_audit",
+      "category": "ops_safety",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "subcommand",
+        "audit_log",
+        "friction_log",
+        "round",
+        "tool",
+        "exit_code",
+        "artifact_path",
+        "action_taken",
+        "timestamp_utc",
+        "rounds_json",
+        "idle_dies",
+        "min_unit_dies",
+        "backfill_window_s",
+        "no_require_launch_lint",
+        "verify_artifact_exists",
+        "symptom",
+        "blocker",
+        "suggested_fix",
+        "json",
+        "out_json",
+        "out_md"
+      ],
+      "sunset_condition": "Active Track-2 tool adoption monitor, 6-trap mechanical self-audit gate, and tool friction feedback collector."
     }
   }
 }

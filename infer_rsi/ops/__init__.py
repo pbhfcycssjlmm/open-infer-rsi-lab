@@ -103,6 +103,18 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "unpack_static_kernel_artifact",
         "verify_static_kernel_artifact",
     ),
+    "infer_rsi.ops.tool_adoption_audit": (
+        "ALLOWED_TOOLS",
+        "AuditFinding",
+        "DEFAULT_AUDIT_LOG",
+        "DEFAULT_FRICTION_LOG",
+        "build_adoption_report",
+        "log_event",
+        "log_friction",
+        "render_report_markdown",
+        "render_self_audit_markdown",
+        "run_self_audit",
+    ),
     "infer_rsi.ops.warmup_gate": (
         "BUILTIN_WARMUP_PROFILES",
         "build_warmup_config_template",
