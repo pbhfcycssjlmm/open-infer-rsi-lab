@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import zlib
 
 from infer_rsi.bench import ad6_corpus
@@ -372,28 +373,37 @@ class TestAD6ExecutionAndAudit(unittest.TestCase):
             arch_dir = root / "archive"
             out_json = root / "ad6_scorecard.json"
 
-            rc = runner.main([
-                "--url", srv.url,
-                "--model", "qwen4-35b-a3b",
-                "--stage-id", "ad6_e2e_real_nus",
-                "--stage-label", "AD-6 Real nuScenes 8-die (4-card A3)",
-                "--hw-profile", "atlas_a3_910c_8die",
-                "--num-dies", "8",
-                "--topology", "dp8",
-                "--exam-profile", "ad_6_unified",
-                "--vision-dataset-dir", str(nus_dir),
-                "--ad6-vision-cams", "4",
-                "--mm-payload-order", "image-first",
-                "--requests", "4",
-                "--concurrency", "4",
-                "--rounds", "3",
-                "--warmup", "0",
-                "--discard-first-round",
-                "--mm-warmup-per-prefill", "2",
-                "--reset-url", srv.url,
-                "--archive-dir", str(arch_dir),
-                "--out", str(out_json),
-            ])
+            clock_lock = threading.Lock()
+            clock = {"t": 1000.0}
+
+            def _deterministic_perf_counter() -> float:
+                with clock_lock:
+                    clock["t"] += 0.005
+                    return clock["t"]
+
+            with patch.object(runner.time, "perf_counter", side_effect=_deterministic_perf_counter):
+                rc = runner.main([
+                    "--url", srv.url,
+                    "--model", "qwen4-35b-a3b",
+                    "--stage-id", "ad6_e2e_real_nus",
+                    "--stage-label", "AD-6 Real nuScenes 8-die (4-card A3)",
+                    "--hw-profile", "atlas_a3_910c_8die",
+                    "--num-dies", "8",
+                    "--topology", "dp8",
+                    "--exam-profile", "ad_6_unified",
+                    "--vision-dataset-dir", str(nus_dir),
+                    "--ad6-vision-cams", "4",
+                    "--mm-payload-order", "image-first",
+                    "--requests", "4",
+                    "--concurrency", "4",
+                    "--rounds", "3",
+                    "--warmup", "0",
+                    "--discard-first-round",
+                    "--mm-warmup-per-prefill", "2",
+                    "--reset-url", srv.url,
+                    "--archive-dir", str(arch_dir),
+                    "--out", str(out_json),
+                ])
             self.assertEqual(rc, 0)
             card = json.loads(out_json.read_text(encoding="utf-8"))
             self.assertEqual(card["exam_profile"], "ad_6_unified")
