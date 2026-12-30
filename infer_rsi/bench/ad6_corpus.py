@@ -5,11 +5,12 @@
 
 Provides authentic, high-diversity autonomous driving and smart cockpit workloads
 with strict provenance for real multi-camera surround-view datasets:
-  - Native loader for synchronized `nuScenes v1.0-mini` / `DriveLM-nuScenes`
-    multi-camera frames (`samples/CAM_FRONT`, `CAM_FRONT_LEFT`, `CAM_FRONT_RIGHT`,
-    `CAM_BACK`), arbitrary real image directories, and JSONL manifests.
+  - Native loader for commercial-open `PandaSet` (`CC BY 4.0`, 6-camera
+    surround-view via HTTP-Range `prepare-pandaset`), optional `nuScenes
+    v1.0-mini` (`CC BY-NC-SA`, local R&D), arbitrary real image directories,
+    and JSONL manifests.
   - Hard anti-fake gate: formal AD-6 runs MUST supply `--vision-dataset-dir`
-    (`vision_data_source` in `{"real_nuscenes", "real_dir"}`); programmatic
+    (`vision_data_source` in `{"real_pandaset", "real_nuscenes", "real_dir"}`); programmatic
     synthetic 4-cam PNG generation (`synthetic_ut_only`) is permitted ONLY when
     explicitly unlocked via `--allow-synthetic-vision` for zero-NPU CI tests.
   - Combinatorial automotive text corpus (>=28 cities/roads, >=18 weather/light
@@ -35,10 +36,12 @@ import zlib
 
 from infer_rsi.bench import commercial_composite as cc
 
+VISION_SOURCE_REAL_PANDASET = "real_pandaset"
 VISION_SOURCE_REAL_NUSCENES = "real_nuscenes"
 VISION_SOURCE_REAL_DIR = "real_dir"
 VISION_SOURCE_SYNTHETIC_UT = "synthetic_ut_only"
 VALID_VISION_SOURCES = frozenset({
+    VISION_SOURCE_REAL_PANDASET,
     VISION_SOURCE_REAL_NUSCENES,
     VISION_SOURCE_REAL_DIR,
     VISION_SOURCE_SYNTHETIC_UT,
@@ -341,11 +344,14 @@ def load_real_vision_dataset(
         raise FileNotFoundError(f"Vision dataset path does not exist: {vision_dataset_dir}")
     cams = max(1, int(num_cams))
 
+    if target.is_dir() and (target / "ad6_vision_manifest.json").is_file():
+        target = target / "ad6_vision_manifest.json"
+
     if target.is_file() and target.suffix.lower() == ".json":
         obj = json.loads(target.read_text(encoding="utf-8"))
         base_dir = target.parent
         source_kind = str(obj.get("vision_data_source") or VISION_SOURCE_REAL_DIR)
-        if source_kind not in (VISION_SOURCE_REAL_NUSCENES, VISION_SOURCE_REAL_DIR):
+        if source_kind not in (VISION_SOURCE_REAL_PANDASET, VISION_SOURCE_REAL_NUSCENES, VISION_SOURCE_REAL_DIR):
             source_kind = VISION_SOURCE_REAL_DIR
         bundles = []
         for idx, b_obj in enumerate(obj.get("bundles") or []):
@@ -1350,8 +1356,19 @@ def prepare_nuscenes_dataset(
 
 
 def _main_impl(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="AD-6 Automotive Corpus & Real nuScenes Vision Dataset Tool")
+    ap = argparse.ArgumentParser(description="AD-6 Automotive Corpus & Real Multi-Camera Vision Dataset Tool")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_panda = sub.add_parser(
+        "prepare-pandaset",
+        help="Extract CC-BY-4.0 PandaSet multi-camera subset via HTTP Range (skips 44GB LiDAR, ~220MB)",
+    )
+    p_panda.add_argument("--url", default="", help="Optional PandaSet ZIP URL override (default HuggingFace CC-BY-4.0 mirror)")
+    p_panda.add_argument("--local-zip", default="", help="Optional local pandaset.zip path (offline / test mode)")
+    p_panda.add_argument("--out-dir", required=True, help="Output dataset directory")
+    p_panda.add_argument("--cams", type=int, default=4, help="Number of synchronized cameras (default 4, max 6)")
+    p_panda.add_argument("--max-bundles", type=int, default=240, help="Target synchronized multi-cam bundles (default 240 ~= 220MB)")
+    p_panda.add_argument("--workers", type=int, default=8, help="Concurrent HTTP Range fetch workers (default 8)")
 
     p_prep = sub.add_parser("prepare-nuscenes", help="Verify/extract nuScenes v1.0-mini & build ad6_vision_manifest.json")
     p_prep.add_argument("--raw-tgz", default="", help="Path to downloaded official v1.0-mini.tgz")
@@ -1374,6 +1391,18 @@ def _main_impl(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--cams", type=int, default=4)
 
     args = ap.parse_args(argv)
+    if args.cmd == "prepare-pandaset":
+        from infer_rsi.bench.pandaset_loader import PANDASET_HF_ZIP_URL, prepare_pandaset_dataset
+        rep = prepare_pandaset_dataset(
+            out_dir=args.out_dir,
+            zip_url=args.url or PANDASET_HF_ZIP_URL,
+            local_zip=args.local_zip or None,
+            num_cams=args.cams,
+            max_bundles=args.max_bundles,
+            workers=args.workers,
+        )
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+        return 0
     if args.cmd == "prepare-nuscenes":
         rep = prepare_nuscenes_dataset(
             out_dir=args.out_dir,

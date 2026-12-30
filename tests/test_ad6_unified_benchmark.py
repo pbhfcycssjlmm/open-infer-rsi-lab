@@ -517,6 +517,80 @@ class TestAD6ExecutionAndAudit(unittest.TestCase):
         self.assertEqual(lb_card["entries"][0]["subdatasets"][0]["goodput_per_card"], 8.0)
         self.assertEqual(lb_card["entries"][1]["subdatasets"][0]["goodput_per_card"], 4.0)
 
+    def test_prepare_pandaset_cc_by_4_http_range_and_verify_submission_pass(self) -> None:
+        import zipfile
+        from infer_rsi.bench.pandaset_loader import PANDASET_DEFAULT_CAMS, prepare_pandaset_dataset
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            zpath = root / "mock_pandaset.zip"
+            with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for sc in ("001", "019", "042"):
+                    for fid in ("00", "01", "02"):
+                        for cam in PANDASET_DEFAULT_CAMS:
+                            zf.writestr(
+                                f"pandaset/{sc}/camera/{cam}/{fid}.jpg",
+                                _make_distinct_jpeg_bytes(f"panda:{sc}:{cam}:{fid}"),
+                            )
+                    # LiDAR payload that MUST be skipped completely
+                    zf.writestr(f"pandaset/{sc}/lidar/00.pkl.gz", b"\x00" * 4096)
+
+            zip_bytes = zpath.read_bytes()
+
+            class _RangeHandler(BaseHTTPRequestHandler):
+                def log_message(self, format: str, *args) -> None:  # noqa: A002
+                    return
+
+                def do_HEAD(self) -> None:
+                    self.send_response(200)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(len(zip_bytes)))
+                    self.end_headers()
+
+                def do_GET(self) -> None:
+                    rng = self.headers.get("Range", "")
+                    assert rng.startswith("bytes=")
+                    s_str, e_str = rng[6:].split("-", 1)
+                    s, e = int(s_str), int(e_str)
+                    chunk = zip_bytes[s:e + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.send_header("Content-Range", f"bytes {s}-{e}/{len(zip_bytes)}")
+                    self.end_headers()
+                    self.wfile.write(chunk)
+
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), _RangeHandler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                out_dir = root / "ad6_pandaset"
+                rep = prepare_pandaset_dataset(
+                    out_dir=out_dir,
+                    zip_url=f"http://127.0.0.1:{srv.server_address[1]}/pandaset.zip",
+                    num_cams=4,
+                    max_bundles=6,
+                    workers=2,
+                )
+                self.assertTrue(rep["ok"])
+                self.assertEqual(rep["vision_data_source"], "real_pandaset")
+                self.assertEqual(rep["license"], "CC-BY-4.0")
+                self.assertTrue(rep["commercial_use_allowed"])
+                self.assertEqual(rep["scene_count"], 3)
+                self.assertEqual(rep["bundle_count"], 6)
+                self.assertEqual(rep["frame_count"], 24)
+                self.assertEqual(rep["unique_sha256_ratio"], 1.0)
+                self.assertTrue((out_dir / "NOTICE_PANDASET_CC_BY_4.0.txt").is_file())
+                self.assertTrue((out_dir / "SHA256SUMS.txt").is_file())
+                self.assertFalse(any(out_dir.rglob("*.pkl.gz")))
+
+                src, bundles = ad6_corpus.load_real_vision_dataset(out_dir, num_cams=4)
+                self.assertEqual(src, "real_pandaset")
+                self.assertEqual(len(bundles), 6)
+                self.assertIn("real_pandaset", vs.AD6_ALLOWED_VISION_SOURCES)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

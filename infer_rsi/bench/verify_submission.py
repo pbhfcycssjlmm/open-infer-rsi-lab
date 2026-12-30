@@ -39,7 +39,7 @@ from infer_rsi.bench.cc_scorecard import (
     ladder_for_exam,
 )
 
-AD6_ALLOWED_VISION_SOURCES = frozenset({"real_nuscenes", "real_dir"})
+AD6_ALLOWED_VISION_SOURCES = frozenset({"real_pandaset", "real_nuscenes", "real_dir"})
 
 EXPECTED_RUNNER_ID = "infer_rsi.bench.cc_stage_score"
 EXPECTED_RUN_MODE = "MEASURED_REAL_STAGE"
