@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+from datetime import datetime, timezone
 import json
 import random
 import re
@@ -39,6 +40,9 @@ from infer_rsi.bench.cc_scorecard import (
 )
 from infer_rsi.bench.mooncake_trace_adapter import load_mooncake_trace_jsonl
 from infer_rsi.bench.proofs import audit_output_quality, is_degenerate_output
+
+RUNNER_ID = "infer_rsi.bench.cc_stage_score"
+CONCURRENCY_POLICY = "uniform_cluster"
 
 _DIVERSE_TOPICS: tuple[str, ...] = (
     "distributed consensus Raft leader election",
@@ -792,6 +796,7 @@ def run_one_subdataset(
         return obs
 
     t0 = time.perf_counter()
+    started_at_utc = datetime.now(timezone.utc).isoformat()
     if power_sampler is not None:
         power_sampler.start()
     stats_sampler = _RouterStatsSampler(base_url) if sender is None else None
@@ -800,6 +805,7 @@ def run_one_subdataset(
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
         rows = list(pool.map(one, reqs))
     wall = max(time.perf_counter() - t0, 1e-6)
+    ended_at_utc = datetime.now(timezone.utc).isoformat()
     if stats_sampler is not None:
         stats_sampler.stop()
     if power_sampler is not None:
@@ -835,6 +841,9 @@ def run_one_subdataset(
         "warmup_reqs_excluded": len(warmup_reqs),
         "apc_reset_pre": apc_reset_pre,
         "apc_reset_post": apc_reset_post,
+        "apc_reset_count": int(apc_reset_pre) + int(apc_reset_post),
+        "started_at_utc": started_at_utc,
+        "ended_at_utc": ended_at_utc,
         "fault_event": fault_event,
         "lost_packets": 0 if fault_event.get("ok", True) else len(rows) - len(ok),
         "router_pool_telemetry": pool_tel,
@@ -1082,6 +1091,7 @@ def main(argv: list[str] | None = None) -> int:
     num_prefills = infer_num_prefill_instances(
         args.hw_profile, args.topology, num_dies, explicit=args.mm_warmup_num_prefills
     )
+    run_started_at_utc = datetime.now(timezone.utc).isoformat()
     has_mm_subset = any(s.multimodal for s in subs)
     mm_warmup_info = run_post_readiness_mm_warmup(
         args.url,
@@ -1108,6 +1118,8 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     rounds: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
+    per_subset_timestamps: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
+    total_apc_resets = 1 if mm_warmup_info.get("mm_warmup_apc_reset") else 0
     for r_idx in range(args.rounds):
         for s_idx, sub in enumerate(subs):
             samples: list[float] = []
@@ -1125,6 +1137,12 @@ def main(argv: list[str] | None = None) -> int:
                 mm_payload_order=args.mm_payload_order,
             )
             rounds[sub.sub_id].append(res)
+            per_subset_timestamps[sub.sub_id].append({
+                "round": r_idx + 1,
+                "started_at_utc": res.get("started_at_utc", ""),
+                "ended_at_utc": res.get("ended_at_utc", ""),
+            })
+            total_apc_resets += int(res.get("apc_reset_count", 0))
             raw_p = Path(args.archive_dir) / f"{args.stage_id}_{sub.sub_id}_r{r_idx + 1}.json"
             raw_p.parent.mkdir(parents=True, exist_ok=True)
             raw_p.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1136,6 +1154,7 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
 
+    run_ended_at_utc = datetime.now(timezone.utc).isoformat()
     mfam = args.model_family or ("deepseek_v41_flash" if "dsv41" in args.model.lower() or "v4.1" in args.model.lower() else "qwen4_35b_a3b")
     meas = [aggregate_rounds(rounds[s.sub_id], s, args.hw_profile, num_dies=num_dies, model_family=mfam) for s in subs]
     anchors = [Anchor(**a) for a in json.loads(Path(args.anchors).read_text())] if args.anchors else []
@@ -1145,10 +1164,24 @@ def main(argv: list[str] | None = None) -> int:
     card["bench_version"] = "2.1"
     card["concurrency"] = eff_concurrency
     card["concurrency_per_die"] = round(eff_concurrency / max(1, num_dies), 2)
+    card["concurrency_policy"] = CONCURRENCY_POLICY
     card["stacked_bar"] = build_stacked_bar(card)
     card["data_source"] = "MEASURED_REAL_STAGE"
+    card["run_mode"] = "MEASURED_REAL_STAGE"
+    card["runner_id"] = RUNNER_ID
     card["metadata"] = {
         "bench_version": "2.1",
+        "runner_id": RUNNER_ID,
+        "run_mode": "MEASURED_REAL_STAGE",
+        "enable_thinking": False,
+        "concurrency_policy": CONCURRENCY_POLICY,
+        "requested_rounds": int(args.rounds),
+        "requested_per_subset": int(args.requests),
+        "apc_reset_count": int(total_apc_resets),
+        "reset_urls_count": len(args.reset_url),
+        "started_at_utc": run_started_at_utc,
+        "ended_at_utc": run_ended_at_utc,
+        "per_subset_timestamps": per_subset_timestamps,
         "mm_payload_order": args.mm_payload_order,
         "mm_warmup_mode": mm_warmup_info["mm_warmup_mode"],
         "mm_warmup_per_prefill": mm_warmup_info["mm_warmup_per_prefill"],

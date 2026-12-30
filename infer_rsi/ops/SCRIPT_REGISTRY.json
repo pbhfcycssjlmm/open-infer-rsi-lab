@@ -359,6 +359,31 @@
         "out"
       ],
       "sunset_condition": "Active cross-hardware single-die Empirical Roofline micro-benchmark (Dense BF16/FP16 GEMM + MoE grouped GEMM + HBM STREAM Copy/Triad) calibrating cc_scorecard MFU/MBU headroom."
+    },
+    "verify_submission": {
+      "path": "infer_rsi/bench/verify_submission.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.verify_submission",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "result",
+        "mme_result",
+        "judge_dir",
+        "log",
+        "forbidden_term",
+        "allow_legacy_schema",
+        "min_rounds",
+        "min_per_subset",
+        "min_tidal_per_subset",
+        "min_dies",
+        "expected_dies",
+        "min_mme_score",
+        "t0_cst",
+        "deadline_cst",
+        "json"
+      ],
+      "sunset_condition": "Active CC-Bench v2.1 anti-gaming submission auditor enforcing 6 hard gates (provenance, sample floor, cluster consistency, APC reset/MM warmup, strict enable_thinking/MME linkage, and contest time window)."
     }
   }
 }
