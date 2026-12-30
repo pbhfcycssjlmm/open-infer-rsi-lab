@@ -22,6 +22,7 @@ from pathlib import Path
 import sqlite3
 import time
 from typing import Any, Callable
+import urllib.error
 import urllib.request
 
 try:
@@ -100,6 +101,19 @@ def _http_post_json(url: str, payload: dict[str, Any], timeout_s: float = 30.0) 
             body = resp.read(2048).decode("utf-8", errors="replace")
             status = int(getattr(resp, "status", 200))
         return {"ok": 200 <= status < 300, "status": status, "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2), "body": body}
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read(512).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        return {
+            "ok": False,
+            "status": int(exc.code),
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "error": f"HTTP {exc.code}: {exc.reason}"[:180],
+            "body": err_body,
+        }
     except Exception as exc:
         return {"ok": False, "status": 0, "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2), "error": str(exc)[:180]}
 
@@ -119,6 +133,24 @@ def trigger_online_profile(
     post_fn = poster or _http_post_json
     base = base_url.rstrip("/")
     start_res = post_fn(f"{base}/start_profile", {}, timeout_s)
+    if not start_res.get("ok"):
+        status = start_res.get("status", 0)
+        return {
+            "ok": False,
+            "aborted": True,
+            "error": (
+                f"POST /start_profile returned status={status}; server was likely not launched with "
+                "VLLM_SERVER_DEV_MODE=1 and --profiler-config '{\"profiler\":\"torch\",\"torch_profiler_dir\":\"<dir>\"}'. "
+                "Aborting immediately without sending probes."
+            ),
+            "start_profile": start_res,
+            "stop_profile": None,
+            "prefill_steps": int(prefill_steps),
+            "decode_steps": int(decode_steps),
+            "probes_ok": 0,
+            "probes_total": 0,
+            "probes": [],
+        }
     probe_results: list[dict[str, Any]] = []
     try:
         for i in range(max(0, int(prefill_steps))):
@@ -554,9 +586,13 @@ def main(argv: list[str] | None = None) -> int:
 
     out: dict[str, Any] = {}
     if args.url:
-        out["online_trigger"] = trigger_online_profile(
+        trig = trigger_online_profile(
             args.url, args.model, prefill_steps=args.prefill_steps, decode_steps=args.decode_steps
         )
+        out["online_trigger"] = trig
+        if not trig.get("ok"):
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 2
     out["diagnosis"] = diagnose_profile_artifact(args.profile_dir, top_k=args.top_k)
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if out["diagnosis"].get("ok") else 2

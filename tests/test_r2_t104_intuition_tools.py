@@ -100,6 +100,23 @@ class TestOnlineNPUProfileDiagnose(unittest.TestCase):
         self.assertEqual(calls[-1], "http://127.0.0.1:18100/stop_profile")
         self.assertEqual(len(calls), 6)
 
+    def test_trigger_online_profile_aborts_immediately_on_non_200_start_profile(self) -> None:
+        calls: list[str] = []
+
+        def fake_post(url: str, _payload: dict, _timeout: float) -> dict:
+            calls.append(url)
+            return {"ok": False, "status": 404, "elapsed_ms": 2.0, "error": "HTTP 404: Not Found"}
+
+        res = prof_diag.trigger_online_profile(
+            "http://127.0.0.1:18100", "qwen4-35b-a3b", prefill_steps=1, decode_steps=3, poster=fake_post
+        )
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["aborted"])
+        self.assertEqual(res["probes_total"], 0)
+        self.assertIsNone(res["stop_profile"])
+        self.assertEqual(calls, ["http://127.0.0.1:18100/start_profile"])
+        self.assertIn("--profiler-config", res["error"])
+
     def test_diagnose_synthetic_kernel_csv_and_sqlite_db(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             csv_p = Path(td) / "kernel_details.csv"
