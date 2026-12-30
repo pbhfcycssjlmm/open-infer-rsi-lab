@@ -392,6 +392,28 @@ class TestLaunchLint(unittest.TestCase):
             rep_nonempty = launch_lint.lint_all(cmd=cmd_empty, check_host_fs=True)
             self.assertTrue(rep_nonempty["ok"], f"Unexpected failures: {rep_nonempty['findings']}")
 
+    def test_entrypoint_override_and_mbt_ablation_flag(self) -> None:
+        bad_ep = (
+            "docker run --rm --entrypoint bash -v /data/models:/models:ro "
+            "vllm-ascend:latest -c 'vllm serve /models/qwen4'"
+        )
+        rep_ep = launch_lint.lint_all(cmd=bad_ep)
+        self.assertFalse(rep_ep["ok"])
+        self.assertIn("LINT_DOCKER_ENTRYPOINT_SKIPS_CANN_ENV", {f["rule_id"] for f in rep_ep["findings"]})
+
+        ok_ep = (
+            "docker run --rm --entrypoint bash -v /data/models:/models:ro "
+            "vllm-ascend:latest -c 'source /usr/local/Ascend/ascend-toolkit/set_env.sh && vllm serve /models/qwen4'"
+        )
+        rep_ok_ep = launch_lint.lint_all(cmd=ok_ep)
+        self.assertTrue(rep_ok_ep["ok"], f"Unexpected failure when set_env.sh is sourced: {rep_ok_ep['findings']}")
+
+        mbt_cmd = "VLLM_SERVER_DEV_MODE=1 vllm serve /models/qwen4 --max-num-batched-tokens 32768"
+        self.assertFalse(launch_lint.lint_all(cmd=mbt_cmd)["ok"])
+        rep_ab = launch_lint.lint_all(cmd=mbt_cmd, allow_mbt_ablation=True)
+        self.assertTrue(rep_ab["ok"])
+        self.assertEqual(rep_ab["warning_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

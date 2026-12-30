@@ -11,6 +11,7 @@ Catches known silent SLA-killing or crashing combinations before any NPU boot:
   5. `LINT_DISABLE_PREFIX_CACHING`: `--disable-prefix-caching` / `--no-enable-prefix-caching` / `enable_prefix_caching=False`.
   6. `LINT_TASK_QUEUE_ACLGRAPH_CONFLICT`: `TASK_QUEUE_ENABLE=2` combined with ACLGraph (missing `--enforce-eager`).
   7. `MODEL_PATH_UNMOUNTED`: literal absolute `--model` / `MODEL_PATH` not covered by any `docker run` mount prefix.
+  8. `LINT_DOCKER_ENTRYPOINT_SKIPS_CANN_ENV`: `docker run --entrypoint bash/sh` skips image CANN `set_env.sh` without sourcing it (causes EZ1009).
 """
 from __future__ import annotations
 
@@ -58,6 +59,7 @@ def lint_launch_text(
     *,
     source: str = "<inline>",
     check_host_fs: bool = False,
+    allow_mbt_ablation: bool = False,
 ) -> list[LintFinding]:
     """Run static launch command / shell script lint rules against raw text."""
     findings: list[LintFinding] = []
@@ -75,16 +77,19 @@ def lint_launch_text(
             remediation="Export `VLLM_SERVER_DEV_MODE=1` on every vLLM serve process so `/reset_prefix_cache` returns HTTP 200 instead of 404.",
         ))
 
-    # Rule 2: max-num-batched-tokens >= 32768 degrades A3 performance
+    # Rule 2: max-num-batched-tokens >= 32768 degrades mixed online A3 performance
     for m in re.finditer(r"(?:--max[-_]num[-_]batched[-_]tokens|max_num_batched_tokens)\s*[=\s]\s*(\d+)", clean):
         val = int(m.group(1))
         if val >= MAX_SAFE_MBT_A3:
             findings.append(LintFinding(
                 rule_id="LINT_MBT_TOO_LARGE_A3",
-                severity="error",
+                severity="warning" if allow_mbt_ablation else "error",
                 source=source,
-                message=f"max-num-batched-tokens={val} (>= {MAX_SAFE_MBT_A3}) causes severe A3 TTFT/throughput degradation.",
-                remediation="Cap `--max-num-batched-tokens` below 32768 (e.g. 16384 or 8192) on Atlas A3.",
+                message=f"max-num-batched-tokens={val} (>= {MAX_SAFE_MBT_A3}) risks severe A3 mixed-online TTFT/TPOT degradation.",
+                remediation=(
+                    "Cap `--max-num-batched-tokens` below 32768 (e.g. 16384 or 8192) on Atlas A3, "
+                    "or pass `--allow-mbt-ablation` ONLY for controlled A/B proof via `fast_ablation_runner`."
+                ),
             ))
 
     # Rule 4: --disable-prefix-caching collapses shared-prefix SLA
@@ -114,6 +119,21 @@ def lint_launch_text(
 
     # Rule 7: MODEL_PATH_UNMOUNTED (and optional --check-host-fs) in `docker run` launch scripts
     findings.extend(_check_docker_model_path_mounted(clean, source=source, check_host_fs=check_host_fs))
+
+    # Rule 8: Overriding `docker run --entrypoint bash/sh` skips image CANN set_env.sh -> EZ1009
+    joined_cmd = re.sub(r"\\\s*\n", " ", clean)
+    if re.search(r"\bdocker\s+run\b", joined_cmd) and re.search(
+        r"--entrypoint(?:\s*=|\s+)['\"]?(?:/bin/|/usr/bin/)?(?:bash|sh)['\"]?(?:\s|$)",
+        joined_cmd,
+    ):
+        if not re.search(r"(?:source|\.)\s+\S*set_env\.(?:sh|bash)\b", joined_cmd):
+            findings.append(LintFinding(
+                rule_id="LINT_DOCKER_ENTRYPOINT_SKIPS_CANN_ENV",
+                severity="error",
+                source=source,
+                message="`docker run --entrypoint bash/sh` bypasses the image entrypoint that sources CANN `set_env.sh` (causes EZ1009).",
+                remediation="Keep the image default entrypoint, or explicitly `source /usr/local/Ascend/ascend-toolkit/set_env.sh` (and custom ops `set_env.bash`) before running vLLM.",
+            ))
 
     return findings
 
@@ -323,16 +343,21 @@ def lint_all(
     scripts: list[str | Path] | None = None,
     proxy_files: list[str | Path] | None = None,
     check_host_fs: bool = False,
+    allow_mbt_ablation: bool = False,
 ) -> dict[str, Any]:
     """Run all launch & proxy lint checks and return a structured report."""
     findings: list[LintFinding] = []
     if cmd.strip():
-        findings.extend(lint_launch_text(cmd, source="<cmd>", check_host_fs=check_host_fs))
+        findings.extend(
+            lint_launch_text(cmd, source="<cmd>", check_host_fs=check_host_fs, allow_mbt_ablation=allow_mbt_ablation)
+        )
         findings.extend(lint_proxy_text(cmd, source="<cmd>"))
     for sp in scripts or ():
         p = Path(sp)
         text = p.read_text(encoding="utf-8", errors="replace")
-        findings.extend(lint_launch_text(text, source=str(p), check_host_fs=check_host_fs))
+        findings.extend(
+            lint_launch_text(text, source=str(p), check_host_fs=check_host_fs, allow_mbt_ablation=allow_mbt_ablation)
+        )
         if p.suffix == ".py":
             findings.extend(lint_proxy_text(text, source=str(p)))
     for pp in proxy_files or ():
@@ -356,13 +381,20 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--script", action="append", default=[], help="Launch shell/Python script file path (repeatable)")
     ap.add_argument("--proxy-file", action="append", default=[], help="Proxy Python/config file path (repeatable)")
     ap.add_argument("--check-host-fs", action="store_true", help="Stat resolved host mount directory for --model to catch missing/empty host dirs")
+    ap.add_argument("--allow-mbt-ablation", action="store_true", help="Downgrade LINT_MBT_TOO_LARGE_A3 to warning for justified A/B ablation runs")
     ap.add_argument("--json", action="store_true", help="Emit structured JSON report")
     args = ap.parse_args(argv)
 
     if not args.cmd and not args.script and not args.proxy_file:
         ap.error("Specify at least one of --cmd, --script, or --proxy-file")
 
-    report = lint_all(cmd=args.cmd, scripts=args.script, proxy_files=args.proxy_file, check_host_fs=args.check_host_fs)
+    report = lint_all(
+        cmd=args.cmd,
+        scripts=args.script,
+        proxy_files=args.proxy_file,
+        check_host_fs=args.check_host_fs,
+        allow_mbt_ablation=args.allow_mbt_ablation,
+    )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

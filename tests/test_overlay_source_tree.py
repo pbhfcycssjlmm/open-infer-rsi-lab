@@ -103,6 +103,39 @@ class TestOverlaySourceTree(unittest.TestCase):
             self.assertIn("VLLM_CACHE_ROOT=/cache/persist/vllm", cm["shell_snippet"])
             self.assertIn("ASCEND_CACHE_PATH=/cache/persist/ascend", cm["shell_snippet"])
 
+    def test_preserves_cann_ops_custom_vendor_tree_and_py310_match_syntax(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            img_dir = root / "image_pkg"
+            ovl_dir = root / "overlay_pkg"
+            vendor_bin = img_dir / "_cann_ops_custom" / "vendors" / "custom_transformer" / "bin"
+            vendor_lib = img_dir / "_cann_ops_custom" / "vendors" / "custom_transformer" / "op_api" / "lib"
+            vendor_bin.mkdir(parents=True)
+            vendor_lib.mkdir(parents=True)
+            ovl_dir.mkdir(parents=True)
+
+            (vendor_bin / "set_env.bash").write_text("export ASCEND_CUSTOM_OPP_PATH=/opt/ops\n", encoding="utf-8")
+            (vendor_lib / "libcust_opapi.so").write_bytes(b"\x7fELFcust")
+            (img_dir / "worker.py").write_text("OLD = 1\n", encoding="utf-8")
+            # Overlay contains Python 3.10+ match/case syntax (must NOT false-abort on Python 3.9 host)
+            (ovl_dir / "hisparse_pd.py").write_text(
+                "def route(x):\n    match x:\n        case 1:\n            return 'a'\n        case _:\n            return 'b'\n",
+                encoding="utf-8",
+            )
+            (ovl_dir / "worker.py").write_text("NEW = 2\n", encoding="utf-8")
+
+            res = sync_prebuilt_assets(img_dir, ovl_dir, dry_run=False, verify_syntax=True)
+            self.assertTrue(res["ok"], f"Unexpected syntax/sync failure: {res}")
+            self.assertTrue((ovl_dir / "_cann_ops_custom/vendors/custom_transformer/bin/set_env.bash").is_file())
+            self.assertTrue((ovl_dir / "_cann_ops_custom/vendors/custom_transformer/op_api/lib/libcust_opapi.so").is_file())
+            self.assertEqual((ovl_dir / "worker.py").read_text(encoding="utf-8"), "NEW = 2\n")
+
+            # Real syntax error MUST still abort
+            (ovl_dir / "broken.py").write_text("def broken(:\n    pass\n", encoding="utf-8")
+            res_bad = sync_prebuilt_assets(img_dir, ovl_dir, dry_run=True, verify_syntax=True)
+            self.assertFalse(res_bad["ok"])
+            self.assertTrue(res_bad["aborted"])
+
 
 if __name__ == "__main__":
     unittest.main()

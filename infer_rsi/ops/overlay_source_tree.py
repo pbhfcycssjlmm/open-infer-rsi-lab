@@ -21,12 +21,17 @@ import os
 from pathlib import Path
 import posixpath
 import py_compile
+import re
 import shlex
 import shutil
+import subprocess
+import sys
 import tempfile
 from typing import Any
 
 PRESERVED_EXACT_NAMES: frozenset[str] = frozenset({"_build_info.py"})
+PRESERVED_ASSET_DIRS: frozenset[str] = frozenset({"_cann_ops_custom", "vendors"})
+_MATCH_CASE_RE = re.compile(r"^\s*(?:match|case)\b")
 
 CACHE_ENV_SUBDIRS: dict[str, str] = {
     "TORCH_EXTENSIONS_DIR": "torch_extensions",
@@ -38,20 +43,77 @@ CACHE_ENV_SUBDIRS: dict[str, str] = {
 DEFAULT_CONTAINER_CACHE_ROOT = "/tmp/infer_rsi_cache"
 
 
-def _is_preserved_asset(path: Path) -> bool:
-    if path.name in PRESERVED_EXACT_NAMES:
+def _is_preserved_asset(rel_path: Path) -> bool:
+    if "__pycache__" in rel_path.parts or rel_path.suffix == ".pyc":
+        return False
+    if rel_path.name in PRESERVED_EXACT_NAMES:
         return True
-    if path.suffix == ".so" or ".so." in path.name:
+    if rel_path.suffix == ".so" or ".so." in rel_path.name:
+        return True
+    if any(part in PRESERVED_ASSET_DIRS for part in rel_path.parts):
         return True
     return False
 
 
+def _resolve_syntax_python(syntax_python: str | None) -> str | None:
+    if syntax_python:
+        return str(syntax_python)
+    if sys.version_info < (3, 10):
+        for cand in ("python3.12", "python3.11", "python3.10"):
+            found = shutil.which(cand)
+            if found:
+                return found
+    return None
+
+
+def _verify_python_syntax_external(py_files: list[Path], python_exe: str) -> dict[str, Any]:
+    helper = (
+        "import ast, json, py_compile, sys, tempfile\n"
+        "from pathlib import Path\n"
+        "files = json.loads(sys.stdin.read())\n"
+        "errs = []\n"
+        "with tempfile.TemporaryDirectory() as td:\n"
+        "    for idx, fp in enumerate(files):\n"
+        "        try:\n"
+        "            src = Path(fp).read_text(encoding='utf-8')\n"
+        "            ast.parse(src, filename=fp)\n"
+        "            py_compile.compile(fp, cfile=str(Path(td) / f'c_{idx}.pyc'), doraise=True)\n"
+        "        except SyntaxError as exc:\n"
+        "            errs.append({'file': fp, 'line': int(exc.lineno or 0), 'offset': int(exc.offset or 0), 'message': str(exc.msg or exc)})\n"
+        "        except Exception as exc:\n"
+        "            errs.append({'file': fp, 'line': 0, 'offset': 0, 'message': str(exc)})\n"
+        "print(json.dumps({'ok': len(errs) == 0, 'checked_count': len(files), 'error_count': len(errs), 'errors': errs, 'python_executable': sys.executable}))\n"
+    )
+    proc = subprocess.run(
+        [python_exe, "-c", helper],
+        input=json.dumps([str(p) for p in py_files]),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "checked_count": len(py_files),
+            "error_count": 1,
+            "errors": [{"file": python_exe, "line": 0, "offset": 0, "message": (proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}"}],
+            "python_executable": python_exe,
+            "version_warnings": [],
+        }
+    out = json.loads(proc.stdout)
+    out.setdefault("version_warnings", [])
+    return out
+
+
 def verify_python_syntax(
     paths: list[str | Path],
+    *,
+    syntax_python: str | None = None,
 ) -> dict[str, Any]:
     """Run `ast.parse` + `py_compile` on every `.py` file under `paths`.
 
     Writes compiled bytecode to a temporary directory so source trees are never polluted.
+    Supports `--syntax-python` for host/container Python version parity (e.g. 3.9 host vs 3.12 container).
     """
     py_files: list[Path] = []
     seen: set[Path] = set()
@@ -70,7 +132,12 @@ def verify_python_syntax(
                         seen.add(rp)
                         py_files.append(f)
 
+    ext_py = _resolve_syntax_python(syntax_python)
+    if ext_py and Path(ext_py).resolve() != Path(sys.executable).resolve():
+        return _verify_python_syntax_external(py_files, ext_py)
+
     errors: list[dict[str, Any]] = []
+    version_warnings: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmpdir:
         for idx, py_file in enumerate(py_files):
             try:
@@ -79,9 +146,25 @@ def verify_python_syntax(
                 cfile = str(Path(tmpdir) / f"check_{idx}.pyc")
                 py_compile.compile(str(py_file), cfile=cfile, doraise=True)
             except SyntaxError as exc:
+                line_no = int(exc.lineno or 0)
+                line_txt = ""
+                if line_no > 0:
+                    lines = src.splitlines()
+                    if 1 <= line_no <= len(lines):
+                        line_txt = lines[line_no - 1]
+                if sys.version_info < (3, 10) and _MATCH_CASE_RE.match(line_txt):
+                    version_warnings.append({
+                        "file": str(py_file),
+                        "line": line_no,
+                        "message": (
+                            f"Host Python {sys.version_info.major}.{sys.version_info.minor} cannot parse Python 3.10+ "
+                            f"match/case syntax; pass --syntax-python /path/to/python3.11+ for strict target verification."
+                        ),
+                    })
+                    continue
                 errors.append({
                     "file": str(py_file),
-                    "line": int(exc.lineno or 0),
+                    "line": line_no,
                     "offset": int(exc.offset or 0),
                     "message": str(exc.msg or exc),
                 })
@@ -105,6 +188,8 @@ def verify_python_syntax(
         "checked_count": len(py_files),
         "error_count": len(errors),
         "errors": errors,
+        "version_warnings": version_warnings,
+        "python_executable": sys.executable,
     }
 
 
@@ -228,14 +313,16 @@ def rollback_overlay(
 
 
 def discover_prebuilt_assets(image_pkg_dir: str | Path) -> list[Path]:
-    """Return sorted relative paths of `_build_info.py` and `*.so` under `image_pkg_dir`."""
+    """Return sorted relative paths of `_build_info.py`, `*.so`, and `_cann_ops_custom/**` / `vendors/**` under `image_pkg_dir`."""
     root = Path(image_pkg_dir)
     if not root.is_dir():
         raise FileNotFoundError(f"image_pkg_dir does not exist or is not a directory: {root}")
     found: list[Path] = []
     for item in sorted(root.rglob("*")):
-        if item.is_file() and _is_preserved_asset(item):
-            found.append(item.relative_to(root))
+        if item.is_file():
+            rel = item.relative_to(root)
+            if _is_preserved_asset(rel):
+                found.append(rel)
     return found
 
 
@@ -245,9 +332,10 @@ def sync_prebuilt_assets(
     *,
     dry_run: bool = False,
     verify_syntax: bool = False,
+    syntax_python: str | None = None,
     backup_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Copy `_build_info.py` and `*.so` from `image_pkg_dir` into `overlay_pkg_dir`.
+    """Copy `_build_info.py`, `*.so`, and prebuilt `_cann_ops_custom/` / `vendors/` trees from `image_pkg_dir` into `overlay_pkg_dir`.
 
     Never overwrites regular `.py` source files in `overlay_pkg_dir`.
     When `verify_syntax=True`, validates `.py` files in `overlay_pkg_dir` and any
@@ -263,7 +351,11 @@ def sync_prebuilt_assets(
 
     rel_paths = [
         rel for rel in discover_prebuilt_assets(img_root)
-        if not (rel.suffix == ".py" and rel.name not in PRESERVED_EXACT_NAMES)
+        if not (
+            rel.suffix == ".py"
+            and rel.name not in PRESERVED_EXACT_NAMES
+            and not any(part in PRESERVED_ASSET_DIRS for part in rel.parts)
+        )
     ]
 
     syntax_report: dict[str, Any] | None = None
@@ -272,7 +364,7 @@ def sync_prebuilt_assets(
         for rel in rel_paths:
             if rel.suffix == ".py":
                 check_targets.append(img_root / rel)
-        syntax_report = verify_python_syntax(check_targets)
+        syntax_report = verify_python_syntax(check_targets, syntax_python=syntax_python)
         if not syntax_report["ok"]:
             return {
                 "ok": False,
@@ -327,6 +419,7 @@ def apply_source_patch(
     *,
     dry_run: bool = False,
     verify_syntax: bool = True,
+    syntax_python: str | None = None,
     backup_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Overlay source files from `patch_dir` onto `target_pkg_dir` with syntax gate & atomic backup."""
@@ -346,7 +439,7 @@ def apply_source_patch(
     syntax_report: dict[str, Any] | None = None
     if verify_syntax:
         py_candidates: list[str | Path] = [p_root / rel for rel in rel_paths if rel.suffix == ".py"]
-        syntax_report = verify_python_syntax(py_candidates)
+        syntax_report = verify_python_syntax(py_candidates, syntax_python=syntax_python)
         if not syntax_report["ok"]:
             return {
                 "ok": False,
@@ -443,6 +536,11 @@ def _main_impl(argv: list[str] | None = None) -> int:
         action="store_false",
         help="Disable pre-apply Python syntax verification",
     )
+    ap.add_argument(
+        "--syntax-python",
+        default="",
+        help="Optional target Python executable (e.g. python3.12) used for --verify-syntax",
+    )
     ap.add_argument("--backup-dir", default="", help="Directory to atomically back up overwritten files and write manifest.json")
     ap.add_argument("--rollback", default="", help="Backup directory containing manifest.json to roll back immediately")
     ap.add_argument("--dry-run", action="store_true", help="Preview actions without copying files or creating directories")
@@ -463,12 +561,14 @@ def _main_impl(argv: list[str] | None = None) -> int:
     if args.rollback:
         result["rollback"] = rollback_overlay(args.rollback, dry_run=args.dry_run)
     else:
+        syn_py = args.syntax_python or None
         if args.image_pkg_dir:
             sync_res = sync_prebuilt_assets(
                 args.image_pkg_dir,
                 args.overlay_pkg_dir,
                 dry_run=args.dry_run,
                 verify_syntax=args.verify_syntax,
+                syntax_python=syn_py,
                 backup_dir=args.backup_dir or None,
             )
             result["asset_sync"] = sync_res
@@ -481,6 +581,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
                 args.overlay_pkg_dir,
                 dry_run=args.dry_run,
                 verify_syntax=args.verify_syntax,
+                syntax_python=syn_py,
                 backup_dir=args.backup_dir or None,
             )
             result["source_patch"] = patch_res
@@ -488,7 +589,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
                 result["ok"] = False
                 exit_code = 2
         if args.overlay_pkg_dir and not args.image_pkg_dir and not args.patch_dir and args.verify_syntax:
-            syn_res = verify_python_syntax([args.overlay_pkg_dir])
+            syn_res = verify_python_syntax([args.overlay_pkg_dir], syntax_python=syn_py)
             result["syntax_check"] = syn_res
             if not syn_res.get("ok"):
                 result["ok"] = False
