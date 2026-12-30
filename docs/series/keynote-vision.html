@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>初心、成绩与未来计划 · 发布会 Keynote 版</title>
+<style>
+  /* Fixed 16:9 Stage (adapted from frontend-slides viewport-base.css, MIT) */
+  :root {
+    --stage-bg: #030407;
+    --slide-bg: #070a12;
+    --surface: rgba(255, 255, 255, 0.045);
+    --rule: rgba(255, 255, 255, 0.14);
+    --rule-soft: rgba(255, 255, 255, 0.08);
+    --ink: #ffffff;
+    --ink-2: #cbd5e1;
+    --ink-3: #94a3b8;
+    --blue: #60a5fa;
+    --emerald: #34d399;
+    --teal: #2dd4bf;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; margin: 0; overflow: hidden;
+    background: var(--stage-bg);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: #2563eb; color: #ffffff; }
+  .num { font-variant-numeric: tabular-nums; }
+  .deck-viewport {
+    position: fixed; inset: 0; overflow: hidden; background: var(--stage-bg);
+  }
+  .deck-stage {
+    position: absolute; left: 0; top: 0;
+    width: 1920px; height: 1080px;
+    overflow: hidden; transform-origin: 0 0;
+    background: var(--slide-bg);
+    box-shadow: 0 40px 120px rgba(0, 0, 0, 0.75);
+  }
+  .slide {
+    position: absolute; inset: 0;
+    width: 1920px; height: 1080px;
+    padding: 60px 88px 86px 88px;
+    overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between;
+    visibility: hidden; opacity: 0; pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 78% 12%, rgba(37, 99, 235, 0.22), transparent 65%),
+      radial-gradient(760px 460px at 16% 86%, rgba(16, 185, 129, 0.12), transparent 65%),
+      #070a12;
+    transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .slide.active {
+    visibility: visible; opacity: 1; pointer-events: auto; z-index: 1;
+  }
+  body.instant .slide { transition: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .slide { transition: none !important; }
+  }
+  .k-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 28px;
+    flex-shrink: 0;
+  }
+  .k-head h1, .k-head h2 {
+    font-size: 56px; font-weight: 800; line-height: 1.14;
+    letter-spacing: -0.025em; color: #ffffff; white-space: nowrap;
+  }
+  .k-head .accent-emerald { color: var(--emerald); }
+  .k-head .accent-blue { color: var(--blue); }
+  .k-head .accent-amber { color: var(--amber); }
+  .k-sub {
+    font-size: 22px; font-weight: 500; color: var(--ink-3);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .svg-stage {
+    width: 100%; flex: 1; min-height: 0;
+    display: flex; align-items: center; justify-content: center;
+    margin: 12px 0;
+  }
+  .svg-stage svg { width: 100%; height: 100%; overflow: visible; }
+  .stat-strip {
+    display: grid; grid-template-columns: 270px repeat(4, 1fr);
+    align-items: center; gap: 0;
+    border-top: 1px solid var(--rule);
+    padding-top: 26px; flex-shrink: 0;
+  }
+  .stat-lead {
+    padding-right: 26px; border-right: 1px solid var(--rule);
+  }
+  .stat-lead h2 { font-size: 26px; font-weight: 800; color: var(--emerald); margin-bottom: 6px; }
+  .stat-lead h2.blue { color: var(--blue); }
+  .stat-lead h2.amber { color: var(--amber); }
+  .stat-lead p { font-size: 20px; color: var(--ink-3); }
+  .stat-item {
+    padding: 0 32px; border-right: 1px solid var(--rule-soft);
+  }
+  .stat-item:last-child { border-right: none; padding-right: 0; }
+  .stat-big {
+    font-size: 50px; font-weight: 800; line-height: 1.08;
+    letter-spacing: -0.03em; color: #ffffff; margin-bottom: 6px;
+  }
+  .stat-big .hi { color: var(--emerald); }
+  .stat-big .hi-blue { color: var(--blue); }
+  .stat-big .hi-amber { color: var(--amber); }
+  .stat-cap { font-size: 21px; font-weight: 500; color: var(--ink-2); }
+  .k-foot {
+    position: absolute; left: 88px; right: 88px; bottom: 26px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 19px; color: var(--ink-3);
+  }
+  .k-foot a {
+    color: var(--blue); text-decoration: none; font-weight: 600;
+  }
+  .k-foot a:hover { text-decoration: underline; }
+  .deck-controls {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(15, 23, 42, 0.9); color: #f8fafc;
+    padding: 8px 18px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    font-size: 14px; z-index: 1000;
+  }
+  .deck-controls button {
+    background: rgba(255, 255, 255, 0.12); color: #ffffff;
+    border: none; border-radius: 999px; padding: 6px 14px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .deck-controls button:hover { background: rgba(255, 255, 255, 0.24); }
+  .deck-controls button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+  .nav-dots { display: flex; gap: 8px; align-items: center; }
+  .nav-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3); cursor: pointer; transition: all 0.2s;
+  }
+  .nav-dot.active { width: 28px; border-radius: 999px; background: #60a5fa; }
+  @media print {
+    html, body { width: 1920px; height: auto; overflow: visible; background: #070a12; }
+    .deck-controls { display: none !important; }
+    .deck-viewport, .deck-stage { position: static; width: auto; height: auto; transform: none !important; }
+    .slide { position: relative; visibility: visible !important; opacity: 1 !important; break-after: page; }
+  }
+</style>
+</head>
+<body>
+<div class="deck-viewport">
+<div class="deck-stage" id="deck-stage">
+<!-- ==================== SLIDE 1: VISION & BENCHMARK LADDER ==================== -->
+<section class="slide active" id="slide-1">
+  <div class="k-head">
+    <h1>初心：昇腾云推理直追 H800，较原版提速 <span class="accent-emerald">2.1×–2.9×</span></h1>
+    <span class="k-sub">真 8 卡统一预热 · CC-Bench v2.1</span>
+  </div>
+
+  <div class="svg-stage">
+    <svg viewBox="0 0 1744 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三机型真 8 卡同口径阶梯对比图">
+      <defs>
+        <linearGradient id="g-h800" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#2563eb" />
+          <stop offset="100%" stop-color="#60a5fa" />
+        </linearGradient>
+        <linearGradient id="g-a5" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#34d399" />
+        </linearGradient>
+        <linearGradient id="g-a3" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#0d9488" />
+          <stop offset="100%" stop-color="#2dd4bf" />
+        </linearGradient>
+        <linearGradient id="g-stock" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="100%" stop-color="#64748b" />
+        </linearGradient>
+      </defs>
+
+      <!-- Subtle Scale Grid (x=360 to x=1360 => 1000px for 100 pts, 10px/pt) -->
+      <g stroke="rgba(255,255,255,0.08)" stroke-width="1">
+        <line x1="360" y1="36" x2="360" y2="554" />
+        <line x1="610" y1="36" x2="610" y2="554" stroke-dasharray="4 6" />
+        <line x1="860" y1="36" x2="860" y2="554" stroke-dasharray="4 6" />
+        <line x1="1110" y1="36" x2="1110" y2="554" stroke-dasharray="4 6" />
+        <line x1="1360" y1="36" x2="1360" y2="554" stroke-dasharray="4 6" />
+      </g>
+      <g fill="#94a3b8" font-size="20" font-weight="600" text-anchor="middle">
+        <text x="360" y="592">0</text>
+        <text x="610" y="592">25</text>
+        <text x="860" y="592">50</text>
+        <text x="1110" y="592">75</text>
+        <text x="1360" y="592">100</text>
+      </g>
+
+      <!-- H800 Reference Guide Line (79.88 -> x=1158.8) -->
+      <line x1="1159" y1="36" x2="1159" y2="554" stroke="rgba(96,165,250,0.45)" stroke-width="2" stroke-dasharray="8 7" />
+
+      <!-- Row 1: H800 79.88 -->
+      <text x="336" y="100" fill="#ffffff" font-size="28" font-weight="800" text-anchor="end">NVIDIA H800</text>
+      <text x="336" y="132" fill="#94a3b8" font-size="20" font-weight="500" text-anchor="end">8 卡 5P+3D · 主榜 85.30 A</text>
+      <rect x="360" y="64" width="799" height="82" rx="14" fill="url(#g-h800)" />
+      <text x="1186" y="114" fill="#60a5fa" font-size="48" font-weight="800">79.88</text>
+      <text x="1330" y="114" fill="#cbd5e1" font-size="24" font-weight="700">B · 行业标杆</text>
+
+      <!-- Row 2: Atlas A5 75.26 -->
+      <text x="336" y="232" fill="#ffffff" font-size="28" font-weight="800" text-anchor="end">Atlas A5</text>
+      <text x="336" y="264" fill="#6ee7b7" font-size="20" font-weight="600" text-anchor="end">8 卡 5P+3D · 主榜 80.01 A</text>
+      <rect x="360" y="196" width="753" height="82" rx="14" fill="url(#g-a5)" />
+      <text x="1140" y="246" fill="#34d399" font-size="48" font-weight="800">75.26</text>
+      <text x="1284" y="246" fill="#6ee7b7" font-size="24" font-weight="700">B · 直追 H800 (94%)</text>
+
+      <!-- Row 3: Atlas A3 69.92 -->
+      <text x="336" y="364" fill="#ffffff" font-size="28" font-weight="800" text-anchor="end">Atlas A3</text>
+      <text x="336" y="396" fill="#5eead4" font-size="20" font-weight="600" text-anchor="end">真 8 卡 16 Die · 主榜 72.77 B</text>
+      <rect x="360" y="328" width="699" height="82" rx="14" fill="url(#g-a3)" />
+      <text x="1086" y="378" fill="#2dd4bf" font-size="48" font-weight="800">69.92</text>
+      <text x="1230" y="378" fill="#cbd5e1" font-size="24" font-weight="700">C · 全栈提速 2.1×–2.9×</text>
+
+      <!-- Row 4: Stock 36.28 -->
+      <text x="336" y="496" fill="#cbd5e1" font-size="28" font-weight="700" text-anchor="end">开源原版 Stock</text>
+      <text x="336" y="528" fill="#94a3b8" font-size="20" font-weight="500" text-anchor="end">同口径 DP=8 基线起点</text>
+      <rect x="360" y="460" width="363" height="82" rx="14" fill="url(#g-stock)" />
+      <text x="750" y="510" fill="#94a3b8" font-size="46" font-weight="800">36.28</text>
+      <text x="894" y="510" fill="#94a3b8" font-size="24" font-weight="600">D · A5 净胜 +38.98 分</text>
+    </svg>
+  </div>
+
+  <div class="stat-strip">
+    <div class="stat-lead">
+      <h2>全量底线验收</h2>
+      <p>独立单臂 · 同口径零水分</p>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi">0</span> 报错</div>
+      <div class="stat-cap">全场景实测零故障</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">2,374 题</div>
+      <div class="stat-cap">全量 MME 无损门禁</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">5.5 万题</div>
+      <div class="stat-cap">双平台 30 分钟长稳</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">MFU / MBU</div>
+      <div class="stat-cap">算力与带宽全透明</div>
+    </div>
+  </div>
+
+  <div class="k-foot">
+    <span><a href="index.html">← 阅读完整长文《初心、成绩与未来计划》</a> · 2026-12-30</span>
+    <span class="num">01 / 04</span>
+  </div>
+</section>
+<!-- ==================== SLIDE 2: COMMERCIAL BREAKOUT ==================== -->
+<section class="slide" id="slide-2">
+  <div class="k-head">
+    <h2>多模态单卡反超 H800，<span class="accent-emerald">高并发潮汐零超时</span></h2>
+    <span class="k-sub">智驾座舱视觉交互 × 30 分钟生产级长稳</span>
+  </div>
+
+  <div class="svg-stage">
+    <svg viewBox="0 0 1744 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="多模态场景突围与 30 分钟潮汐长稳对比图">
+      <defs>
+        <linearGradient id="g-mm-a5" x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#34d399" />
+        </linearGradient>
+        <linearGradient id="g-mm-a3" x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stop-color="#0d9488" />
+          <stop offset="100%" stop-color="#2dd4bf" />
+        </linearGradient>
+        <linearGradient id="g-wave" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3b82f6" />
+          <stop offset="50%" stop-color="#2dd4bf" />
+          <stop offset="100%" stop-color="#34d399" />
+        </linearGradient>
+      </defs>
+
+      <!-- Left Zone: Multimodal Score Breakout (x=0..880) -->
+      <text x="40" y="54" fill="#cbd5e1" font-size="26" font-weight="800">多模态单物理卡突围（CC-Bench v2.1）</text>
+      <line x1="40" y1="520" x2="860" y2="520" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+      <line x1="40" y1="140" x2="860" y2="140" stroke="rgba(52,211,153,0.35)" stroke-width="1.5" stroke-dasharray="6 6" />
+      <text x="854" y="130" fill="#6ee7b7" font-size="19" font-weight="700" text-anchor="end">S 级线 (90)</text>
+
+      <!-- Bar 1: A5 Multimodal 92.68 S (height = 392px from y=520 => y=128) -->
+      <rect x="96" y="128" width="160" height="392" rx="14" fill="url(#g-mm-a5)" />
+      <text x="176" y="106" fill="#34d399" font-size="44" font-weight="800" text-anchor="middle">92.68 S</text>
+      <text x="176" y="562" fill="#ffffff" font-size="24" font-weight="800" text-anchor="middle">Atlas A5</text>
+      <text x="176" y="594" fill="#6ee7b7" font-size="20" text-anchor="middle">较原版 +38.98</text>
+
+      <!-- Bar 2: A3 Multimodal 83.05 A (height = 351px => y=169) -->
+      <rect x="356" y="169" width="160" height="351" rx="14" fill="url(#g-mm-a3)" />
+      <text x="436" y="147" fill="#2dd4bf" font-size="44" font-weight="800" text-anchor="middle">83.05 A</text>
+      <text x="436" y="562" fill="#ffffff" font-size="24" font-weight="800" text-anchor="middle">Atlas A3</text>
+      <text x="436" y="594" fill="#5eead4" font-size="20" text-anchor="middle">91.5% SLA · 817ms</text>
+
+      <!-- Bar 3: H800 Same-Warmup Reference (58.3% SLA) -->
+      <rect x="616" y="274" width="160" height="246" rx="14" fill="rgba(96,165,250,0.28)" stroke="#60a5fa" stroke-width="2.5" />
+      <text x="696" y="252" fill="#93c5fd" font-size="38" font-weight="800" text-anchor="middle">58.3% SLA</text>
+      <text x="696" y="562" fill="#cbd5e1" font-size="24" font-weight="700" text-anchor="middle">H800 同预热</text>
+      <text x="696" y="594" fill="#94a3b8" font-size="20" text-anchor="middle">首字 1,145 ms</text>
+
+      <!-- Vertical Divider -->
+      <line x1="910" y1="32" x2="910" y2="594" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+
+      <!-- Right Zone: 30m Tidal Stability Wave (x=960..1720) -->
+      <text x="960" y="54" fill="#cbd5e1" font-size="26" font-weight="800">30 分钟潮汐长稳：零超时 · 零内存泄漏</text>
+
+      <!-- Tidal Traffic Wave -->
+      <path d="M 960 340 C 1030 160, 1110 160, 1180 310 C 1250 440, 1320 440, 1390 250 C 1460 120, 1540 130, 1610 290 C 1650 370, 1685 330, 1710 260" fill="none" stroke="url(#g-wave)" stroke-width="8" stroke-linecap="round" />
+
+      <!-- Rebind Nodes on Wave -->
+      <circle cx="1070" cy="214" r="11" fill="#60a5fa" stroke="#ffffff" stroke-width="3.5" />
+      <circle cx="1285" cy="396" r="11" fill="#2dd4bf" stroke="#ffffff" stroke-width="3.5" />
+      <circle cx="1495" cy="160" r="11" fill="#34d399" stroke="#ffffff" stroke-width="3.5" />
+
+      <!-- Flat Zero-Error / Zero-502 Baseline -->
+      <line x1="960" y1="490" x2="1710" y2="490" stroke="#34d399" stroke-width="5" stroke-linecap="round" />
+      <circle cx="960" cy="490" r="7" fill="#34d399" />
+      <circle cx="1710" cy="490" r="7" fill="#34d399" />
+
+      <!-- Callout Labels -->
+      <text x="1070" y="176" fill="#93c5fd" font-size="23" font-weight="700" text-anchor="middle">Prefill 洪峰</text>
+      <text x="1285" y="446" fill="#5eead4" font-size="23" font-weight="700" text-anchor="middle">Decode 回切</text>
+      <text x="1495" y="122" fill="#6ee7b7" font-size="25" font-weight="800" text-anchor="middle">91 次原地重绑零泄漏</text>
+
+      <text x="1335" y="544" fill="#34d399" font-size="34" font-weight="800" text-anchor="middle">0 × 502 · 55,872 题全量 0 报错</text>
+      <text x="1335" y="586" fill="#94a3b8" font-size="21" text-anchor="middle">A5 (28,512 题) + A3 (27,360 题) 双平台 30 分钟实测</text>
+    </svg>
+  </div>
+
+  <div class="stat-strip">
+    <div class="stat-lead">
+      <h2>客户真实收益</h2>
+      <p>智驾多模态 × 潮汐云服务</p>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi">92.68</span> S</div>
+      <div class="stat-cap">A5 多模态单卡领跑</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">817 ms</div>
+      <div class="stat-cap">A3 智驾首字入亚秒</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi">0 × 502</span></div>
+      <div class="stat-cap">91 次热切重绑零断连</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">4.55 s</div>
+      <div class="stat-cap">2× 突发温备无感扩容</div>
+    </div>
+  </div>
+
+  <div class="k-foot">
+    <span><a href="index.html">← 阅读完整长文《初心、成绩与未来计划》</a> · 场景突围实证</span>
+    <span class="num">02 / 04</span>
+  </div>
+</section>
+<!-- ==================== SLIDE 3: ENGINEERING FOUNDATION ==================== -->
+<section class="slide" id="slide-3">
+  <div class="k-head">
+    <h2>统一真冷启考卷 + 实测屋顶线，<span class="accent-blue">挤干算力水分</span></h2>
+    <span class="k-sub">可审计评测 × 物理标定 × 单分支演进</span>
+  </div>
+
+  <div class="svg-stage">
+    <svg viewBox="0 0 1744 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三步工程底座架构图">
+      <defs>
+        <linearGradient id="g-step1" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="rgba(59,130,246,0.18)" />
+          <stop offset="100%" stop-color="rgba(59,130,246,0.05)" />
+        </linearGradient>
+        <linearGradient id="g-step2" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="rgba(45,212,191,0.18)" />
+          <stop offset="100%" stop-color="rgba(45,212,191,0.05)" />
+        </linearGradient>
+        <linearGradient id="g-step3" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="rgba(52,211,153,0.18)" />
+          <stop offset="100%" stop-color="rgba(52,211,153,0.05)" />
+        </linearGradient>
+      </defs>
+
+      <!-- Step 1 -->
+      <rect x="16" y="84" width="512" height="430" rx="24" fill="url(#g-step1)" stroke="rgba(96,165,250,0.48)" stroke-width="2" />
+      <circle cx="76" cy="148" r="26" fill="#1d4ed8" />
+      <text x="76" y="158" fill="#ffffff" font-size="26" font-weight="800" text-anchor="middle">1</text>
+      <text x="120" y="158" fill="#ffffff" font-size="31" font-weight="800">CC-Bench v2.1 考卷</text>
+      <line x1="50" y1="204" x2="494" y2="204" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+      <text x="52" y="268" fill="#93c5fd" font-size="26" font-weight="800">60% SLA · 25% 吞吐 · 15% 能效</text>
+      <text x="52" y="334" fill="#cbd5e1" font-size="23" font-weight="600">• 逐轮冷隔离盐值，零热缓存作弊</text>
+      <text x="52" y="388" fill="#cbd5e1" font-size="23" font-weight="600">• 物理卡 1:1 对齐，拒刷超 SLA 吞吐</text>
+      <text x="52" y="442" fill="#cbd5e1" font-size="23" font-weight="600">• 6 项反刷榜门禁 + Run-Manifest 溯源</text>
+
+      <!-- Arrow 1 -> 2 -->
+      <line x1="538" y1="299" x2="588" y2="299" stroke="#60a5fa" stroke-width="5" stroke-linecap="round" />
+      <polygon points="586,285 608,299 586,313" fill="#60a5fa" />
+
+      <!-- Step 2 -->
+      <rect x="616" y="84" width="512" height="430" rx="24" fill="url(#g-step2)" stroke="rgba(45,212,191,0.48)" stroke-width="2" />
+      <circle cx="676" cy="148" r="26" fill="#0f766e" />
+      <text x="676" y="158" fill="#ffffff" font-size="26" font-weight="800" text-anchor="middle">2</text>
+      <text x="720" y="158" fill="#ffffff" font-size="31" font-weight="800">三机型实测屋顶线</text>
+      <line x1="650" y1="204" x2="1094" y2="204" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+      <text x="652" y="268" fill="#5eead4" font-size="28" font-weight="800">实测 MoE 算力 &amp; HBM 带宽</text>
+      <text x="652" y="334" fill="#cbd5e1" font-size="23" font-weight="600">• H800：Dense 704.9T · 4.22 TB/s</text>
+      <text x="652" y="388" fill="#cbd5e1" font-size="23" font-weight="600">• Atlas A5：Dense 397.7T · 3.12 TB/s</text>
+      <text x="652" y="442" fill="#cbd5e1" font-size="23" font-weight="600">• Atlas A3：Dense 302.3T · 1.19 TB/s</text>
+
+      <!-- Arrow 2 -> 3 -->
+      <line x1="1138" y1="299" x2="1188" y2="299" stroke="#2dd4bf" stroke-width="5" stroke-linecap="round" />
+      <polygon points="1186,285 1208,299 1186,313" fill="#2dd4bf" />
+
+      <!-- Step 3 -->
+      <rect x="1216" y="84" width="512" height="430" rx="24" fill="url(#g-step3)" stroke="rgba(52,211,153,0.48)" stroke-width="2" />
+      <circle cx="1276" cy="148" r="26" fill="#047857" />
+      <text x="1276" y="158" fill="#ffffff" font-size="26" font-weight="800" text-anchor="middle">3</text>
+      <text x="1320" y="158" fill="#ffffff" font-size="29" font-weight="800">HardwareProfile 单分支</text>
+      <line x1="1250" y1="204" x2="1694" y2="204" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+      <text x="1252" y="268" fill="#6ee7b7" font-size="28" font-weight="800">跨代能力契约 · 零私有绕路</text>
+      <text x="1252" y="334" fill="#cbd5e1" font-size="23" font-weight="600">• 严禁芯片名硬编码与私有分叉</text>
+      <text x="1252" y="388" fill="#cbd5e1" font-size="23" font-weight="600">• 新特性默认 opt-in，零破坏基线</text>
+      <text x="1252" y="442" fill="#cbd5e1" font-size="23" font-weight="600">• 直面 MRV2，平滑跟进社区主线</text>
+    </svg>
+  </div>
+
+  <div class="stat-strip">
+    <div class="stat-lead">
+      <h2 class="blue">透明工程底线</h2>
+      <p>可复现 · 可审计 · 零水分</p>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi-blue">60/25/15</span></div>
+      <div class="stat-cap">SLA · 吞吐 · 能效权重</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">3 机型</div>
+      <div class="stat-cap">实测算力带宽屋顶线</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">1 条主干</div>
+      <div class="stat-cap">跨代单分支零私有分叉</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num">100%</div>
+      <div class="stat-cap">Run-Manifest 机械溯源</div>
+    </div>
+  </div>
+
+  <div class="k-foot">
+    <span><a href="index.html">← 阅读完整长文《初心、成绩与未来计划》</a> · 硬核工程底座</span>
+    <span class="num">03 / 04</span>
+  </div>
+</section>
+<!-- ==================== SLIDE 4: FUTURE ROADMAP (PLANNED) ==================== -->
+<section class="slide" id="slide-4">
+  <div class="k-head">
+    <h2>后续演进（规划中）：<span class="accent-amber">多模型复制与底层深潜</span></h2>
+    <span class="k-sub">严格区分已实测基线与规划中（未做）方向</span>
+  </div>
+
+  <div class="svg-stage">
+    <svg viewBox="0 0 1744 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="已落地与规划中横向演进路线图">
+      <defs>
+        <linearGradient id="g-done-zone" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="rgba(16,185,129,0.22)" />
+          <stop offset="100%" stop-color="rgba(16,185,129,0.06)" />
+        </linearGradient>
+        <linearGradient id="g-plan-zone" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="rgba(251,191,36,0.14)" />
+          <stop offset="100%" stop-color="rgba(59,130,246,0.07)" />
+        </linearGradient>
+      </defs>
+
+      <!-- Left: Landed Baseline (Solid) -->
+      <rect x="24" y="64" width="560" height="470" rx="24" fill="url(#g-done-zone)" stroke="rgba(52,211,153,0.65)" stroke-width="2.5" />
+      <rect x="64" y="102" width="160" height="42" rx="21" fill="#047857" />
+      <text x="144" y="130" fill="#ffffff" font-size="22" font-weight="800" text-anchor="middle">已落地实测</text>
+      <text x="64" y="210" fill="#ffffff" font-size="40" font-weight="800">Qwen4 双代昇腾全栈</text>
+      <text x="64" y="278" fill="#cbd5e1" font-size="25" font-weight="600">• 8 卡 / 16 Die PD 分离潮汐调度</text>
+      <text x="64" y="336" fill="#cbd5e1" font-size="25" font-weight="600">• 2,374 题 MME 全量无损门禁</text>
+      <text x="64" y="394" fill="#cbd5e1" font-size="25" font-weight="600">• 双平台 30 分钟 5.5 万题零错长稳</text>
+      <text x="64" y="452" fill="#6ee7b7" font-size="25" font-weight="700">• A5 75.26 / A3 69.92 实测封板</text>
+
+      <!-- Center Boundary Divider -->
+      <line x1="652" y1="36" x2="652" y2="564" stroke="rgba(251,191,36,0.55)" stroke-width="3" stroke-dasharray="10 8" />
+      <polygon points="698,284 724,300 698,316" fill="#fbbf24" />
+      <line x1="596" y1="300" x2="700" y2="300" stroke="#fbbf24" stroke-width="4" stroke-dasharray="8 6" />
+
+      <!-- Right: Planned Tracks (Dashed, Explicitly Marked 未做 / 规划中) -->
+      <rect x="748" y="64" width="972" height="136" rx="20" fill="url(#g-plan-zone)" stroke="rgba(251,191,36,0.5)" stroke-width="2" stroke-dasharray="8 6" />
+      <rect x="786" y="106" width="176" height="44" rx="22" fill="#b45309" />
+      <text x="874" y="136" fill="#ffffff" font-size="21" font-weight="800" text-anchor="middle">规划中 · 未做</text>
+      <text x="992" y="122" fill="#ffffff" font-size="32" font-weight="800">新模型方法论复制</text>
+      <text x="992" y="164" fill="#cbd5e1" font-size="23" font-weight="500">将全栈评测与调度底座迁移至重型 Coding / 旗舰推理模型</text>
+
+      <rect x="748" y="230" width="972" height="136" rx="20" fill="url(#g-plan-zone)" stroke="rgba(251,191,36,0.5)" stroke-width="2" stroke-dasharray="8 6" />
+      <rect x="786" y="272" width="176" height="44" rx="22" fill="#b45309" />
+      <text x="874" y="302" fill="#ffffff" font-size="21" font-weight="800" text-anchor="middle">规划中 · 未做</text>
+      <text x="992" y="288" fill="#ffffff" font-size="32" font-weight="800">16K 冷 Prefill 算子深潜</text>
+      <text x="992" y="330" fill="#cbd5e1" font-size="23" font-weight="500">深化底层算子融合与图编译（预计进一步压低长文首字延迟）</text>
+
+      <rect x="748" y="396" width="972" height="136" rx="20" fill="url(#g-plan-zone)" stroke="rgba(96,165,250,0.55)" stroke-width="2" stroke-dasharray="8 6" />
+      <rect x="786" y="438" width="176" height="44" rx="22" fill="#1d4ed8" />
+      <text x="874" y="468" fill="#ffffff" font-size="21" font-weight="800" text-anchor="middle">规划中 · 未做</text>
+      <text x="992" y="454" fill="#ffffff" font-size="32" font-weight="800">知识库工具化强制约束</text>
+      <text x="992" y="496" fill="#cbd5e1" font-size="23" font-weight="500">升级为自动诊断脚本与硬检查清单，用流程约束取代自觉</text>
+    </svg>
+  </div>
+
+  <div class="stat-strip">
+    <div class="stat-lead">
+      <h2 class="amber">诚实边界声明</h2>
+      <p>右侧三项均未执行</p>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi">已落地</span></div>
+      <div class="stat-cap">Qwen4 昇腾全栈封板</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi-amber">规划中</span></div>
+      <div class="stat-cap">多模型复制（未做）</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi-amber">规划中</span></div>
+      <div class="stat-cap">16K 算子融合（未做）</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-big num"><span class="hi-blue">规划中</span></div>
+      <div class="stat-cap">知识库工具化（未做）</div>
+    </div>
+  </div>
+
+  <div class="k-foot">
+    <span><a href="index.html">← 阅读完整长文《初心、成绩与未来计划》</a> · 下一篇：<a href="keynote-architecture.html">《架构》Keynote →</a></span>
+    <span class="num">04 / 04</span>
+  </div>
+</section>
+
+</div><!-- /#deck-stage -->
+</div><!-- /.deck-viewport -->
+
+<nav class="deck-controls" aria-label="幻灯片导航">
+  <button id="btn-prev" type="button">← 上一页</button>
+  <div class="nav-dots" id="nav-dots"></div>
+  <span id="nav-counter" class="num" style="min-width:44px;text-align:center;font-weight:700;">1 / 4</span>
+  <button id="btn-next" type="button">下一页 →</button>
+  <button id="btn-fs" type="button" title="全屏 (F)">全屏</button>
+</nav>
+
+<script>
+(function () {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const stage = document.getElementById('deck-stage');
+  const dotsWrap = document.getElementById('nav-dots');
+  const counter = document.getElementById('nav-counter');
+  let idx = 0;
+
+  slides.forEach((_, i) => {
+    const dot = document.createElement('div');
+    dot.className = 'nav-dot' + (i === 0 ? ' active' : '');
+    dot.addEventListener('click', () => go(i));
+    dotsWrap.appendChild(dot);
+  });
+
+  function go(n) {
+    idx = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+    Array.from(dotsWrap.children).forEach((d, i) => d.classList.toggle('active', i === idx));
+    counter.textContent = (idx + 1) + ' / ' + slides.length;
+  }
+
+  function fitStage() {
+    const padX = 20, padTop = 14, padBottom = 60;
+    const availW = Math.max(320, window.innerWidth - padX * 2);
+    const availH = Math.max(240, window.innerHeight - padTop - padBottom);
+    const scale = Math.min(availW / 1920, availH / 1080);
+    const left = (window.innerWidth - 1920 * scale) / 2;
+    const top = padTop + (availH - 1080 * scale) / 2;
+    stage.style.transform = 'translate(' + left.toFixed(1) + 'px,' + top.toFixed(1) + 'px) scale(' + scale.toFixed(4) + ')';
+  }
+
+  const hashMatch = window.location.hash.match(/(\d+)/);
+  if (hashMatch) {
+    document.body.classList.add('instant');
+    go(Number(hashMatch[1]) - 1);
+    setTimeout(() => document.body.classList.remove('instant'), 80);
+  }
+
+  document.getElementById('btn-prev').addEventListener('click', () => go(idx - 1));
+  document.getElementById('btn-next').addEventListener('click', () => go(idx + 1));
+  document.getElementById('btn-fs').addEventListener('click', () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(idx + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(idx - 1); }
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(slides.length - 1);
+    else if (e.key >= '1' && e.key <= String(slides.length)) go(Number(e.key) - 1);
+    else if (e.key === 'f' || e.key === 'F') document.getElementById('btn-fs').click();
+  });
+  window.addEventListener('resize', fitStage);
+  fitStage();
+})();
+</script>
+</body>
+</html>
