@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from infer_rsi.ops.run_archive import archive_run_manifest
 _sample_power = sample_npu_power  # single shared NPU power sampler (scope-aware)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Fair CC-Bench v1.1 sweep with Run-Manifest archiving")
     ap.add_argument("--url", required=True)
     ap.add_argument("--model", default="qwen4-35b-a3b")
@@ -162,6 +163,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"[ARCHIVE_OK] {mpath}", flush=True)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("cc_fair_sweep", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

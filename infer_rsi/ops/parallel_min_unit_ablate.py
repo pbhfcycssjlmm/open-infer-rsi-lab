@@ -16,6 +16,7 @@ import argparse
 from dataclasses import asdict, dataclass
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
@@ -288,7 +289,7 @@ def rank_ablation_probes(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="HBM-aware minimum-unit parallel multi-arm ablator.")
     ap.add_argument("--model-config", default="", help="Path to model config.json")
     ap.add_argument("--model-params-b", type=float, default=0.0, help="Total model parameters in billions")
@@ -335,6 +336,16 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.out).write_text(payload, encoding="utf-8")
     print(payload)
     return 0 if plan["ok"] else 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("parallel_min_unit_ablate", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

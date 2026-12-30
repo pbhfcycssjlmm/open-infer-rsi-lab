@@ -26,6 +26,7 @@ from dataclasses import fields
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -816,7 +817,7 @@ def scan_logs(log_paths: list[Path], terms: tuple[str, ...]) -> list[str]:
     return hits
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify CC-Bench v2.1 submission with 6 anti-gaming gates.")
     parser.add_argument("--result", type=Path, help="Path to CC-Bench v2.1 result JSON")
     parser.add_argument("--mme-result", type=Path, help="Optional full 2,374-question MME JSON for accuracy gate")
@@ -926,6 +927,16 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"    - {h}")
 
     return 0 if report["overall_passed"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("verify_submission", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

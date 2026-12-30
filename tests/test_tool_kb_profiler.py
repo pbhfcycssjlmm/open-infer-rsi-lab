@@ -260,6 +260,28 @@ class TestToolKbProfiler(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, msg=f"{rel} failed standalone --help: {proc.stderr}")
 
+    def test_all_registered_python_tools_are_profiled(self) -> None:
+        reg_path = REPO_ROOT / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json"
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+        active_py = [
+            (name, meta["path"])
+            for name, meta in reg.get("scripts", {}).items()
+            if meta.get("status") == "active" and str(meta.get("path", "")).endswith(".py")
+        ]
+        self.assertGreaterEqual(len(active_py), 24)
+        missing: list[str] = []
+        for name, rel_path in active_py:
+            src = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            if "INFER_RSI_PROFILE_LOG" not in src or (
+                "profile_cli_main" not in src and name != "tool_kb_profiler"
+            ):
+                missing.append(f"{name} ({rel_path})")
+        self.assertEqual(missing, [], msg=f"Registered active Python tools missing profiling hook: {missing}")
+
+        cli_src = (REPO_ROOT / "infer_rsi" / "cli" / "__init__.py").read_text(encoding="utf-8")
+        self.assertIn("INFER_RSI_PROFILE_LOG", cli_src)
+        self.assertIn("profile_cli_main", cli_src)
+
 
 if __name__ == "__main__":
     unittest.main()

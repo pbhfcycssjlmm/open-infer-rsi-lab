@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import subprocess
 import threading
@@ -146,7 +147,7 @@ def run_replay(
     }
 
 
-def main(argv: "list[str] | None" = None) -> int:
+def _main_impl(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description="Replay a real public production trace with Run-Manifest archiving")
     ap.add_argument("--url", required=True)
     ap.add_argument("--model", default="qwen4-35b-a3b")
@@ -280,6 +281,16 @@ def main(argv: "list[str] | None" = None) -> int:
         )
         print(f"[ARCHIVE_OK] {args.run_id}", flush=True)
     return 0
+
+
+def main(argv: "list[str] | None" = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("trace_replay", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

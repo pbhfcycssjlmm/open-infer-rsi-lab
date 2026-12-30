@@ -192,7 +192,7 @@ def validate_boot_plan(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Multi-platform LLM boot preflight guard")
     ap.add_argument("--platform", default="auto", choices=["auto", *sorted(PLATFORM_DEVICE_ENV)])
     ap.add_argument("--device-ids", required=True)
@@ -218,6 +218,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res["ok"] else 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("device_boot_guard", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

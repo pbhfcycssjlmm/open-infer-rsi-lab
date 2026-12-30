@@ -14,6 +14,7 @@ import argparse
 import concurrent.futures
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -831,7 +832,7 @@ def analyze_existing_sweep(
     return ctrl.summary()
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="3-Stage Closed-Loop Saturation Envelope & Hardware Utilization Probe"
     )
@@ -933,6 +934,16 @@ def main(argv: list[str] | None = None) -> int:
         open(args.output_json, "w", encoding="utf-8").write(text + "\n")
     print(text)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("saturation_probe", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

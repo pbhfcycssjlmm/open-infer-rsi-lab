@@ -29,6 +29,7 @@ import base64
 import concurrent.futures
 import json
 import math
+import os
 import random
 import struct
 import threading
@@ -654,7 +655,7 @@ def make_routeserver_rebind_hook(
     return _hook
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     import argparse
 
     p = argparse.ArgumentParser(description="Run Unified Commercial Composite Benchmark (CC-Bench v1.1)")
@@ -703,6 +704,16 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(txt + "\n")
     print(txt)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("cc_bench_v1_1", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

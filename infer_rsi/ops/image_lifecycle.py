@@ -8,6 +8,7 @@ import argparse
 import datetime as dt
 import email.utils
 import json
+import os
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -203,7 +204,7 @@ def build_prune_commands(prune_plan: dict[str, Any], *, runtime: str = "nerdctl"
     return cmds
 
 
-def _cli() -> int:
+def _cli_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Daily upstream image discovery and safe pruning planner.")
     ap.add_argument("action", choices=["discover", "plan-prune"])
     ap.add_argument("--repo", default="ascend/vllm-ascend")
@@ -214,7 +215,7 @@ def _cli() -> int:
     ap.add_argument("--max-age-days", type=int, default=7)
     ap.add_argument("--active-images", default="")
     ap.add_argument("--runtime", default="nerdctl")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     cat_path = Path(args.catalog)
     catalog = load_catalog(cat_path)
@@ -236,6 +237,16 @@ def _cli() -> int:
     plan["commands"] = build_prune_commands(plan, runtime=args.runtime)
     print(json.dumps(plan, indent=2, ensure_ascii=False))
     return 0
+
+
+def _cli(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("daily_image_lifecycle", _cli_impl, argv)
+        except ImportError:
+            pass
+    return _cli_impl(argv)
 
 
 if __name__ == "__main__":

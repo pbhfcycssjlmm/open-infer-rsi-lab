@@ -194,7 +194,7 @@ class TestOnlineNPUProfileDiagnose(unittest.TestCase):
             )
             diag = prof_diag.diagnose_profile_artifact(prof_dir, top_k=5)
             self.assertTrue(diag["ok"])
-            self.assertIn("qsa_meta.py", diag["top_aicpu_fallbacks"][0]["source_pointer"])
+            self.assertIn("source_hotspot_locator.py", diag["top_aicpu_fallbacks"][0]["source_pointer"])
             wall = diag["host_d2h_sync_wall"]
             self.assertTrue(wall["api_statistic_found"])
             self.assertTrue(wall["step_trace_time_found"])

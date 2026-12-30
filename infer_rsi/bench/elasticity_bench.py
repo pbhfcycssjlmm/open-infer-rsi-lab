@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import statistics
 import time
 import urllib.request
@@ -382,7 +383,7 @@ async def run_scenario_live(
     return res
 
 
-def _cli() -> int:
+def _cli_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="CC-Elasticity Bench v1.0 black-box resilience suite.")
     ap.add_argument("--scenario", choices=SCENARIOS, required=True)
     ap.add_argument("--url", default="")
@@ -397,7 +398,7 @@ def _cli() -> int:
     ap.add_argument("--scaleout-trigger-tpot-ms", type=float, default=24.0)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--out", default="")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     if args.dry_run or not args.url:
         waves = [asdict(w) for w in build_scenario_waves(args.scenario, base_concurrency=args.base_concurrency, surge_multiplier=args.surge_multiplier)]
@@ -424,6 +425,16 @@ def _cli() -> int:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0 if result["passed"] else 1
+
+
+def _cli(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("cc_elasticity_bench", _cli_impl, argv)
+        except ImportError:
+            pass
+    return _cli_impl(argv)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import random
 import subprocess
 import threading
@@ -482,5 +483,20 @@ async def main() -> None:
         print(f"ARCHIVED_RUN_MANIFEST: {args.run_id}", flush=True)
 
 
-if __name__ == "__main__":
+def _cli_impl(argv: list[str] | None = None) -> int:
     asyncio.run(main())
+    return 0
+
+
+def _cli(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("gpu_fair_sweep", _cli_impl, argv)
+        except ImportError:
+            pass
+    return _cli_impl(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())

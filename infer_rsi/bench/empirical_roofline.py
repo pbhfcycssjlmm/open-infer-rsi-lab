@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import platform
 import statistics
 import sys
@@ -504,7 +505,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     stream_sizes: tuple[int, ...] | None = None
     if args.stream_sizes_mib.strip():
@@ -528,6 +529,16 @@ def main(argv: list[str] | None = None) -> int:
         out_path.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("empirical_roofline", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

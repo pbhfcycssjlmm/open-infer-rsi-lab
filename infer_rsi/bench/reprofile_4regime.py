@@ -17,6 +17,7 @@ import concurrent.futures
 import csv
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import time
 from typing import Any
@@ -440,7 +441,7 @@ def parse_regimes_csv(raw: str) -> tuple[ReprofileRegime, ...]:
     return tuple(out) or CANONICAL_REGIMES
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     import argparse
 
     ap = argparse.ArgumentParser(description="4-Regime Full-Length Warmup Re-Profile Benchmark")
@@ -484,6 +485,16 @@ def main(argv: list[str] | None = None) -> int:
     for d in res["deltas"]:
         print(f"[REPROFILE][DELTA] {d['regime']}: qps={d['qps_delta_pct']:+.2f}% tpot50={d['tpot_p50_delta_pct']:+.2f}% itl50={d['itl_p50_delta_pct']:+.2f}%", flush=True)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("reprofile_4regime", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":
