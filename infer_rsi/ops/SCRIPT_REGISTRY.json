@@ -415,6 +415,62 @@
         "json"
       ],
       "sunset_condition": "Active static pre-boot linter blocking known bad vLLM/Ascend launch and proxy combinations before NPU allocation."
+    },
+    "parallel_min_unit_ablate": {
+      "path": "infer_rsi/ops/parallel_min_unit_ablate.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.parallel_min_unit_ablate",
+      "category": "experiment_runner",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "model_config",
+        "model_params_b",
+        "weight_gib",
+        "quantization",
+        "die_hbm_gib",
+        "kv_min_gib",
+        "idle_dies",
+        "arms",
+        "total_cpus",
+        "base_port",
+        "fail_fast_s",
+        "dry_run",
+        "out"
+      ],
+      "sunset_condition": "Active HBM-aware minimum-viable-unit multi-arm parallel ablator with automatic serial 60s fail-fast fallback when K==1."
+    },
+    "online_npu_profile_diagnose": {
+      "path": "infer_rsi/ops/online_npu_profile_diagnose.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.online_npu_profile_diagnose",
+      "category": "technical_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "url",
+        "model",
+        "prefill_steps",
+        "decode_steps",
+        "profile_dir",
+        "top_k",
+        "json"
+      ],
+      "sunset_condition": "Active zero-restart online NPU profiler trigger (/start_profile -> /stop_profile) and Top-5 AiCPU + D2H sync wall hotspot diagnoser."
+    },
+    "confidence_precheck": {
+      "path": "infer_rsi/bench/confidence_precheck.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.confidence_precheck",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "scorecard",
+        "round_archive_dir",
+        "spread_threshold",
+        "score_history",
+        "remaining_min",
+        "json"
+      ],
+      "sunset_condition": "Active CC-Bench spread_pct root-cause prechecker and post-breakthrough plateau REPROFILE_REQUIRED trigger."
     }
   }
 }

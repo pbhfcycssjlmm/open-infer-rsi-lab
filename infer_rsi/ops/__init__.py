@@ -58,6 +58,17 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "SubstrateSignal",
         "probe_nextgen_substrate",
     ),
+    "infer_rsi.ops.online_npu_profile_diagnose": (
+        "diagnose_profile_artifact",
+        "trigger_online_profile",
+    ),
+    "infer_rsi.ops.parallel_min_unit_ablate": (
+        "UnitSizingResult",
+        "build_parallel_ablation_plan",
+        "compute_min_unit_sizing",
+        "estimate_params_b_from_config",
+        "rank_ablation_probes",
+    ),
     "infer_rsi.ops.pr_backport_guard": (
         "audit_backport_manifest",
         "check_target_markers",

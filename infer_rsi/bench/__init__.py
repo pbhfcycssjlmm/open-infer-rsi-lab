@@ -42,6 +42,10 @@ from infer_rsi.bench.cc_scorecard import (
     build_stacked_bar,
     compare_scorecards,
 )
+from infer_rsi.bench.confidence_precheck import (
+    check_reprofile_trigger,
+    diagnose_confidence_spread,
+)
 from infer_rsi.bench.ledger import (
     compare_bench_arms,
     compare_bench_runs,
@@ -167,6 +171,7 @@ __all__ = [
     "build_peer_comparison_report",
     "build_tool_schema_bundle",
     "check_endpoint_health",
+    "check_reprofile_trigger",
     "clear_active_workload",
     "compare_bench_arms",
     "compare_bench_runs",
@@ -174,6 +179,7 @@ __all__ = [
     "compute_harness_sha256",
     "compute_oracle_prefix_ceiling",
     "default_general_traffic_workload",
+    "diagnose_confidence_spread",
     "evaluate_cache_capture_efficiency",
     "evaluate_tool_call_ast",
     "generate_cockpit_fc_regression_suite",
