@@ -1254,11 +1254,20 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--chip-tag", default="Ascend950DT")
     ap.add_argument("--npu-ids", default="")
     ap.add_argument("--gpu-indices", default="")
-    ap.add_argument("--reset-url", action="append", default=[])
+    ap.add_argument(
+        "--reset-url",
+        action="append",
+        default=[],
+        help="Backend or proxy URL for /reset_prefix_cache (repeatable or comma-separated)",
+    )
     ap.add_argument("--anchors", default="", help="Optional JSON Anchor override list")
     ap.add_argument("--archive-dir", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
+    args.reset_url = [u.strip() for item in args.reset_url for u in str(item).split(",") if u.strip()]
+    args.mm_warmup_target_url = [
+        u.strip() for item in args.mm_warmup_target_url for u in str(item).split(",") if u.strip()
+    ]
 
     from infer_rsi.ops.run_archive import archive_run_manifest
 
