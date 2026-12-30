@@ -457,7 +457,7 @@ def _detect_compute_bound(
             "operator fusion, quantization, or speculative decoding."
         ),
         "recommended_commands": [
-            "wiki_gate query --keywords 'graph_capture operator_fusion quantization speculative_decoding'",
+            "python3 <open-op-wiki>/scripts/query_kb.py --bottleneck compute -q fusion --json  # (or wiki_gate.py in clean-slate branch)",
             "python3 -m infer_rsi.ops.source_hotspot_locator --source-root <src> --subsystem graph --top-k 10",
             "Evaluate static graph capture, fused Triton/AscendC kernels, lower-bit quantization, or speculative decoding / MTP.",
         ],
