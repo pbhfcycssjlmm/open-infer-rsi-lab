@@ -100,7 +100,20 @@ def diagnose_confidence_spread(
     spread_threshold_pct: float = DEFAULT_SPREAD_THRESHOLD_PCT,
 ) -> dict[str, Any]:
     """Audit a `cc_stage_score` JSON and attribute every subset causing confidence != high."""
-    subs = scorecard.get("sub_datasets") or scorecard.get("subsets") or scorecard.get("measurements") or []
+    raw_subs = (
+        scorecard.get("subdatasets")
+        or scorecard.get("sub_datasets")
+        or scorecard.get("subsets")
+        or scorecard.get("measurements")
+        or []
+    )
+    if isinstance(raw_subs, dict):
+        subs = [
+            {"sub_id": k, **(v if isinstance(v, dict) else {})}
+            for k, v in raw_subs.items()
+        ]
+    else:
+        subs = list(raw_subs)
     metadata = scorecard.get("metadata") or {}
     round_map = per_subset_round_qps or {}
 

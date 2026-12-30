@@ -168,6 +168,50 @@ class TestConfidencePrecheckAndReprofileTrigger(unittest.TestCase):
         self.assertEqual(by_id["basic_short_chat"]["symptom"], "CROSS_ROUND_CACHE_GROWTH")
         self.assertEqual(by_id["adv_code_agent"]["symptom"], "ZIPF_PREFIX_AFFINITY_MISSING")
 
+    def test_diagnose_spread_supports_schema_v240_subdatasets_key(self) -> None:
+        scorecard = {
+            "schema_version": "2.4.0",
+            "confidence": "high",
+            "subdatasets": [
+                {"sub_id": "basic_short_chat", "spread_pct": 2.94, "rounds": 3},
+                {"sub_id": "high_tidal_phase_shift", "spread_pct": 4.15, "rounds": 3},
+            ],
+        }
+        rep = cp.diagnose_confidence_spread(scorecard)
+        self.assertTrue(rep["ok"])
+        self.assertEqual(rep["max_spread_pct"], 4.15)
+        self.assertEqual(rep["offender_count"], 0)
+
+        # Also catch high-spread offender under schema 2.4.0 `subdatasets`
+        scorecard_bad = {
+            "schema_version": "2.4.0",
+            "confidence": "medium",
+            "subdatasets": [
+                {"sub_id": "high_hotspot_skew", "spread_pct": 18.6, "rounds": 3},
+            ],
+        }
+        rep_bad = cp.diagnose_confidence_spread(scorecard_bad)
+        self.assertFalse(rep_bad["ok"])
+        self.assertEqual(rep_bad["max_spread_pct"], 18.6)
+        self.assertEqual(rep_bad["offenders"][0]["symptom"], "ZIPF_PREFIX_AFFINITY_MISSING")
+
+    def test_online_profile_diagnose_runs_standalone_without_pythonpath(self) -> None:
+        import subprocess
+        import sys
+        script_path = Path(__file__).resolve().parents[1] / "infer_rsi" / "ops" / "online_npu_profile_diagnose.py"
+        with tempfile.TemporaryDirectory() as td:
+            copied = Path(td) / "standalone_prof.py"
+            copied.write_text(script_path.read_text(encoding="utf-8"), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(copied), "--help"],
+                cwd=td,
+                env={"PATH": ""},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_reprofile_trigger_fires_on_plateau_with_budget_gt_25m(self) -> None:
         trig = cp.check_reprofile_trigger([55.0, 72.0, 72.4], remaining_budget_min=45.0)
         self.assertTrue(trig["trigger"])

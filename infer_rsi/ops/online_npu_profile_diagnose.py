@@ -24,7 +24,18 @@ import time
 from typing import Any, Callable
 import urllib.request
 
-from infer_rsi.trace._npu_audit_rules import _is_benign_metadata_aicpu
+try:
+    from infer_rsi.trace._npu_audit_rules import _is_benign_metadata_aicpu
+except ImportError:  # standalone single-file execution without PYTHONPATH
+    _BENIGN_META_AICPU = (
+        "genericblocksparseattentionmetadata",
+        "lightningindexerv2metadata",
+        "computefametadata",
+    )
+
+    def _is_benign_metadata_aicpu(name: str, ktype: str) -> bool:
+        hay = f"{name} {ktype}".lower()
+        return any(tok in hay for tok in _BENIGN_META_AICPU)
 
 SOURCE_KEYWORD_MAP: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (
