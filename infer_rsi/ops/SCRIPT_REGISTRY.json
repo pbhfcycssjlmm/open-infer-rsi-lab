@@ -539,6 +539,57 @@
         "steady_tol"
       ],
       "sunset_condition": "Active analytical prefill capacity, frontend admission ceiling, hotspot-vs-affinity knee, and mandatory round-1-discard steady-state convergence gate."
+    },
+    "rsi_diagnose_and_prescribe": {
+      "path": "infer_rsi/ops/rsi_diagnose_and_prescribe.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.rsi_diagnose_and_prescribe",
+      "category": "profiling_and_diagnostics",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "scorecard",
+        "profile",
+        "wiki_dir",
+        "source_root",
+        "die_kv_gib",
+        "out",
+        "json"
+      ],
+      "sunset_condition": "Active joint Scorecard x Profile x Wiki x Source automated 4-regime bottleneck classifier and ranked next-experiment prescriber."
+    },
+    "source_hotspot_locator": {
+      "path": "infer_rsi/ops/source_hotspot_locator.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.source_hotspot_locator",
+      "category": "profiling_and_diagnostics",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "source_root",
+        "op",
+        "subsystem",
+        "top_k",
+        "json"
+      ],
+      "sunset_condition": "Active pure-AST Python hotspot locator mapping profile ops and subsystems to exact file:line definitions, call sites, and env/config switches."
+    },
+    "fast_ablation_runner": {
+      "path": "infer_rsi/ops/fast_ablation_runner.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.fast_ablation_runner",
+      "category": "experiment_velocity",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "subcommand",
+        "baseline",
+        "candidate",
+        "arm_a_rounds",
+        "arm_b_rounds",
+        "steady_tol",
+        "promote_delta_pct",
+        "host_cache_root",
+        "ledger"
+      ],
+      "sunset_condition": "Active single-variable A/B funnel enforcing round-1 warmup discard, interleaved steady-state gating, persistent compile cache env, and immutable experiment ledger."
     }
   }
 }

@@ -43,11 +43,30 @@ AUXILIARY_TOOLS: tuple[str, ...] = (
     "starter_rr_proxy",
     "warmup_gate",
     "overlay_source_tree",
+    "fast_ablation_runner",
+    "source_hotspot_locator",
+    "rsi_diagnose_and_prescribe",
     "cc_stage_score",
     "eval_mme_2800",
     "verify_submission",
     "custom",
 )
+
+ENGINE_SOURCE_TOOLS: frozenset[str] = frozenset({
+    "overlay_source_tree",
+    "source_hotspot_locator",
+    "fast_ablation_runner",
+})
+
+STEADY_STATE_TOOLS: frozenset[str] = frozenset({
+    "warmup_gate",
+    "fast_ablation_runner",
+})
+
+DIAGNOSIS_TOOLS: frozenset[str] = frozenset({
+    "online_npu_profile_diagnose",
+    "rsi_diagnose_and_prescribe",
+})
 
 ALLOWED_TOOLS: tuple[str, ...] = CORE_TRACKED_TOOLS + AUXILIARY_TOOLS
 
@@ -505,6 +524,135 @@ def _check_paper_only_citation(
     )]
 
 
+def _check_warmup_artifact_unverified(
+    events: list[dict[str, Any]],
+    rounds: list[dict[str, Any]],
+) -> list[AuditFinding]:
+    """Trap #7: perf comparison logged without warmup_discarded=True or steady-state gate tool."""
+    steady_passed_rounds = {
+        str(ev.get("round", "")).strip()
+        for ev in events
+        if str(ev.get("tool", "")).strip() in STEADY_STATE_TOOLS and int(ev.get("exit_code", -1)) == 0
+    }
+    any_steady_tool_passed = bool(steady_passed_rounds)
+    perf_keys = (
+        "delta_pct",
+        "speedup_x",
+        "candidate_score",
+        "perf_verdict",
+        "compared_against",
+        "ab_comparison",
+        "has_perf_comparison",
+    )
+    unverified: list[dict[str, Any]] = []
+    for r in rounds:
+        has_perf = any(r.get(k) is not None and r.get(k) is not False for k in perf_keys)
+        if not has_perf:
+            continue
+        rnd = str(r.get("round", "")).strip()
+        warmup_ok = bool(r.get("warmup_discarded")) or bool(r.get("steady_state_verified"))
+        tool_ok = (rnd in steady_passed_rounds) if rnd else any_steady_tool_passed
+        if not warmup_ok and not tool_ok:
+            unverified.append({
+                "round": rnd or "unknown",
+                "warmup_discarded": bool(r.get("warmup_discarded", False)),
+                "steady_tool_passed": False,
+            })
+
+    for ev in events:
+        has_perf = bool(ev.get("perf_comparison")) or (ev.get("delta_pct") is not None)
+        if not has_perf:
+            continue
+        rnd = str(ev.get("round", "")).strip()
+        warmup_ok = bool(ev.get("warmup_discarded")) or bool(ev.get("steady_state_verified"))
+        tool_ok = (rnd in steady_passed_rounds) if rnd else any_steady_tool_passed
+        if not warmup_ok and not tool_ok:
+            unverified.append({
+                "round": rnd or "unknown",
+                "tool": str(ev.get("tool", "")),
+                "warmup_discarded": False,
+                "steady_tool_passed": False,
+            })
+
+    if not unverified:
+        return []
+    return [AuditFinding(
+        trap_id="WARMUP_ARTIFACT_UNVERIFIED",
+        severity="error",
+        message=(
+            f"Found {len(unverified)} perf comparison record(s) without `warmup_discarded=true` "
+            "or a passing `warmup_gate` / `fast_ablation_runner` steady-state verification."
+        ),
+        action_required=(
+            "VERIFY_WARMUP_STEADY_STATE: discard round 1 and run `fast_ablation_runner.py eval-ab` "
+            "or `warmup_gate` before claiming perf deltas."
+        ),
+        evidence={"unverified_records": unverified},
+    )]
+
+
+def _extract_changed_var_count(rec: dict[str, Any]) -> int:
+    cv = rec.get("changed_vars")
+    if isinstance(cv, int):
+        return cv
+    if isinstance(cv, (list, tuple, set)):
+        return len(cv)
+    ck = rec.get("changed_keys")
+    if isinstance(ck, (list, tuple, set)):
+        return len(ck)
+    dc = rec.get("diff_count")
+    if isinstance(dc, int):
+        return dc
+    return 0
+
+
+def _check_confounded_multi_var_change(
+    events: list[dict[str, Any]],
+    rounds: list[dict[str, Any]],
+) -> list[AuditFinding]:
+    """Trap #8: single round changed >=2 variables yet claimed a directional perf conclusion."""
+    confounded: list[dict[str, Any]] = []
+    for source_name, items in (("round", rounds), ("event", events)):
+        for rec in items:
+            n_vars = _extract_changed_var_count(rec)
+            if n_vars < 2:
+                continue
+            verdict_raw = str(rec.get("verdict") or rec.get("conclusion") or rec.get("claim") or "").strip()
+            verdict_upper = verdict_raw.upper()
+            if verdict_upper in ("CONFOUNDED_MULTI_VAR", "SPLIT_REQUIRED", "RERUN_NEEDED"):
+                continue
+            if bool(rec.get("split_for_retest")):
+                continue
+            claimed = (
+                bool(verdict_raw)
+                or bool(rec.get("claimed_conclusion"))
+                or (rec.get("delta_pct") is not None)
+                or (rec.get("perf_verdict") is not None)
+            )
+            if claimed:
+                confounded.append({
+                    "source": source_name,
+                    "round": str(rec.get("round", "")).strip() or "unknown",
+                    "changed_vars_count": n_vars,
+                    "claimed_verdict": verdict_raw or str(rec.get("perf_verdict") or f"delta_pct={rec.get('delta_pct')}"),
+                })
+    if not confounded:
+        return []
+    return [AuditFinding(
+        trap_id="CONFOUNDED_MULTI_VAR_CHANGE",
+        severity="error",
+        message=(
+            f"Detected {len(confounded)} round(s) with >=2 simultaneously changed variables "
+            "that directly claimed a positive/negative conclusion without single-variable isolation."
+        ),
+        action_required=(
+            "SPLIT_SINGLE_VARIABLE: audit config diffs with `fast_ablation_runner.py check-diff` "
+            "and re-test one variable at a time."
+        ),
+        evidence={"confounded_records": confounded},
+    )]
+
+
 def _synthesize_rounds_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build minimal read-only round records from events without fabricating engine/config/die fields."""
     seen: dict[str, dict[str, Any]] = {}
@@ -550,6 +698,8 @@ def run_self_audit(
     findings.extend(_check_serial_dice_roll(events, round_list))
     findings.extend(_check_unused_parallel_dies(events, round_list, idle_dies=idle_dies, min_unit_dies=min_unit_dies))
     findings.extend(_check_paper_only_citation(events, round_list, verify_artifact_exists=verify_artifact_exists))
+    findings.extend(_check_warmup_artifact_unverified(events, round_list))
+    findings.extend(_check_confounded_multi_var_change(events, round_list))
 
     traps = [f.trap_id for f in findings]
     directives = [f.action_required for f in findings]
@@ -587,7 +737,136 @@ def render_self_audit_markdown(audit_result: dict[str, Any]) -> str:
             lines.append(f"  - Directive: `{f['action_required']}`")
     else:
         lines.append("")
-        lines.append("All 6 mechanical self-audit gates passed with 0 traps triggered.")
+        lines.append("All 8 mechanical self-audit gates passed with 0 traps triggered.")
+    return "\n".join(lines) + "\n"
+
+
+def evaluate_phase_gate(
+    *,
+    phase: str,
+    events: list[dict[str, Any]],
+    rounds: list[dict[str, Any]] | None = None,
+    elapsed_min: float = 0.0,
+    idle_dies: int = 0,
+    min_unit_dies: int = 0,
+    backfill_window_s: float = 3.0,
+    verify_artifact_exists: bool = False,
+) -> dict[str, Any]:
+    """Evaluate mid-race 3-stage process gate (G1 Baseline/Diag, G2 Engine/Source, G3 Pre-Submit Steady)."""
+    norm_phase = str(phase or "").strip().upper()
+    if norm_phase not in ("G1", "G2", "G3"):
+        raise ValueError(f"Unsupported phase '{phase}'; expected G1, G2, or G3")
+
+    passed_tools = {
+        str(ev.get("tool", "")).strip()
+        for ev in events
+        if int(ev.get("exit_code", -1)) == 0
+    }
+    round_list = list(rounds) if rounds else []
+    checks: dict[str, bool] = {}
+    missing: list[str] = []
+    audit_snapshot: dict[str, Any] | None = None
+
+    if norm_phase == "G1":
+        has_lint = "launch_lint" in passed_tools
+        has_diag = bool(passed_tools & DIAGNOSIS_TOOLS)
+        has_conf = "confidence_precheck" in passed_tools
+        checks = {
+            "launch_lint_passed": has_lint,
+            "diagnosis_passed": has_diag,
+            "confidence_precheck_passed": has_conf,
+        }
+        if not has_lint:
+            missing.append("Run and pass `launch_lint` (exit_code=0) before booting.")
+        if not has_diag:
+            missing.append("Run and pass `online_npu_profile_diagnose` or `rsi_diagnose_and_prescribe` (exit_code=0).")
+        if not has_conf:
+            missing.append("Run and pass `confidence_precheck` (exit_code=0) to establish noise floor.")
+    elif norm_phase == "G2":
+        has_source_tool = bool(passed_tools & ENGINE_SOURCE_TOOLS)
+        has_event_source = any(
+            int(ev.get("engine_loc_changed") or 0) > 0 or bool(ev.get("source_level_verified"))
+            for ev in events
+        )
+        has_round_source = any(
+            int(r.get("engine_loc_changed") or 0) > 0 or bool(r.get("source_level_verified"))
+            for r in round_list
+        )
+        has_engine_breakthrough = has_source_tool or has_event_source or has_round_source
+        checks = {
+            "engine_or_source_tool_passed": has_source_tool,
+            "source_level_change_recorded": has_event_source or has_round_source,
+            "non_proxy_hypothesis_verified": has_engine_breakthrough,
+        }
+        if not has_engine_breakthrough:
+            missing.append(
+                "Record >=1 real engine/source hypothesis check (`overlay_source_tree`, "
+                "`source_hotspot_locator`, `fast_ablation_runner`, or `engine_loc_changed > 0`) "
+                "instead of proxy/param-only iterations."
+            )
+    else:  # G3
+        has_steady_tool = bool(passed_tools & STEADY_STATE_TOOLS)
+        has_steady_flag = any(
+            bool(r.get("steady_state_verified")) or bool(r.get("warmup_discarded"))
+            for r in round_list
+        ) or any(
+            bool(ev.get("steady_state_verified")) or bool(ev.get("warmup_discarded"))
+            for ev in events
+        )
+        audit_snapshot = run_self_audit(
+            events=events,
+            rounds=rounds,
+            idle_dies=idle_dies,
+            min_unit_dies=min_unit_dies,
+            backfill_window_s=backfill_window_s,
+            require_launch_lint=True,
+            verify_artifact_exists=verify_artifact_exists,
+        )
+        severe_traps = [
+            f["trap_id"]
+            for f in audit_snapshot["findings"]
+            if str(f.get("severity", "error")).lower() in ("error", "high")
+        ]
+        steady_ok = has_steady_tool or has_steady_flag
+        no_severe_traps = len(severe_traps) == 0
+        checks = {
+            "steady_state_verified": steady_ok,
+            "no_unresolved_severe_traps": no_severe_traps,
+        }
+        if not steady_ok:
+            missing.append("Pass steady-state verification (`warmup_gate` or `fast_ablation_runner` exit_code=0).")
+        if severe_traps:
+            missing.append(f"Resolve severe self-audit trap(s): {', '.join(severe_traps)}.")
+
+    passed = len(missing) == 0
+    return {
+        "ok": passed,
+        "phase": norm_phase,
+        "verdict": f"PHASE_GATE_{norm_phase}_PASS" if passed else f"PHASE_GATE_{norm_phase}_BLOCKED",
+        "elapsed_min": round(float(elapsed_min), 2),
+        "checks": checks,
+        "missing": missing,
+        "passed_tools": sorted(passed_tools),
+        "self_audit": audit_snapshot,
+    }
+
+
+def render_phase_gate_markdown(result: dict[str, Any]) -> str:
+    lines = [
+        f"## Phase Gate `{result['phase']}`: `{result['verdict']}`",
+        "",
+        f"- Elapsed: `{result['elapsed_min']} min`",
+        f"- Passed tools: `{', '.join(result['passed_tools']) or 'none'}`",
+        "",
+        "### Checks",
+    ]
+    for k, v in result["checks"].items():
+        lines.append(f"- `{k}`: `{'PASS' if v else 'FAIL'}`")
+    if result["missing"]:
+        lines.append("")
+        lines.append("### Missing Requirements")
+        for m in result["missing"]:
+            lines.append(f"- {m}")
     return "\n".join(lines) + "\n"
 
 
@@ -770,6 +1049,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_rp.add_argument("--json", action="store_true", dest="as_json")
     p_rp.add_argument("--out-json", default=None)
     p_rp.add_argument("--out-md", default=None)
+
+    p_pg = sub.add_parser("phase-gate", help="Evaluate mid-race 3-stage process gate (G1/G2/G3).")
+    p_pg.add_argument("--phase", required=True, choices=("G1", "G2", "G3", "g1", "g2", "g3"))
+    p_pg.add_argument("--log", "--audit-log", default=DEFAULT_AUDIT_LOG, dest="audit_log")
+    p_pg.add_argument("--rounds-json", default=None)
+    p_pg.add_argument("--elapsed-min", type=float, default=0.0)
+    p_pg.add_argument("--idle-dies", type=int, default=0)
+    p_pg.add_argument("--min-unit-dies", type=int, default=0)
+    p_pg.add_argument("--backfill-window-s", type=float, default=3.0)
+    p_pg.add_argument("--verify-artifact-exists", action="store_true")
+    p_pg.add_argument("--json", action="store_true", dest="as_json")
+    p_pg.add_argument("--out-json", default=None)
+    p_pg.add_argument("--out-md", default=None)
     return ap
 
 
@@ -825,6 +1117,26 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.out_md).write_text(md, encoding="utf-8")
         print(json.dumps(rep, ensure_ascii=False, indent=2) if args.as_json else md)
         return 0
+    if args.subcommand == "phase-gate":
+        events = load_jsonl(args.audit_log)
+        rounds = _load_rounds_json(args.rounds_json)
+        res = evaluate_phase_gate(
+            phase=args.phase,
+            events=events,
+            rounds=rounds,
+            elapsed_min=args.elapsed_min,
+            idle_dies=args.idle_dies,
+            min_unit_dies=args.min_unit_dies,
+            backfill_window_s=args.backfill_window_s,
+            verify_artifact_exists=args.verify_artifact_exists,
+        )
+        md = render_phase_gate_markdown(res)
+        if args.out_json:
+            Path(args.out_json).write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if args.out_md:
+            Path(args.out_md).write_text(md, encoding="utf-8")
+        print(json.dumps(res, ensure_ascii=False, indent=2) if args.as_json else md)
+        return 0 if res["ok"] else 1
     return 2
 
 

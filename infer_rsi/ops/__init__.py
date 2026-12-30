@@ -20,6 +20,13 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "validate_boot_plan",
         "verify_single_engine_per_device",
     ),
+    "infer_rsi.ops.fast_ablation_runner": (
+        "append_ledger",
+        "audit_single_variable_diff",
+        "build_persistent_cache_env",
+        "evaluate_interleaved_ab",
+        "summarize_ledger",
+    ),
     "infer_rsi.ops.fingerprint": (
         "DEFAULT_INFER_RSI_FILES",
         "DEFAULT_UPSTREAM_MODULES",
@@ -64,9 +71,13 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     "infer_rsi.ops.overlay_source_tree": (
         "CACHE_ENV_SUBDIRS",
+        "apply_source_patch",
+        "backup_target_files",
         "build_persistent_cache_docker_args",
         "discover_prebuilt_assets",
+        "rollback_overlay",
         "sync_prebuilt_assets",
+        "verify_python_syntax",
     ),
     "infer_rsi.ops.parallel_min_unit_ablate": (
         "UnitSizingResult",
@@ -83,6 +94,11 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "load_backport_manifest",
         "update_manifest_upstream_shas",
         "verify_backport_target",
+    ),
+    "infer_rsi.ops.rsi_diagnose_and_prescribe": (
+        "diagnose_and_prescribe",
+        "format_human_summary",
+        "search_wiki_entries",
     ),
     "infer_rsi.ops.run_archive": (
         "archive_run_manifest",
@@ -110,6 +126,10 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "steady_state_gate",
         "validate",
     ),
+    "infer_rsi.ops.source_hotspot_locator": (
+        "expand_op_variants",
+        "locate_hotspots",
+    ),
     "infer_rsi.ops.starter_rr_proxy": (
         "DEFAULT_REQUEST_QUEUE_SIZE",
         "RRProxyHandler",
@@ -128,6 +148,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "DEFAULT_AUDIT_LOG",
         "DEFAULT_FRICTION_LOG",
         "build_adoption_report",
+        "evaluate_phase_gate",
         "log_event",
         "log_friction",
         "render_report_markdown",
