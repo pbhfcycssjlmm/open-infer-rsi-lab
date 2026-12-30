@@ -164,12 +164,12 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                         f"{leader.get('entry_id')} ({l_sla:.1f}%) vs {runner.get('entry_id')} ({r_sla:.1f}%): investigate before claiming Pareto dominance (InferRSI#1888).",
                     ))
         # Cross-hardware dual-envelope (TFLOPS + HBM BW) efficiency anomaly detector:
-        # flags only gaps exceeding 2.0x under BOTH compute and memory-bandwidth normalization
-        # so bandwidth-bound subsets do not false-positive while missing runtime knobs are caught.
+        # compares each hardware profile's BEST arm on each subset so same-HW stock
+        # baselines or superseded iterations do not emit bogus self-comparisons or duplicates.
         if bkey == "all_hw" and len(entries) >= 2:
             sub_ids = [s.get("sub_id") for s in entries[0].get("subdatasets", []) if isinstance(s, dict) and s.get("sub_id")]
             for sid in sub_ids:
-                norm_list: list[tuple[float, float | None, str, str, float]] = []
+                best_per_hw: dict[str, tuple[float, float | None, str, str, float]] = {}
                 for e in entries:
                     hw = str(e.get("hardware_profile") or "")
                     tflops = HW_PEAK_BF16_TFLOPS.get(hw)
@@ -182,8 +182,12 @@ def audit_scorecard_payload(payload: dict[str, Any], label: str = "scorecard") -
                     dies = max(int((sub.get("measured") or {}).get("num_dies") or 1), 1)
                     if gp > 0:
                         bw = HW_PEAK_HBM_BW_TB_S.get(hw)
+                        norm_tf = gp / (dies * tflops)
                         norm_bw = (gp / (dies * bw)) if bw else None
-                        norm_list.append((gp / (dies * tflops), norm_bw, str(e.get("entry_id") or hw), hw, gp))
+                        prev = best_per_hw.get(hw)
+                        if prev is None or norm_tf > prev[0]:
+                            best_per_hw[hw] = (norm_tf, norm_bw, str(e.get("entry_id") or hw), hw, gp)
+                norm_list = list(best_per_hw.values())
                 if len(norm_list) >= 2:
                     norm_list.sort(key=lambda x: x[0], reverse=True)
                     best_tf, _, best_id, best_hw, best_gp = norm_list[0]

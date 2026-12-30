@@ -622,6 +622,46 @@ class TestSelfAudit(unittest.TestCase):
         t_new = evaluate_auto_trigger(rfc_new, rfc_delta_count=19, hours_since_last_audit=5.0, cooldown_hours=4.0, prev_finding_keys=seen)
         self.assertTrue(t_new["trigger_outer_audit"])
 
+    def test_cross_hw_efficiency_dedups_per_hardware_profile(self) -> None:
+        payload = {
+            "loads": {
+                "all_hw": {
+                    "entries": [
+                        {
+                            "entry_id": "a5_champ",
+                            "hardware_profile": "atlas_a5_950dt_8die",
+                            "total_errors": 0,
+                            "subdatasets": [{"sub_id": "high_hotspot_skew", "measured": {"effective_goodput_qps": 20.0, "num_dies": 8}}],
+                        },
+                        {
+                            "entry_id": "a5_stock_baseline",
+                            "hardware_profile": "atlas_a5_950dt_8die",
+                            "total_errors": 0,
+                            "subdatasets": [{"sub_id": "high_hotspot_skew", "measured": {"effective_goodput_qps": 0.3, "num_dies": 8}}],
+                        },
+                        {
+                            "entry_id": "a3_best",
+                            "hardware_profile": "atlas_a3_910c_16die",
+                            "total_errors": 0,
+                            "subdatasets": [{"sub_id": "high_hotspot_skew", "measured": {"effective_goodput_qps": 5.0, "num_dies": 16}}],
+                        },
+                        {
+                            "entry_id": "a3_older",
+                            "hardware_profile": "atlas_a3_910c_16die",
+                            "total_errors": 0,
+                            "subdatasets": [{"sub_id": "high_hotspot_skew", "measured": {"effective_goodput_qps": 4.0, "num_dies": 16}}],
+                        },
+                    ]
+                }
+            }
+        }
+        findings = audit_scorecard_payload(payload, label="unit")
+        anoms = [f for f in findings if f["code"] == "HW_EFFICIENCY_ANOMALY"]
+        self.assertEqual(len(anoms), 1)
+        self.assertIn("atlas_a3_910c_16die", anoms[0]["title"])
+        self.assertIn("a3_best", anoms[0]["detail"])
+        self.assertNotIn("a5_stock_baseline", anoms[0]["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()
