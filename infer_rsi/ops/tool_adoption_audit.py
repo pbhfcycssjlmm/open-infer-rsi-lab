@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
@@ -1065,7 +1066,7 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.subcommand == "log-event":
         rec = log_event(
@@ -1138,6 +1139,16 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, ensure_ascii=False, indent=2) if args.as_json else md)
         return 0 if res["ok"] else 1
     return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("tool_adoption_audit", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

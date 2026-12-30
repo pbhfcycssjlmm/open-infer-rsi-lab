@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from typing import Any, Sequence
 
 R_MAX_TOK_S = 16_294.0  # per-die asymptote at mnbt=32768
@@ -233,7 +234,7 @@ def steady_state_gate(rounds: Sequence[float], tol: float = 0.02) -> dict[str, A
     return {"ok": False, "reason": f"no two consecutive rounds within {tol:.0%}"}
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _main_impl(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Prefill capacity & TTFT-budget analytical model")
     ap.add_argument("--dies", type=int, default=16)
     ap.add_argument("--c-per-die", type=float, default=6.0)
@@ -269,6 +270,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     )
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("prefill_capacity_model", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

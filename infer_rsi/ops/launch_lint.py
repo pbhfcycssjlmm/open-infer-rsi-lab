@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import os
 from pathlib import Path
 import posixpath
 import re
@@ -349,7 +350,7 @@ def lint_all(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Static linter for vLLM/Ascend launch scripts and HTTP proxies.")
     ap.add_argument("--cmd", default="", help="Inline launch command string to lint")
     ap.add_argument("--script", action="append", default=[], help="Launch shell/Python script file path (repeatable)")
@@ -370,6 +371,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - [{f['severity'].upper()}] {f['rule_id']} ({f['source']}): {f['message']}")
             print(f"    Fix: {f['remediation']}")
     return 0 if report["ok"] else 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("launch_lint", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

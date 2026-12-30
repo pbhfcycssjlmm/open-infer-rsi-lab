@@ -16,6 +16,7 @@ Supports three configuration tiers aligned 1-to-1 with customer business scenari
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import sys
 import time
@@ -353,6 +354,67 @@ def run_warmup_gate(
     steady_tol: float = 0.02,
 ) -> dict[str, Any]:
     """Execute delivery-grade health wait + 3-tier silent warm-up gate and emit ready status."""
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import ToolProfileSpan
+            with ToolProfileSpan("warmup_gate", subcommand=str(profile)) as span:
+                res = _run_warmup_gate_body(
+                    base_url,
+                    model=model,
+                    profile=profile,
+                    config_path=config_path,
+                    system_prompt_files=system_prompt_files,
+                    num_probes=num_probes,
+                    concurrency=concurrency,
+                    max_tokens=max_tokens,
+                    health_timeout_s=health_timeout_s,
+                    request_timeout_s=request_timeout_s,
+                    enable_thinking=enable_thinking,
+                    announce=announce,
+                    steady_rounds=steady_rounds,
+                    steady_tol=steady_tol,
+                )
+                span.exit_code = 0 if res.get("passed") else 1
+                span.outcome_tag = "pass" if res.get("passed") else "fail"
+                return res
+        except ImportError:
+            pass
+    return _run_warmup_gate_body(
+        base_url,
+        model=model,
+        profile=profile,
+        config_path=config_path,
+        system_prompt_files=system_prompt_files,
+        num_probes=num_probes,
+        concurrency=concurrency,
+        max_tokens=max_tokens,
+        health_timeout_s=health_timeout_s,
+        request_timeout_s=request_timeout_s,
+        enable_thinking=enable_thinking,
+        announce=announce,
+        steady_rounds=steady_rounds,
+        steady_tol=steady_tol,
+    )
+
+
+def _run_warmup_gate_body(
+    base_url: str,
+    *,
+    model: str,
+    profile: str,
+    config_path: str | Path | None,
+    system_prompt_files: list[str | Path] | None,
+    num_probes: int | None,
+    concurrency: int | None,
+    max_tokens: int | None,
+    health_timeout_s: float,
+    request_timeout_s: float,
+    enable_thinking: bool | None,
+    announce: bool,
+    steady_rounds: Sequence[float] | None,
+    steady_tol: float,
+) -> dict[str, Any]:
+    """Internal implementation of run_warmup_gate."""
     cfg = resolve_warmup_config(
         profile=profile,
         config_path=config_path,

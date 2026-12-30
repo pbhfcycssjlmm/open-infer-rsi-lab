@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import statistics
@@ -571,7 +572,7 @@ def format_human_summary(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Joint Scorecard x Profile x Wiki x Source diagnoser and P0/P1/P2 action prescriber."
     )
@@ -613,6 +614,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(format_human_summary(report))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("rsi_diagnose_and_prescribe", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

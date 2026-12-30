@@ -417,7 +417,7 @@ def build_persistent_cache_docker_args(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=(
             "Preserve prebuilt _build_info.py/*.so into overlay source tree, verify Python syntax, "
@@ -528,6 +528,16 @@ def main(argv: list[str] | None = None) -> int:
         if "cache_mount" in result:
             print(f"[PERSISTENT_CACHE_FLAGS] {result['cache_mount']['shell_snippet']}")
     return exit_code
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("overlay_source_tree", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

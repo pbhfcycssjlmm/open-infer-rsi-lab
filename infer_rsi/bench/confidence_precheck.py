@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import statistics
 from typing import Any
@@ -215,7 +216,7 @@ def check_reprofile_trigger(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="CC-Bench confidence spread prechecker and anti-plateau Re-Profile trigger.")
     ap.add_argument("--scorecard", default="", help="Path to cc_stage_score JSON output")
     ap.add_argument("--round-archive-dir", default="", help="Optional archive dir containing per-round *_r*.json files")
@@ -251,6 +252,16 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(report, ensure_ascii=False, indent=2))
     ok_conf = report.get("confidence_precheck", {}).get("ok", True)
     return 0 if ok_conf else 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("confidence_precheck", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

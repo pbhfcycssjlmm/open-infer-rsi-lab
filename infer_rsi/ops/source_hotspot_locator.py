@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Iterable
@@ -459,7 +460,7 @@ def _format_human_summary(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Python AST source hotspot locator for NPU/GPU operators and subsystems.")
     ap.add_argument("--source-root", action="append", required=True, help="Source directory (repeatable or comma-separated)")
     ap.add_argument("--op", action="append", default=[], help="Operator name to locate (repeatable, e.g. ArgSort, MoeTokenUnpermute)")
@@ -483,6 +484,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(_format_human_summary(report))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("source_hotspot_locator", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

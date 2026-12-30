@@ -545,6 +545,41 @@ def audit_pr_backport_drift(
     )
 
 
+def audit_tool_kb_profile(
+    profile_log_path: Path,
+    *,
+    registry_path: Path | None = None,
+    wiki_dir: Path | None = None,
+    ledger_path: Path | None = None,
+    out_md_path: Path | None = None,
+) -> list[dict[str, str]]:
+    """Analyze tool/KB profile JSONL, refresh Markdown report, and surface unconsumed P0 defects."""
+    if not profile_log_path.is_file():
+        return []
+    from infer_rsi.ops.tool_kb_profiler import analyze_profile_logs, render_profile_markdown
+
+    report = analyze_profile_logs(
+        [profile_log_path],
+        registry_path=registry_path if (registry_path and registry_path.is_file()) else None,
+        wiki_dir=wiki_dir if (wiki_dir and wiki_dir.is_dir()) else None,
+        ledger_path=ledger_path,
+    )
+    if out_md_path is not None:
+        out_md_path.parent.mkdir(parents=True, exist_ok=True)
+        out_md_path.write_text(render_profile_markdown(report), encoding="utf-8")
+
+    findings: list[dict[str, str]] = []
+    for act in report.get("unconsumed_actions") or []:
+        if act.get("priority") == "P0" and act.get("quadrant") == "TOOL_CEILING_FIX_NOW":
+            findings.append(_finding(
+                "must_fix",
+                "UNCONSUMED_TOOL_PROFILE_P0",
+                f"Unconsumed P0 tool defect '{act['action_id']}': {act['summary']}",
+                f"{act['evidence']} — {act['recommended_fix']} Then mark consumed via `tool_kb_profiler consume`.",
+            ))
+    return findings
+
+
 def evaluate_auto_trigger(
     findings: list[dict[str, str]],
     *,
@@ -605,6 +640,9 @@ def run_mechanical_audit(
     tasktree_repo: Path | None = None,
     backport_manifest_path: Path | None = None,
     backport_repo_roots: dict[str, Path] | None = None,
+    profile_log_path: Path | None = None,
+    profile_ledger_path: Path | None = None,
+    profile_report_md_path: Path | None = None,
     stalled_rounds: int = 0,
     hours_since_last_audit: float | None = None,
     cooldown_hours: float = 4.0,
@@ -653,6 +691,16 @@ def run_mechanical_audit(
                 if cand.is_dir():
                     bp_roots[key] = cand
         findings.extend(audit_pr_backport_drift(bp_path, repo_roots=bp_roots or None))
+    prof_log = profile_log_path or (repo_root / ".local_private" / "state" / "tool_kb_profile.jsonl")
+    if prof_log.is_file():
+        prof_ledger = profile_ledger_path or (repo_root / ".local_private" / "state" / "tool_kb_evolution_consumed.json")
+        prof_md = profile_report_md_path or (repo_root / ".local_private" / "results" / "tool_kb_profile_latest.md")
+        findings.extend(audit_tool_kb_profile(
+            prof_log,
+            registry_path=repo_root / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json",
+            ledger_path=prof_ledger,
+            out_md_path=prof_md,
+        ))
     prev_keys = set(prev_state.get("last_finding_keys") or [])
     trigger = evaluate_auto_trigger(
         findings,

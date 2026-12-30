@@ -1,0 +1,265 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""Unit tests for infer_rsi.ops.tool_kb_profiler and self_audit P0 consumption gate."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from infer_rsi.ops import (
+    ENV_ACTOR_MODEL,
+    ENV_ACTOR_ROLE,
+    ENV_PROFILE_LOG,
+    ENV_TRACK,
+    SCHEMA_VERSION,
+    ToolProfileSpan,
+    analyze_profile_logs,
+    load_profile_records,
+    mark_action_consumed,
+    profile_cli_main,
+    record_kb_access,
+    record_tool_trace,
+    render_profile_markdown,
+)
+from infer_rsi.ops.self_audit import audit_tool_kb_profile, run_mechanical_audit
+from infer_rsi.ops.tool_kb_profiler import main as profiler_main
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestToolKbProfiler(unittest.TestCase):
+    def test_disabled_env_is_noop(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(ENV_PROFILE_LOG, None)
+            self.assertIsNone(record_tool_trace("launch_lint"))
+            self.assertIsNone(record_kb_access(["patterns/foo.md"]))
+            with ToolProfileSpan("launch_lint") as sp:
+                pass
+            self.assertIsNone(sp.record)
+
+    def test_flock_concurrent_multiprocess_append(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "concurrent.jsonl"
+            worker_code = (
+                "import os; from infer_rsi.ops.tool_kb_profiler import record_tool_trace; "
+                "idx = int(os.environ['WORKER_IDX']); "
+                "[record_tool_trace('launch_lint', subcommand=f's{idx}_{i}', duration_ms=1.5) for i in range(15)]"
+            )
+            procs = []
+            for w in range(4):
+                env = dict(os.environ)
+                env[ENV_PROFILE_LOG] = str(log_path)
+                env[ENV_ACTOR_MODEL] = f"model-{w}"
+                env["WORKER_IDX"] = str(w)
+                env["PYTHONPATH"] = str(REPO_ROOT)
+                procs.append(subprocess.Popen([sys.executable, "-c", worker_code], env=env))
+            for p in procs:
+                self.assertEqual(p.wait(timeout=15), 0)
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 60)
+            recs = load_profile_records(log_path)
+            self.assertEqual(len(recs), 60)
+            self.assertTrue(all(r["schema"] == SCHEMA_VERSION for r in recs))
+
+    def test_profile_cli_main_and_instrumented_tool(self) -> None:
+        from infer_rsi.ops import prefill_capacity_model
+
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "cli.jsonl"
+            env_patch = {
+                ENV_PROFILE_LOG: str(log_path),
+                ENV_ACTOR_MODEL: "model-strong",
+                ENV_ACTOR_ROLE: "optimizer",
+                ENV_TRACK: "track:unit",
+            }
+            with patch.dict(os.environ, env_patch, clear=False):
+                rc = prefill_capacity_model.main(["--dies", "8", "--c-per-die", "4", "--prompt-len", "4096"])
+                self.assertEqual(rc, 0)
+                rc_err = profile_cli_main("dummy_tool", lambda _a: 2, ["check", "--out", "out.json"])
+                self.assertEqual(rc_err, 2)
+            recs = load_profile_records(log_path)
+            self.assertEqual(len(recs), 2)
+            self.assertEqual(recs[0]["tool_name"], "prefill_capacity_model")
+            self.assertEqual(recs[0]["exit_code"], 0)
+            self.assertEqual(recs[0]["actor_model"], "model-strong")
+            self.assertEqual(recs[0]["track"], "track:unit")
+            self.assertEqual(recs[1]["tool_name"], "dummy_tool")
+            self.assertEqual(recs[1]["exit_code"], 2)
+            self.assertEqual(recs[1]["error_class"], "exit_2")
+            self.assertEqual(recs[1]["artifact_out"], "out.json")
+
+    def test_cli_run_wrapper_and_record_kb(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "run.jsonl"
+            rc_ok = profiler_main([
+                "run", "--tool", "ext_ok", "--log", str(log_path), "--kb-doc", "guide/a.md",
+                "--", sys.executable, "-c", "print('hello')",
+            ])
+            self.assertEqual(rc_ok, 0)
+            rc_fail = profiler_main([
+                "run", "--tool", "ext_fail", "--log", str(log_path),
+                "--", sys.executable, "-c", "import sys; sys.stderr.write('ValueError: bad arg\\n'); sys.exit(3)",
+            ])
+            self.assertEqual(rc_fail, 3)
+            rc_kb = profiler_main([
+                "record-kb", "--doc", "guide/a.md", "--doc", "guide/b.md",
+                "--action", "cite", "--log", str(log_path), "--json",
+            ])
+            self.assertEqual(rc_kb, 0)
+            recs = load_profile_records(log_path)
+            self.assertEqual(len(recs), 3)
+            self.assertEqual(recs[0]["exit_code"], 0)
+            self.assertEqual(recs[1]["exit_code"], 3)
+            self.assertEqual(recs[1]["error_class"], "ValueError")
+            self.assertEqual(recs[2]["event_type"], "kb")
+            self.assertEqual(recs[2]["kb_docs"], ["guide/a.md", "guide/b.md"])
+
+
+    def test_four_quadrants_kb_decay_and_consumption_ledger(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log_path = root / "trace.jsonl"
+            reg_path = root / "SCRIPT_REGISTRY.json"
+            wiki_dir = root / "wiki"
+            ledger_path = root / "evolution_consumed.json"
+            (wiki_dir / "patterns").mkdir(parents=True)
+            (wiki_dir / "patterns" / "used_doc.md").write_text("# Used\n", encoding="utf-8")
+            (wiki_dir / "patterns" / "stale_doc.md").write_text("# Stale\n", encoding="utf-8")
+            reg_path.write_text(json.dumps({
+                "scripts": {
+                    "broken_tool": {"status": "active"},
+                    "power_tool": {"status": "active"},
+                    "crutch_tool": {"status": "active"},
+                    "dead_rot_tool": {"status": "active"},
+                }
+            }), encoding="utf-8")
+
+            # Q1 TOOL_CEILING_FIX_NOW: broken_tool fails across both models (>=20%)
+            for m in ("model-strong", "model-control"):
+                record_tool_trace("broken_tool", actor_model=m, exit_code=1, error_class="RuntimeError", duration_ms=12, log_path=log_path)
+                record_tool_trace("broken_tool", actor_model=m, exit_code=0, outcome_tag="ok", duration_ms=10, log_path=log_path)
+
+            # Q2 MODEL_OR_GATE_GAP: model-strong uses power_tool with 100% conversion; model-control never calls it
+            for _ in range(3):
+                record_tool_trace(
+                    "power_tool", actor_model="model-strong", exit_code=0, outcome_tag="promoted",
+                    kb_docs=["patterns/used_doc.md"], duration_ms=20, log_path=log_path,
+                )
+
+            # Q4 MODEL_OUTGREW_TOOL: model-control calls crutch_tool (low overall conv); model-strong bypasses it (high conv)
+            for _ in range(3):
+                record_tool_trace("crutch_tool", actor_model="model-control", exit_code=0, outcome_tag="no_gain", duration_ms=8, log_path=log_path)
+
+            rep1 = analyze_profile_logs([log_path], registry_path=reg_path, wiki_dir=wiki_dir, ledger_path=ledger_path, min_rot_sample_calls=5)
+            quads = {a["quadrant"] for a in rep1["evolution_actions"]}
+            self.assertIn("TOOL_CEILING_FIX_NOW", quads)
+            self.assertIn("MODEL_OR_GATE_GAP", quads)
+            self.assertIn("TOOL_ROT_CANDIDATE", quads)
+            self.assertIn("MODEL_OUTGREW_TOOL", quads)
+            self.assertEqual(rep1["rot_candidates"], ["dead_rot_tool"])
+            self.assertEqual(rep1["kb"]["zero_hit_docs"], ["patterns/stale_doc.md"])
+            self.assertEqual(rep1["kb"]["docs"]["patterns/used_doc.md"]["citations"], 3)
+            self.assertEqual(rep1["summary"]["unconsumed_p0_count"], 1)
+
+            # Mark P0 action consumed via CLI and verify unconsumed count drops
+            rc_c = profiler_main([
+                "consume", "--ledger", str(ledger_path),
+                "--action-id", "TOOL_CEILING_FIX_NOW:broken_tool",
+                "--resolution", "Added input validation and fixed RuntimeError",
+                "--ref", "commit:abc1234",
+            ])
+            self.assertEqual(rc_c, 0)
+            rep2 = analyze_profile_logs([log_path], registry_path=reg_path, wiki_dir=wiki_dir, ledger_path=ledger_path, min_rot_sample_calls=5)
+            self.assertEqual(rep2["summary"]["unconsumed_p0_count"], 0)
+            self.assertEqual(rep2["summary"]["consumed_total_count"], 1)
+            self.assertEqual(rep2["summary"]["unconsumed_total_count"], rep1["summary"]["unconsumed_total_count"] - 1)
+            md = render_profile_markdown(rep2)
+            self.assertIn("Consumed Evolution Actions", md)
+            self.assertIn("TOOL_CEILING_FIX_NOW:broken_tool", md)
+
+    def test_self_audit_triggers_and_clears_unconsumed_p0(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "infer_rsi" / "ops").mkdir(parents=True)
+            (root / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json").write_text(json.dumps({"scripts": {}}), encoding="utf-8")
+            log_path = root / "profile.jsonl"
+            ledger_path = root / "ledger.json"
+            out_md = root / "profile_latest.md"
+            record_tool_trace("bad_tool", exit_code=1, error_class="CrashError", log_path=log_path)
+            record_tool_trace("bad_tool", exit_code=1, error_class="CrashError", log_path=log_path)
+
+            findings = audit_tool_kb_profile(log_path, ledger_path=ledger_path, out_md_path=out_md)
+            self.assertTrue(any(f["code"] == "UNCONSUMED_TOOL_PROFILE_P0" for f in findings))
+            self.assertTrue(out_md.is_file())
+            self.assertIn("bad_tool", out_md.read_text(encoding="utf-8"))
+
+            rep = run_mechanical_audit(
+                root,
+                profile_log_path=log_path,
+                profile_ledger_path=ledger_path,
+                profile_report_md_path=out_md,
+            )
+            self.assertTrue(any(f["code"] == "UNCONSUMED_TOOL_PROFILE_P0" for f in rep["findings"]))
+
+            mark_action_consumed(ledger_path, "TOOL_CEILING_FIX_NOW:bad_tool", "Fixed crash")
+            findings_after = audit_tool_kb_profile(log_path, ledger_path=ledger_path, out_md_path=out_md)
+            self.assertEqual(findings_after, [])
+
+    def test_weak_model_misuse_isolated_from_tool_ceiling_and_analyze_cli_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log_path = root / "misuse.jsonl"
+            out_json = root / "rep.json"
+            out_md = root / "rep.md"
+            # Strong model succeeds 3/3; weak model fails 2/2 -> MODEL_OR_GATE_GAP (NOT TOOL_CEILING_FIX_NOW)
+            for _ in range(3):
+                record_tool_trace("strict_cli", actor_model="model-strong", exit_code=0, outcome_tag="ok", duration_ms=5, log_path=log_path)
+            for _ in range(2):
+                record_tool_trace("strict_cli", actor_model="model-weak", exit_code=2, error_class="ArgParseError", duration_ms=2, log_path=log_path)
+
+            rc = profiler_main([
+                "analyze", "--log", str(log_path), "--out-json", str(out_json), "--out-md", str(out_md), "--json",
+            ])
+            self.assertEqual(rc, 0)
+            rep = json.loads(out_json.read_text(encoding="utf-8"))
+            quads = {a["quadrant"] for a in rep["evolution_actions"]}
+            self.assertIn("MODEL_OR_GATE_GAP", quads)
+            self.assertNotIn("TOOL_CEILING_FIX_NOW", quads)
+            self.assertTrue(out_md.is_file())
+            self.assertIn("strict_cli", out_md.read_text(encoding="utf-8"))
+
+    def test_standalone_empty_pythonpath_help_all_instrumented_tools(self) -> None:
+        tools = [
+            "infer_rsi/ops/tool_kb_profiler.py",
+            "infer_rsi/ops/launch_lint.py",
+            "infer_rsi/ops/online_npu_profile_diagnose.py",
+            "infer_rsi/bench/confidence_precheck.py",
+            "infer_rsi/ops/rsi_diagnose_and_prescribe.py",
+            "infer_rsi/ops/source_hotspot_locator.py",
+            "infer_rsi/ops/overlay_source_tree.py",
+            "infer_rsi/ops/fast_ablation_runner.py",
+            "infer_rsi/ops/tool_adoption_audit.py",
+            "infer_rsi/ops/prefill_capacity_model.py",
+            "infer_rsi/ops/starter_rr_proxy.py",
+        ]
+        clean_env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": ""}
+        for rel in tools:
+            proc = subprocess.run(
+                [sys.executable, str(REPO_ROOT / rel), "--help"],
+                cwd=tempfile.gettempdir(),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, msg=f"{rel} failed standalone --help: {proc.stderr}")
+
+
+if __name__ == "__main__":
+    unittest.main()

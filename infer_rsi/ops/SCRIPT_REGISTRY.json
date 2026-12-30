@@ -590,6 +590,35 @@
         "ledger"
       ],
       "sunset_condition": "Active single-variable A/B funnel enforcing round-1 warmup discard, interleaved steady-state gating, persistent compile cache env, and immutable experiment ledger."
+    },
+    "tool_kb_profiler": {
+      "path": "infer_rsi/ops/tool_kb_profiler.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.tool_kb_profiler",
+      "category": "ops_safety",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "subcommand_cli",
+        "tool",
+        "subcommand",
+        "kb_doc",
+        "doc",
+        "action",
+        "log",
+        "registry",
+        "wiki_dir",
+        "ledger",
+        "min_rot_calls",
+        "error_ceiling_pct",
+        "strong_model",
+        "action_id",
+        "resolution",
+        "ref",
+        "out_json",
+        "out_md",
+        "json"
+      ],
+      "sunset_condition": "Active zero-overhead opt-in Tool x KB profiler, 4-quadrant tool-vs-model ceiling analyzer, and mandatory anti-rot consumption ledger."
     }
   }
 }

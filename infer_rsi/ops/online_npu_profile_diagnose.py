@@ -18,6 +18,7 @@ import argparse
 from collections import defaultdict
 import csv
 import json
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -573,7 +574,7 @@ def diagnose_profile_artifact(path: str | Path, *, top_k: int = 5) -> dict[str, 
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Zero-restart online NPU profiler trigger + Top-5 hotspot diagnoser.")
     ap.add_argument("--url", default="", help="Optional running vLLM server URL to trigger /start_profile -> /stop_profile")
     ap.add_argument("--model", default="qwen4-35b-a3b")
@@ -596,6 +597,16 @@ def main(argv: list[str] | None = None) -> int:
     out["diagnosis"] = diagnose_profile_artifact(args.profile_dir, top_k=args.top_k)
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if out["diagnosis"].get("ok") else 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("online_npu_profile_diagnose", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":
