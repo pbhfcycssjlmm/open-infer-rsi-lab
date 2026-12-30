@@ -505,6 +505,106 @@ class TestLaneAffinityRRStrategy(unittest.TestCase):
         finally:
             srv.server_close()
 
+    def test_event_driven_prefix_coalescing_wakeup_and_warmed_sticky_retention(self) -> None:
+        hits: list[tuple[str, float]] = []
+        hits_lock = threading.Lock()
+
+        def _make_backend(tag: str) -> type[BaseHTTPRequestHandler]:
+            class _H(BaseHTTPRequestHandler):
+                protocol_version = "HTTP/1.1"
+
+                def log_message(self, fmt: str, *args) -> None:
+                    pass
+
+                def do_POST(self) -> None:  # noqa: N802
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if length:
+                        self.rfile.read(length)
+                    now = time.perf_counter()
+                    with hits_lock:
+                        is_first = len(hits) == 0
+                        hits.append((tag, now))
+                    if is_first:
+                        time.sleep(0.08)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    c = f'data: {{"backend":"{tag}"}}\n\ndata: [DONE]\n\n'.encode("utf-8")
+                    self.wfile.write(f"{len(c):x}\r\n".encode("ascii") + c + b"\r\n0\r\n\r\n")
+                    self.wfile.flush()
+
+            return _H
+
+        b1, p1 = _start_server(_make_backend("b1"))
+        b2, p2 = _start_server(_make_backend("b2"))
+        backends = [
+            ("127.0.0.1", p1, f"http://127.0.0.1:{p1}"),
+            ("127.0.0.1", p2, f"http://127.0.0.1:{p2}"),
+        ]
+        proxy = RRProxyServer(
+            ("127.0.0.1", 0),
+            backends,
+            timeout=5.0,
+            router_strategy="lane_affinity_rr",
+            long_chars=30000,
+            prefix_coalesce_ms=800.0,
+            coalesce_min_chars=100,
+            short_affinity_max_inflight=6,
+        )
+        p_port = int(proxy.server_address[1])
+        th = threading.Thread(target=proxy.serve_forever, daemon=True)
+        th.start()
+        try:
+            payload = json.dumps({"messages": [{"role": "user", "content": "TENANT_HOT_" + ("k" * 200)}]}).encode()
+
+            def _send_one() -> tuple[str, float]:
+                t0 = time.perf_counter()
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{p_port}/v1/chat/completions",
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5.0) as resp:
+                    body = resp.read().decode("utf-8", errors="ignore")
+                return body, time.perf_counter() - t0
+
+            res: list[tuple[str, float] | None] = [None, None]
+            t1 = threading.Thread(target=lambda: res.__setitem__(0, _send_one()))
+            t2 = threading.Thread(target=lambda: res.__setitem__(1, _send_one()))
+            t1.start()
+            time.sleep(0.015)
+            t2.start()
+            t1.join(timeout=5.0)
+            t2.join(timeout=5.0)
+
+            self.assertIsNotNone(res[0])
+            self.assertIsNotNone(res[1])
+            # Follower wakes on Leader first-byte (~80ms), NOT the 800ms cap, and lands on SAME replica
+            self.assertLess((res[1] or ("", 9.9))[1], 0.45)
+            self.assertEqual(len(hits), 2)
+            self.assertEqual(hits[0][0], hits[1][0])
+
+            # 3rd request arriving AFTER Leader finished stays sticky on the warmed replica with 0ms wait
+            body3, dt3 = _send_one()
+            self.assertIn(hits[0][0], body3)
+            self.assertLess(dt3, 0.25)
+            self.assertEqual(hits[2][0], hits[0][0])
+
+            snap = proxy.metrics_snapshot()
+            self.assertGreaterEqual(snap["router_stats"]["coalesced_waits"], 1)
+            self.assertGreaterEqual(snap["router_stats"]["leader_wakeups"], 1)
+            self.assertGreaterEqual(snap["router_stats"]["short_affinity_hits"], 1)
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            b1.shutdown()
+            b1.server_close()
+            b2.shutdown()
+            b2.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

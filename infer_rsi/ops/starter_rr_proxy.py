@@ -43,7 +43,11 @@ DEFAULT_ROUTER_STRATEGY = "rr"
 VALID_ROUTER_STRATEGIES = ("rr", "lane_affinity_rr")
 DEFAULT_LONG_CHARS = 30000
 DEFAULT_LONG_PER_DIE = 8
+DEFAULT_PREFIX_COALESCE_MS = 0.0
+DEFAULT_COALESCE_MIN_CHARS = 1000
+DEFAULT_SHORT_AFFINITY_MAX_INFLIGHT = 6
 MAX_PREFIX_MAP_ENTRIES = 20000
+MAX_WARMING_ENTRIES = 4096
 _FAST_MM_PARSE_THRESHOLD_BYTES = 262144
 _FAST_MM_SLICE = (4096, 12288)
 
@@ -260,6 +264,9 @@ class RRProxyServer(ThreadingHTTPServer):
         router_strategy: str = DEFAULT_ROUTER_STRATEGY,
         long_chars: int = DEFAULT_LONG_CHARS,
         long_per_die: int = DEFAULT_LONG_PER_DIE,
+        prefix_coalesce_ms: float = DEFAULT_PREFIX_COALESCE_MS,
+        coalesce_min_chars: int = DEFAULT_COALESCE_MIN_CHARS,
+        short_affinity_max_inflight: int = DEFAULT_SHORT_AFFINITY_MAX_INFLIGHT,
     ) -> None:
         if router_strategy not in VALID_ROUTER_STRATEGIES:
             raise ValueError(f"Unsupported router_strategy={router_strategy!r}; choose from {VALID_ROUTER_STRATEGIES}")
@@ -270,6 +277,9 @@ class RRProxyServer(ThreadingHTTPServer):
         self.router_strategy = router_strategy
         self.long_chars = max(1, int(long_chars))
         self.long_per_die = max(1, int(long_per_die))
+        self.prefix_coalesce_s = max(0.0, float(prefix_coalesce_ms)) / 1000.0
+        self.coalesce_min_chars = max(1, int(coalesce_min_chars))
+        self.short_affinity_max_inflight = max(1, int(short_affinity_max_inflight))
         self.started_monotonic = time.monotonic()
         super().__init__(addr, RRProxyHandler)
         self.backends = backends
@@ -279,12 +289,16 @@ class RRProxyServer(ThreadingHTTPServer):
         self._rr = itertools.cycle(backends)
         self._short_rr_counter = 0
         self._prefix_map: dict[str, str] = {}
+        self._warming: dict[str, tuple[str, threading.Event, float]] = {}
         self._router_stats: dict[str, int] = {
             "affinity_hits": 0,
             "long_requests": 0,
             "short_requests": 0,
             "lane_dirty_fallbacks": 0,
             "long_overflows": 0,
+            "coalesced_waits": 0,
+            "short_affinity_hits": 0,
+            "leader_wakeups": 0,
         }
         self._stats_lock = threading.Lock()
         self._total_requests = 0
@@ -309,21 +323,42 @@ class RRProxyServer(ThreadingHTTPServer):
 
     def clear_prefix_affinity(self) -> None:
         with self._lock:
+            for _, ev, _ in self._warming.values():
+                ev.set()
+            self._warming.clear()
             self._prefix_map.clear()
+
+    def record_leader_wakeup(self) -> None:
+        with self._lock:
+            self._router_stats["leader_wakeups"] += 1
 
     def select_and_reserve_backend(self, body: bytes) -> tuple[tuple[str, int, str], bool, int]:
         """Select a backend according to router_strategy and reserve weighted/long inflight atomically."""
+        be, is_long, weight, _, _, _ = self.select_and_reserve_with_coalesce(body)
+        return be, is_long, weight
+
+    def select_and_reserve_with_coalesce(
+        self,
+        body: bytes,
+    ) -> tuple[tuple[str, int, str], bool, int, threading.Event | None, float, threading.Event | None]:
+        """Select backend with optional event-driven prefix flight coalescing and warmed-prefix retention.
+
+        Returns `(backend_tuple, is_long, weight, wait_event, wait_timeout_s, leader_event)`.
+        """
         if self.router_strategy == "rr":
             with self._lock:
                 be = next(self._rr)
                 st = self._backend_states[be[2]]
                 with st.lock:
                     st.weighted_inflight += 1
-            return be, False, 1
+            return be, False, 1, None, 0.0, None
 
         key, chars = extract_prefix_key_and_weight(body)
         weight = max(1, chars // 2)
         is_long = chars >= self.long_chars
+        wait_event: threading.Event | None = None
+        wait_timeout_s = 0.0
+        leader_event: threading.Event | None = None
         with self._lock:
             bound_url = self._prefix_map.get(key) if key else None
             chosen_url: str
@@ -362,9 +397,40 @@ class RRProxyServer(ThreadingHTTPServer):
                 pool = clean or [url for _, _, url in self.backends]
                 if not clean:
                     self._router_stats["lane_dirty_fallbacks"] += 1
-                idx = self._short_rr_counter % len(pool)
-                self._short_rr_counter += 1
-                chosen_url = pool[idx]
+                now = time.monotonic()
+                if self.prefix_coalesce_s > 0.0 and key and chars >= self.coalesce_min_chars:
+                    warm = self._warming.get(key)
+                    if warm is not None and not warm[1].is_set() and warm[2] > now and warm[0] in pool:
+                        chosen_url = warm[0]
+                        wait_event = warm[1]
+                        wait_timeout_s = max(0.0, warm[2] - now)
+                        self._router_stats["coalesced_waits"] += 1
+                    elif (
+                        bound_url
+                        and bound_url in pool
+                        and self._backend_states[bound_url].inflight < self.short_affinity_max_inflight
+                        and (warm is None or warm[1].is_set() or warm[2] <= now)
+                    ):
+                        chosen_url = bound_url
+                        self._router_stats["short_affinity_hits"] += 1
+                    else:
+                        idx = self._short_rr_counter % len(pool)
+                        self._short_rr_counter += 1
+                        chosen_url = pool[idx]
+                        ev = threading.Event()
+                        if len(self._warming) >= MAX_WARMING_ENTRIES:
+                            for _, old_ev, _ in self._warming.values():
+                                old_ev.set()
+                            self._warming.clear()
+                        self._warming[key] = (chosen_url, ev, now + self.prefix_coalesce_s)
+                        if len(self._prefix_map) >= MAX_PREFIX_MAP_ENTRIES:
+                            self._prefix_map.clear()
+                        self._prefix_map[key] = chosen_url
+                        leader_event = ev
+                else:
+                    idx = self._short_rr_counter % len(pool)
+                    self._short_rr_counter += 1
+                    chosen_url = pool[idx]
                 self._router_stats["short_requests"] += 1
 
             st = self._backend_states[chosen_url]
@@ -372,7 +438,7 @@ class RRProxyServer(ThreadingHTTPServer):
                 st.weighted_inflight += weight
                 if is_long:
                     st.long_inflight += 1
-            return self._backend_by_url[chosen_url], is_long, weight
+            return self._backend_by_url[chosen_url], is_long, weight, wait_event, wait_timeout_s, leader_event
 
     def release_backend_weight(self, url: str, *, is_long: bool, weight: int) -> None:
         st = self._backend_states[url]
@@ -408,6 +474,9 @@ class RRProxyServer(ThreadingHTTPServer):
             "router_strategy": self.router_strategy,
             "long_chars": self.long_chars,
             "long_per_die": self.long_per_die,
+            "prefix_coalesce_ms": round(self.prefix_coalesce_s * 1000.0, 2),
+            "coalesce_min_chars": self.coalesce_min_chars,
+            "short_affinity_max_inflight": self.short_affinity_max_inflight,
             "router_stats": router_stats,
             "total_requests": total_reqs,
             "total_errors": total_errs,
@@ -449,7 +518,11 @@ class RRProxyHandler(BaseHTTPRequestHandler):
     def _forward(self, method: str) -> None:
         srv: RRProxyServer = self.server  # type: ignore[assignment]
         body = self._drain_request_body()
-        (host, port, url), is_long, weight = srv.select_and_reserve_backend(body)
+        (host, port, url), is_long, weight, wait_event, wait_timeout_s, leader_event = (
+            srv.select_and_reserve_with_coalesce(body)
+        )
+        if wait_event is not None and wait_timeout_s > 0.0:
+            wait_event.wait(timeout=wait_timeout_s)
         state = srv.get_backend_state(url)
         srv.record_request_start()
         t_start = time.perf_counter()
@@ -461,6 +534,8 @@ class RRProxyHandler(BaseHTTPRequestHandler):
             else:
                 acquired = state.semaphore.acquire(blocking=False)
             if not acquired:
+                if leader_event is not None and not leader_event.is_set():
+                    leader_event.set()
                 srv.release_backend_weight(url, is_long=is_long, weight=weight)
                 with state.lock:
                     state.errors += 1
@@ -517,6 +592,9 @@ class RRProxyHandler(BaseHTTPRequestHandler):
                     with state.lock:
                         state.recent_ttft_ms.append(ttft_ms)
                     ttft_recorded = True
+                    if leader_event is not None and not leader_event.is_set():
+                        leader_event.set()
+                        srv.record_leader_wakeup()
                 if is_chunked:
                     self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
                 else:
@@ -535,6 +613,8 @@ class RRProxyHandler(BaseHTTPRequestHandler):
             if not headers_sent:
                 self._send_json(502, {"error": f"upstream {host}:{port} failed: {exc}"})
         finally:
+            if leader_event is not None and not leader_event.is_set():
+                leader_event.set()
             conn.close()
             srv.release_backend_weight(url, is_long=is_long, weight=weight)
             with state.lock:
@@ -599,6 +679,9 @@ def _worker_entry(
     router_strategy: str = DEFAULT_ROUTER_STRATEGY,
     long_chars: int = DEFAULT_LONG_CHARS,
     long_per_die: int = DEFAULT_LONG_PER_DIE,
+    prefix_coalesce_ms: float = DEFAULT_PREFIX_COALESCE_MS,
+    coalesce_min_chars: int = DEFAULT_COALESCE_MIN_CHARS,
+    short_affinity_max_inflight: int = DEFAULT_SHORT_AFFINITY_MAX_INFLIGHT,
 ) -> None:
     srv = RRProxyServer(
         (host, port),
@@ -611,6 +694,9 @@ def _worker_entry(
         router_strategy=router_strategy,
         long_chars=long_chars,
         long_per_die=long_per_die,
+        prefix_coalesce_ms=prefix_coalesce_ms,
+        coalesce_min_chars=coalesce_min_chars,
+        short_affinity_max_inflight=short_affinity_max_inflight,
     )
 
     def _handle_stop(_signum: int, _frame: Any) -> None:
@@ -641,6 +727,9 @@ class MultiWorkerProxyManager:
         router_strategy: str = DEFAULT_ROUTER_STRATEGY,
         long_chars: int = DEFAULT_LONG_CHARS,
         long_per_die: int = DEFAULT_LONG_PER_DIE,
+        prefix_coalesce_ms: float = DEFAULT_PREFIX_COALESCE_MS,
+        coalesce_min_chars: int = DEFAULT_COALESCE_MIN_CHARS,
+        short_affinity_max_inflight: int = DEFAULT_SHORT_AFFINITY_MAX_INFLIGHT,
     ) -> None:
         self.host = host
         self.port = int(port)
@@ -653,6 +742,9 @@ class MultiWorkerProxyManager:
         self.router_strategy = router_strategy
         self.long_chars = max(1, int(long_chars))
         self.long_per_die = max(1, int(long_per_die))
+        self.prefix_coalesce_ms = max(0.0, float(prefix_coalesce_ms))
+        self.coalesce_min_chars = max(1, int(coalesce_min_chars))
+        self.short_affinity_max_inflight = max(1, int(short_affinity_max_inflight))
         self.processes: list[multiprocessing.process.BaseProcess] = []
 
     def start(self) -> list[int]:
@@ -676,6 +768,9 @@ class MultiWorkerProxyManager:
                     self.router_strategy,
                     self.long_chars,
                     self.long_per_die,
+                    self.prefix_coalesce_ms,
+                    self.coalesce_min_chars,
+                    self.short_affinity_max_inflight,
                 ),
             )
             proc.start()
@@ -717,6 +812,24 @@ def _main_impl(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--long-chars", type=int, default=DEFAULT_LONG_CHARS, help="Char threshold classifying a request as long under lane_affinity_rr (default 30000)")
     p.add_argument("--long-per-die", type=int, default=DEFAULT_LONG_PER_DIE, help="Max concurrent long requests per replica before spilling (default 8)")
+    p.add_argument(
+        "--prefix-coalesce-ms",
+        type=float,
+        default=DEFAULT_PREFIX_COALESCE_MS,
+        help="Opt-in event-driven leader-first-byte prefix coalescing cap in ms under lane_affinity_rr (0=disabled; recommended 550)",
+    )
+    p.add_argument(
+        "--coalesce-min-chars",
+        type=int,
+        default=DEFAULT_COALESCE_MIN_CHARS,
+        help="Minimum prompt char length eligible for prefix coalescing & warmed-prefix sticky retention (default 1000)",
+    )
+    p.add_argument(
+        "--short-affinity-max-inflight",
+        type=int,
+        default=DEFAULT_SHORT_AFFINITY_MAX_INFLIGHT,
+        help="Max inflight requests on a warmed short/medium prefix replica before spilling to RR (default 6)",
+    )
     args = p.parse_args(argv)
     backends = parse_backends(args.backends, args.backend_base_port, args.num_backends)
 
@@ -734,6 +847,9 @@ def _main_impl(argv: list[str] | None = None) -> int:
             router_strategy=args.router_strategy,
             long_chars=args.long_chars,
             long_per_die=args.long_per_die,
+            prefix_coalesce_ms=args.prefix_coalesce_ms,
+            coalesce_min_chars=args.coalesce_min_chars,
+            short_affinity_max_inflight=args.short_affinity_max_inflight,
         )
         stop_event = threading.Event()
 
@@ -771,10 +887,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
         router_strategy=args.router_strategy,
         long_chars=args.long_chars,
         long_per_die=args.long_per_die,
+        prefix_coalesce_ms=args.prefix_coalesce_ms,
+        coalesce_min_chars=args.coalesce_min_chars,
+        short_affinity_max_inflight=args.short_affinity_max_inflight,
     )
     print(
         f"[STARTER_RR_PROXY] listening on http://{args.host}:{args.port} "
-        f"(strategy={srv.router_strategy}, workers=1, backlog={srv.request_queue_size}, max_inflight={srv.max_inflight_per_backend}) "
+        f"(strategy={srv.router_strategy}, coalesce_ms={round(srv.prefix_coalesce_s * 1000.0, 1)}, workers=1, backlog={srv.request_queue_size}, max_inflight={srv.max_inflight_per_backend}) "
         f"-> {len(backends)} backend(s): {[b[2] for b in backends]}",
         flush=True,
     )
