@@ -141,6 +141,79 @@ class TestOnlineNPUProfileDiagnose(unittest.TestCase):
             self.assertEqual(db_diag["backend"], "profiler_db")
             self.assertEqual(db_diag["top_aicpu_fallbacks"][0]["op_type"], "GdnRecurrent")
             self.assertIn("linear_attn", db_diag["top_aicpu_fallbacks"][0]["source_pointer"])
+            self.assertFalse(db_diag["host_d2h_sync_wall"]["api_statistic_found"])
+            self.assertEqual(db_diag["host_d2h_sync_wall"]["attribution_verdict"], "WAIT_TIME_ONLY_NO_API_STAT")
+
+    def test_diagnose_separates_api_statistic_sync_host_dispatch_and_npu_free_bubble(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            prof_dir = Path(td) / "ASCEND_PROFILER_OUTPUT"
+            prof_dir.mkdir(parents=True)
+            (prof_dir / "kernel_details.csv").write_text(
+                "Name,Type,Accelerator Core,Duration(us),Wait Time(us)\n"
+                "aclnnInplaceMaskedFillScalar_MaskedFillAiCpu_MaskedFill,MaskedFill,AI_CPU,5650.0,100000.0\n"
+                "aclnnSearchSorted_SearchSorted_SearchSorted,SearchSorted,AI_CPU,4660.0,100000.0\n"
+                "aclnnMatmul_MatMulCommon_MatMulV2,MatMulV2,AI_CORE,1200000.0,14353135.0\n",
+                encoding="utf-8",
+            )
+            (prof_dir / "step_trace_time.csv").write_text(
+                "Device_id,Step,Computing,Communication(Not Overlapped),Overlapped,Communication,Free,Stage\n"
+                "0,,1216880.44,0,0,0,14553135.42,15770015.75\n",
+                encoding="utf-8",
+            )
+            (prof_dir / "api_statistic.csv").write_text(
+                "Device_id,Level,API Name,Time(us),Count,Avg(us),Min(us),Max(us),Variance\n"
+                "host,node,launch,121620.0,17048,7.13,2.56,49.4,7.1\n"
+                "host,acl,aclrtLaunchKernelWithHostArgs,98035.0,17134,5.72,1.0,43.9,5.0\n"
+                "host,acl,aclnnMatmulGetWorkspaceSize,40844.0,547,74.67,1.0,195.2,20.0\n"
+                "host,acl,MatMulV2_Tiling,18063.0,1092,16.54,1.0,120.2,10.0\n"
+                "host,acl,aclrtSynchronizeEvent,32572.0,50,651.44,3.0,9144.4,100.0\n"
+                "host,acl,aclrtMemcpyAsync,9938.0,1572,6.32,1.0,24.4,2.0\n"
+                "host,acl,aclnnInplaceCopy,34244.0,2727,12.56,1.0,78.6,4.0\n",
+                encoding="utf-8",
+            )
+            (Path(td) / "profiler_info_0.json").write_text(
+                json.dumps({"config": {"common_config": {"with_stack": True}}}),
+                encoding="utf-8",
+            )
+            diag = prof_diag.diagnose_profile_artifact(prof_dir, top_k=5)
+            self.assertTrue(diag["ok"])
+            self.assertIn("qsa_meta.py", diag["top_aicpu_fallbacks"][0]["source_pointer"])
+            wall = diag["host_d2h_sync_wall"]
+            self.assertTrue(wall["api_statistic_found"])
+            self.assertTrue(wall["step_trace_time_found"])
+            self.assertEqual(wall["attribution_verdict"], "HOST_DISPATCH_AND_METADATA_IDLE_BUBBLE")
+            self.assertAlmostEqual(wall["true_sync_barrier_ms"], 32.572, places=2)
+            self.assertAlmostEqual(wall["async_memcpy_ms"], 9.938, places=2)
+            self.assertAlmostEqual(wall["npu_free_bubble_ms"], 14553.135, places=1)
+            self.assertTrue(wall["with_stack_enabled"])
+            self.assertTrue(wall["with_stack_inflation_warning"])
+            # node/launch must NOT be double-counted into total_acl_host_ms
+            dispatch = wall["cann_host_dispatch"]
+            self.assertAlmostEqual(dispatch["acl_kernel_launch_ms"], 98.035, places=2)
+            self.assertAlmostEqual(dispatch["node_launch_ms"], 121.620, places=2)
+            self.assertAlmostEqual(dispatch["tiling_and_workspace_ms"], 58.907, places=2)
+            self.assertAlmostEqual(dispatch["total_acl_host_ms"], 233.696, places=2)
+
+    def test_diagnose_flags_true_sync_or_d2h_barrier_when_dominant(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            prof_dir = Path(td)
+            (prof_dir / "kernel_details.csv").write_text(
+                "Name,Type,Accelerator Core,Duration(us),Wait Time(us)\n"
+                "aclnnMatmul,MatMulV2,AI_CORE,500000.0,600000.0\n",
+                encoding="utf-8",
+            )
+            (prof_dir / "api_statistic.csv").write_text(
+                "Device_id,Level,API Name,Time(us),Count,Avg(us),Min(us),Max(us),Variance\n"
+                "host,acl,aclrtSynchronizeStream,350000.0,20,17500.0,1000.0,40000.0,10.0\n"
+                "host,acl,aclrtMemcpy,120000.0,40,3000.0,100.0,9000.0,5.0\n"
+                "host,acl,aclrtLaunchKernelWithHostArgs,20000.0,2000,10.0,2.0,30.0,1.0\n",
+                encoding="utf-8",
+            )
+            diag = prof_diag.diagnose_profile_artifact(prof_dir, top_k=5)
+            wall = diag["host_d2h_sync_wall"]
+            self.assertEqual(wall["attribution_verdict"], "TRUE_SYNC_OR_D2H_BARRIER")
+            self.assertAlmostEqual(wall["true_sync_barrier_ms"], 470.0, places=2)
+            self.assertFalse(wall["with_stack_inflation_warning"])
 
 
 class TestConfidencePrecheckAndReprofileTrigger(unittest.TestCase):

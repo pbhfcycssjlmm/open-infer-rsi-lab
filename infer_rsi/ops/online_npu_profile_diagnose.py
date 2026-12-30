@@ -59,6 +59,11 @@ SOURCE_KEYWORD_MAP: tuple[tuple[tuple[str, ...], str, str], ...] = (
         "vllm_ascend/worker/v2/sample/ (sampler.py, rejection_sampler.py)",
     ),
     (
+        ("maskedfill", "searchsorted", "qsa"),
+        "Enable Triton QSA metadata builder to eliminate per-step MaskedFill/SearchSorted AiCPU fallbacks.",
+        "vllm_ascend/ops/triton/qwen4_exp/qsa_meta.py (VLLM_ASCEND_QSA_META_TRITON=1)",
+    ),
+    (
         ("cast", "transdata", "nonzero", "where", "masked_select", "index", "gather", "scatter"),
         "Eliminate dynamic-shape AiCPU indexing/nonzero/cast ops by pre-allocating static index buffers.",
         "vllm_ascend/worker/v2/ (model_runner.py, input_batch.py, attn_metadata)",
@@ -153,6 +158,159 @@ def trigger_online_profile(
 
 
 _SYNC_KEYWORDS = ("event_wait", "model_wait", "notify_wait", "streamsync", "synchronize", "dtoh", "d2h", "memcpydtoh", "memcpy_d2h")
+
+
+def _find_sibling_artifact(target: Path, search_root: Path, filename: str) -> Path | None:
+    direct = target.parent / filename
+    if direct.is_file():
+        return direct
+    if search_root.is_dir():
+        found = sorted(search_root.rglob(filename), key=lambda x: x.stat().st_mtime)
+        if found:
+            return found[-1]
+    return None
+
+
+def _detect_with_stack_flag(target: Path, search_root: Path) -> bool | None:
+    candidates: list[Path] = []
+    for base in (target.parent, target.parent.parent, search_root if search_root.is_dir() else target.parent):
+        if base.is_dir():
+            candidates.extend(sorted(base.glob("profiler_info_*.json")))
+    for info_p in candidates:
+        try:
+            payload = json.loads(info_p.read_text(encoding="utf-8", errors="ignore"))
+            val = payload.get("config", {}).get("common_config", {}).get("with_stack")
+            if isinstance(val, bool):
+                return val
+        except Exception:
+            continue
+    return None
+
+
+def _load_step_trace_time_csv(csv_path: Path) -> dict[str, float] | None:
+    comp_us = 0.0
+    free_us = 0.0
+    comm_us = 0.0
+    stage_us = 0.0
+    seen = False
+    with csv_path.open("r", encoding="utf-8", errors="ignore") as f:
+        for r in csv.DictReader(f):
+            def _f(k: str) -> float:
+                try:
+                    return float((r.get(k) or "0").strip())
+                except Exception:
+                    return 0.0
+            c = _f("Computing")
+            fr = _f("Free")
+            cm = _f("Communication(Not Overlapped)")
+            st = _f("Stage")
+            if c > 0.0 or fr > 0.0 or st > 0.0:
+                seen = True
+                comp_us += c
+                free_us += fr
+                comm_us += cm
+                stage_us += st
+    if not seen:
+        return None
+    denom = max(1e-6, comp_us + free_us + comm_us)
+    return {
+        "computing_ms": round(comp_us / 1000.0, 3),
+        "free_ms": round(free_us / 1000.0, 3),
+        "comm_not_overlapped_ms": round(comm_us / 1000.0, 3),
+        "stage_ms": round(stage_us / 1000.0, 3),
+        "free_share_pct": round(100.0 * free_us / denom, 2),
+    }
+
+
+def _load_api_statistic_csv(csv_path: Path, *, top_k: int = 5) -> dict[str, Any]:
+    true_sync_rows: list[dict[str, Any]] = []
+    async_memcpy_rows: list[dict[str, Any]] = []
+    dispatch_rows: list[dict[str, Any]] = []
+    acl_launch_us = 0.0
+    node_launch_us = 0.0
+    tiling_ws_us = 0.0
+    other_acl_us = 0.0
+    total_acl_us = 0.0
+
+    with csv_path.open("r", encoding="utf-8", errors="ignore") as f:
+        for r in csv.DictReader(f):
+            level = (r.get("Level") or "").strip().lower()
+            api_name = (r.get("API Name") or r.get("Name") or "").strip()
+            if not api_name:
+                continue
+
+            def _f(k: str) -> float:
+                try:
+                    return float((r.get(k) or "0").strip())
+                except Exception:
+                    return 0.0
+
+            dur_us = _f("Time(us)")
+            count = int(round(_f("Count")))
+            avg_us = _f("Avg(us)")
+            max_us = _f("Max(us)")
+            if dur_us <= 0.0 and count <= 0:
+                continue
+
+            rec = {
+                "api_name": api_name,
+                "level": level or "acl",
+                "count": count,
+                "total_ms": round(dur_us / 1000.0, 3),
+                "avg_us": round(avg_us, 2),
+                "max_us": round(max_us, 2),
+                "_dur_us": dur_us,
+            }
+            low = api_name.lower()
+
+            if level == "node":
+                if "launch" in low:
+                    node_launch_us += dur_us
+                continue
+
+            total_acl_us += dur_us
+            is_true_sync = (
+                "aclrtSynchronize".lower() in low
+                or "streamsync" in low
+                or ("memcpy" in low and "async" not in low)
+                or "memcpydtoh" in low
+            )
+            is_async_memcpy = "memcpyasync" in low
+            if is_true_sync:
+                true_sync_rows.append(rec)
+            elif is_async_memcpy:
+                async_memcpy_rows.append(rec)
+            else:
+                dispatch_rows.append(rec)
+                if "launchkernel" in low or low == "launch":
+                    acl_launch_us += dur_us
+                elif "getworkspacesize" in low or low.endswith("_tiling"):
+                    tiling_ws_us += dur_us
+                else:
+                    other_acl_us += dur_us
+
+    def _top(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for it in sorted(items, key=lambda x: x["_dur_us"], reverse=True)[:top_k]:
+            out.append({k: v for k, v in it.items() if k != "_dur_us"})
+        return out
+
+    true_sync_us = sum(x["_dur_us"] for x in true_sync_rows)
+    async_memcpy_us = sum(x["_dur_us"] for x in async_memcpy_rows)
+    return {
+        "true_sync_barrier_ms": round(true_sync_us / 1000.0, 3),
+        "true_sync_apis": _top(true_sync_rows),
+        "async_memcpy_ms": round(async_memcpy_us / 1000.0, 3),
+        "async_memcpy_apis": _top(async_memcpy_rows),
+        "cann_host_dispatch": {
+            "total_acl_host_ms": round(total_acl_us / 1000.0, 3),
+            "acl_kernel_launch_ms": round(acl_launch_us / 1000.0, 3),
+            "node_launch_ms": round(node_launch_us / 1000.0, 3),
+            "tiling_and_workspace_ms": round(tiling_ws_us / 1000.0, 3),
+            "other_acl_host_ms": round(other_acl_us / 1000.0, 3),
+            "top_host_dispatch_apis": _top(dispatch_rows),
+        },
+    }
 
 
 def _load_rows_from_kernel_csv(csv_path: Path) -> list[dict[str, Any]]:
@@ -291,6 +449,65 @@ def diagnose_profile_artifact(path: str | Path, *, top_k: int = 5) -> dict[str, 
         for ot, d in sorted(sync_agg.items(), key=lambda kv: kv[1]["dur_us"], reverse=True)[:top_k]
     ]
 
+    api_stat_path = _find_sibling_artifact(target, p, "api_statistic.csv")
+    step_trace_path = _find_sibling_artifact(target, p, "step_trace_time.csv")
+    with_stack_flag = _detect_with_stack_flag(target, p)
+
+    step_trace_info = _load_step_trace_time_csv(step_trace_path) if step_trace_path is not None else None
+    if step_trace_info is not None:
+        npu_free_bubble_ms = step_trace_info["free_ms"]
+        npu_free_bubble_pct = step_trace_info["free_share_pct"]
+    else:
+        npu_free_bubble_ms = round(total_wait_us / 1000.0, 3)
+        npu_free_bubble_pct = round(100.0 * total_wait_us / max(1e-6, total_dur_us + total_wait_us), 2)
+
+    api_stat_info = _load_api_statistic_csv(api_stat_path, top_k=top_k) if api_stat_path is not None else None
+    kernel_sync_ms = round(sync_dur_us / 1000.0, 3)
+    if api_stat_info is not None:
+        true_sync_barrier_ms = round(api_stat_info["true_sync_barrier_ms"] + kernel_sync_ms, 3)
+        true_sync_apis = api_stat_info["true_sync_apis"]
+        async_memcpy_ms = api_stat_info["async_memcpy_ms"]
+        async_memcpy_apis = api_stat_info["async_memcpy_apis"]
+        cann_host_dispatch = api_stat_info["cann_host_dispatch"]
+        if npu_free_bubble_pct < 25.0 and true_sync_barrier_ms < max(50.0, 0.2 * (total_dur_us / 1000.0)):
+            attribution_verdict = "COMPUTE_BOUND_LOW_IDLE"
+            attribution_note = (
+                f"Low NPU Free bubble ({npu_free_bubble_pct:.2f}%, {npu_free_bubble_ms:.2f}ms) and low true sync "
+                f"({true_sync_barrier_ms:.2f}ms); bottleneck is device compute."
+            )
+        elif true_sync_barrier_ms >= max(50.0, 0.2 * max(1e-6, npu_free_bubble_ms)):
+            attribution_verdict = "TRUE_SYNC_OR_D2H_BARRIER"
+            attribution_note = (
+                f"Blocking host-NPU sync/D2H barriers ({true_sync_barrier_ms:.2f}ms) account for a significant share "
+                f"of NPU Free bubble ({npu_free_bubble_ms:.2f}ms)."
+            )
+        else:
+            attribution_verdict = "HOST_DISPATCH_AND_METADATA_IDLE_BUBBLE"
+            attribution_note = (
+                f"Wait Time / NPU Free ({npu_free_bubble_ms:.2f}ms, {npu_free_bubble_pct:.2f}%) is dominated by host "
+                f"eager dispatch/tiling/metadata overhead (CANN ACL host={cann_host_dispatch['total_acl_host_ms']:.2f}ms) "
+                f"rather than blocking aclrtSynchronize/MemcpyDtoH ({true_sync_barrier_ms:.2f}ms)."
+            )
+    else:
+        true_sync_barrier_ms = kernel_sync_ms
+        true_sync_apis = []
+        async_memcpy_ms = 0.0
+        async_memcpy_apis = []
+        cann_host_dispatch = None
+        attribution_verdict = "WAIT_TIME_ONLY_NO_API_STAT"
+        attribution_note = (
+            "api_statistic.csv not found; sync_and_wait_ms mixes kernel sync ops with NPU Wait Time (Free idle bubble)."
+        )
+
+    with_stack_inflation_warning = bool(
+        with_stack_flag is True
+        or (
+            api_stat_info is not None
+            and npu_free_bubble_pct >= 80.0
+            and true_sync_barrier_ms < 0.1 * max(1e-6, npu_free_bubble_ms)
+        )
+    )
+
     return {
         "ok": True,
         "artifact": str(target),
@@ -303,6 +520,21 @@ def diagnose_profile_artifact(path: str | Path, *, top_k: int = 5) -> dict[str, 
             "sync_and_wait_ms": d2h_wall_ms,
             "wall_share_pct": d2h_wall_pct,
             "sync_ops": sync_ops,
+            "npu_free_bubble_ms": npu_free_bubble_ms,
+            "npu_free_bubble_pct": npu_free_bubble_pct,
+            "true_sync_barrier_ms": true_sync_barrier_ms,
+            "true_sync_apis": true_sync_apis,
+            "async_memcpy_ms": async_memcpy_ms,
+            "async_memcpy_apis": async_memcpy_apis,
+            "cann_host_dispatch": cann_host_dispatch,
+            "api_statistic_found": api_stat_info is not None,
+            "api_statistic_artifact": str(api_stat_path) if api_stat_path is not None else None,
+            "step_trace_time_found": step_trace_info is not None,
+            "step_trace_time": step_trace_info,
+            "attribution_verdict": attribution_verdict,
+            "attribution_note": attribution_note,
+            "with_stack_enabled": with_stack_flag,
+            "with_stack_inflation_warning": with_stack_inflation_warning,
             "source_pointer": "vllm_ascend/worker/v2/model_runner.py (execute_model, sample_tokens, async_scheduling)",
         },
         "top_compute_hotspots": top_overall,
