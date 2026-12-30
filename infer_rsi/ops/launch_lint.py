@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""Official Registered Linter (`launch_lint`): static launch & proxy anti-pattern gate.
+
+Catches known silent SLA-killing or crashing combinations before any NPU boot:
+  1. `LINT_MISSING_DEV_MODE_FOR_RESET`: `/reset_prefix_cache` or `--reset-url` used without `VLLM_SERVER_DEV_MODE=1`.
+  2. `LINT_MBT_TOO_LARGE_A3`: `max-num-batched-tokens >= 32768` (causes A3 TTFT/throughput regression).
+  3. `LINT_PROXY_BACKLOG_TOO_SMALL`: `ThreadingHTTPServer`/`HTTPServer` without `request_queue_size >= 128`.
+  4. `LINT_PROXY_BLOCKING_SSE_READ`: blocking `read(8192)` / `read(4096)` used in HTTP proxy forwarding instead of `read1(...)`.
+  5. `LINT_DISABLE_PREFIX_CACHING`: `--disable-prefix-caching` / `--no-enable-prefix-caching` / `enable_prefix_caching=False`.
+  6. `LINT_TASK_QUEUE_ACLGRAPH_CONFLICT`: `TASK_QUEUE_ENABLE=2` combined with ACLGraph (missing `--enforce-eager`).
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+MIN_PROXY_BACKLOG = 128
+MAX_SAFE_MBT_A3 = 32768
+
+
+@dataclass(frozen=True)
+class LintFinding:
+    rule_id: str
+    severity: str
+    source: str
+    message: str
+    remediation: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _strip_comments(text: str, *, strip_docstrings: bool = False) -> str:
+    body = text
+    if strip_docstrings:
+        body = re.sub(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'', "", body)
+    lines: list[str] = []
+    for raw in body.splitlines():
+        s = raw.strip()
+        if s.startswith("#"):
+            continue
+        lines.append(raw)
+    return "\n".join(lines)
+
+
+def lint_launch_text(text: str, *, source: str = "<inline>") -> list[LintFinding]:
+    """Run static launch command / shell script lint rules against raw text."""
+    findings: list[LintFinding] = []
+    clean = _strip_comments(text)
+
+    # Rule 1: /reset_prefix_cache or --reset-url requires VLLM_SERVER_DEV_MODE=1
+    uses_reset = bool(re.search(r"(/reset_prefix_cache|--reset-url\b|--reset-urls\b)", clean))
+    has_dev_mode = bool(re.search(r"\bVLLM_SERVER_DEV_MODE\s*=\s*['\"]?1['\"]?\b", clean))
+    if uses_reset and not has_dev_mode:
+        findings.append(LintFinding(
+            rule_id="LINT_MISSING_DEV_MODE_FOR_RESET",
+            severity="error",
+            source=source,
+            message="APC reset (`/reset_prefix_cache` or `--reset-url`) enabled without `VLLM_SERVER_DEV_MODE=1`.",
+            remediation="Export `VLLM_SERVER_DEV_MODE=1` on every vLLM serve process so `/reset_prefix_cache` returns HTTP 200 instead of 404.",
+        ))
+
+    # Rule 2: max-num-batched-tokens >= 32768 degrades A3 performance
+    for m in re.finditer(r"(?:--max[-_]num[-_]batched[-_]tokens|max_num_batched_tokens)\s*[=\s]\s*(\d+)", clean):
+        val = int(m.group(1))
+        if val >= MAX_SAFE_MBT_A3:
+            findings.append(LintFinding(
+                rule_id="LINT_MBT_TOO_LARGE_A3",
+                severity="error",
+                source=source,
+                message=f"max-num-batched-tokens={val} (>= {MAX_SAFE_MBT_A3}) causes severe A3 TTFT/throughput degradation.",
+                remediation="Cap `--max-num-batched-tokens` below 32768 (e.g. 16384 or 8192) on Atlas A3.",
+            ))
+
+    # Rule 4: --disable-prefix-caching collapses shared-prefix SLA
+    if re.search(
+        r"(--disable-prefix-caching\b|--no-enable-prefix-caching\b|enable_prefix_caching\s*[:=]\s*False\b)",
+        clean,
+    ):
+        findings.append(LintFinding(
+            rule_id="LINT_DISABLE_PREFIX_CACHING",
+            severity="error",
+            source=source,
+            message="Prefix caching is explicitly disabled (`--disable-prefix-caching`), which collapses shared-prefix RAG/Code-Agent SLA.",
+            remediation="Remove `--disable-prefix-caching` and keep Automatic Prefix Caching (APC) enabled.",
+        ))
+
+    # Rule 5: TASK_QUEUE_ENABLE=2 conflicts with ACLGraph (when --enforce-eager is not set)
+    has_tq2 = bool(re.search(r"\bTASK_QUEUE_ENABLE\s*=\s*['\"]?2['\"]?\b", clean))
+    has_eager = bool(re.search(r"--enforce-eager\b|enforce_eager\s*[:=]\s*True\b", clean))
+    if has_tq2 and not has_eager:
+        findings.append(LintFinding(
+            rule_id="LINT_TASK_QUEUE_ACLGRAPH_CONFLICT",
+            severity="error",
+            source=source,
+            message="`TASK_QUEUE_ENABLE=2` conflicts with ACLGraph capture/replay (non-eager execution).",
+            remediation="Use `TASK_QUEUE_ENABLE=1` (or unset) with ACLGraph, or add `--enforce-eager` only for debug runs.",
+        ))
+
+    return findings
+
+
+def lint_proxy_text(text: str, *, source: str = "<proxy>") -> list[LintFinding]:
+    """Run static HTTP proxy anti-pattern rules (backlog & blocking SSE read)."""
+    findings: list[LintFinding] = []
+    clean = _strip_comments(text, strip_docstrings=True)
+
+    # Rule 3a: ThreadingHTTPServer / HTTPServer backlog check
+    uses_http_server = bool(re.search(r"\b(ThreadingHTTPServer|HTTPServer)\b", clean))
+    if uses_http_server:
+        q_matches = list(re.finditer(r"\brequest_queue_size\s*=\s*([A-Za-z_][A-Za-z0-9_]*|\d+)", clean))
+        if not q_matches:
+            findings.append(LintFinding(
+                rule_id="LINT_PROXY_BACKLOG_TOO_SMALL",
+                severity="error",
+                source=source,
+                message="HTTP server inherits stdlib default `request_queue_size = 5` (< 128), causing SYN drops at high concurrency.",
+                remediation="Set `request_queue_size = 1024` (at least 128) on the `ThreadingHTTPServer` subclass.",
+            ))
+        else:
+            for qm in q_matches:
+                raw_val = qm.group(1)
+                if raw_val.isdigit() and int(raw_val) < MIN_PROXY_BACKLOG:
+                    findings.append(LintFinding(
+                        rule_id="LINT_PROXY_BACKLOG_TOO_SMALL",
+                        severity="error",
+                        source=source,
+                        message=f"Proxy `request_queue_size = {raw_val}` (< {MIN_PROXY_BACKLOG}) risks SYN drops under burst load.",
+                        remediation="Increase `request_queue_size` to at least 128 (recommended 1024).",
+                    ))
+
+    # Rule 3b: Blocking resp.read(8192) / resp.read(4096) in streaming SSE forwarding
+    if re.search(r"\bresp\.read\(\s*(?:8192|4096|16384|32768)\s*\)", clean):
+        findings.append(LintFinding(
+            rule_id="LINT_PROXY_BLOCKING_SSE_READ",
+            severity="error",
+            source=source,
+            message="Proxy uses blocking `resp.read(N)` which buffers SSE tokens until full chunk/EOF and inflates TTFT.",
+            remediation="Replace `resp.read(N)` with non-blocking `resp.read1(4096)` and immediately `wfile.flush()` per chunk.",
+        ))
+
+    return findings
+
+
+def lint_all(
+    *,
+    cmd: str = "",
+    scripts: list[str | Path] | None = None,
+    proxy_files: list[str | Path] | None = None,
+) -> dict[str, Any]:
+    """Run all launch & proxy lint checks and return a structured report."""
+    findings: list[LintFinding] = []
+    if cmd.strip():
+        findings.extend(lint_launch_text(cmd, source="<cmd>"))
+        findings.extend(lint_proxy_text(cmd, source="<cmd>"))
+    for sp in scripts or ():
+        p = Path(sp)
+        text = p.read_text(encoding="utf-8", errors="replace")
+        findings.extend(lint_launch_text(text, source=str(p)))
+        if p.suffix == ".py":
+            findings.extend(lint_proxy_text(text, source=str(p)))
+    for pp in proxy_files or ():
+        p = Path(pp)
+        text = p.read_text(encoding="utf-8", errors="replace")
+        findings.extend(lint_proxy_text(text, source=str(p)))
+    errors = [f for f in findings if f.severity == "error"]
+    warnings = [f for f in findings if f.severity != "error"]
+    return {
+        "ok": len(errors) == 0,
+        "verdict": "LAUNCH_LINT_OK" if not errors else "LAUNCH_LINT_BLOCKED",
+        "error_count": len(errors),
+        "warning_count": len(warnings),
+        "findings": [f.to_dict() for f in findings],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Static linter for vLLM/Ascend launch scripts and HTTP proxies.")
+    ap.add_argument("--cmd", default="", help="Inline launch command string to lint")
+    ap.add_argument("--script", action="append", default=[], help="Launch shell/Python script file path (repeatable)")
+    ap.add_argument("--proxy-file", action="append", default=[], help="Proxy Python/config file path (repeatable)")
+    ap.add_argument("--json", action="store_true", help="Emit structured JSON report")
+    args = ap.parse_args(argv)
+
+    if not args.cmd and not args.script and not args.proxy_file:
+        ap.error("Specify at least one of --cmd, --script, or --proxy-file")
+
+    report = lint_all(cmd=args.cmd, scripts=args.script, proxy_files=args.proxy_file)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(f"[{report['verdict']}] errors={report['error_count']} warnings={report['warning_count']}")
+        for f in report["findings"]:
+            print(f"  - [{f['severity'].upper()}] {f['rule_id']} ({f['source']}): {f['message']}")
+            print(f"    Fix: {f['remediation']}")
+    return 0 if report["ok"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

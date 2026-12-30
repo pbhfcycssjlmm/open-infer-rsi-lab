@@ -384,6 +384,37 @@
         "json"
       ],
       "sunset_condition": "Active CC-Bench v2.1 anti-gaming submission auditor enforcing 6 hard gates (provenance, sample floor, cluster consistency, APC reset/MM warmup, strict enable_thinking/MME linkage, and contest time window)."
+    },
+    "starter_rr_proxy": {
+      "path": "infer_rsi/ops/starter_rr_proxy.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.starter_rr_proxy",
+      "category": "ops_serving",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "host",
+        "port",
+        "backends",
+        "backend_base_port",
+        "num_backends",
+        "backlog",
+        "timeout"
+      ],
+      "sunset_condition": "Active stdlib N-replica Round-Robin HTTP proxy with 1024 listen backlog, non-blocking read1 SSE streaming, and JSON-body /reset_prefix_cache fanout."
+    },
+    "launch_lint": {
+      "path": "infer_rsi/ops/launch_lint.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.launch_lint",
+      "category": "ops_safety",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "cmd",
+        "script",
+        "proxy_file",
+        "json"
+      ],
+      "sunset_condition": "Active static pre-boot linter blocking known bad vLLM/Ascend launch and proxy combinations before NPU allocation."
     }
   }
 }

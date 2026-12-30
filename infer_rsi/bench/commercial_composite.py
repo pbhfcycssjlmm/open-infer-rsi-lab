@@ -34,6 +34,7 @@ import struct
 import threading
 import time
 from typing import Any, Callable
+import urllib.error
 import urllib.request
 import zlib
 
@@ -403,18 +404,56 @@ def aggregate_cluster_power_w(
     }
 
 
+def _is_reset_response_ok(status: int, raw_body: bytes) -> tuple[bool, str]:
+    """Validate `/reset_prefix_cache` HTTP status and optional JSON ok/failed fields."""
+    if status != 200:
+        return False, f"http_{status}"
+    text = raw_body.decode("utf-8", errors="replace").strip()
+    if not text:
+        return True, ""
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        return True, ""
+    if isinstance(parsed, dict):
+        if "ok" in parsed and not bool(parsed["ok"]):
+            return False, f"json_ok_false:{text[:120]}"
+        if "failed" in parsed:
+            fv = parsed["failed"]
+            if (isinstance(fv, int) and fv > 0) or (isinstance(fv, list) and len(fv) > 0):
+                return False, f"json_failed:{fv}"
+    return True, ""
+
+
+def reset_prefix_cache_detailed(base_urls: list[str], timeout_s: float = 15.0) -> dict[str, dict[str, Any]]:
+    """Reset vLLM prefix cache on every endpoint, strictly verifying HTTP 200 + JSON payload."""
+    details: dict[str, dict[str, Any]] = {}
+    for url in base_urls:
+        clean = url.rstrip("/")
+        ep = clean if clean.endswith("/reset_prefix_cache") else f"{clean}/reset_prefix_cache"
+        try:
+            req = urllib.request.Request(
+                ep,
+                data=b"{}",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                status = int(getattr(resp, "status", 200))
+                raw_body = resp.read(2048)
+                ok, reason = _is_reset_response_ok(status, raw_body)
+                details[url] = {"ok": ok, "status": status, "error": reason}
+        except urllib.error.HTTPError as exc:
+            details[url] = {"ok": False, "status": int(exc.code), "error": f"http_{exc.code}"}
+        except Exception as exc:
+            details[url] = {"ok": False, "status": 0, "error": str(exc)[:160]}
+    return details
+
+
 def reset_prefix_cache(base_urls: list[str], timeout_s: float = 15.0) -> dict[str, bool]:
     """Reset vLLM prefix cache on every engine endpoint between multi-arm A/B runs."""
-    results: dict[str, bool] = {}
-    for url in base_urls:
-        ep = f"{url.rstrip('/')}/reset_prefix_cache"
-        try:
-            req = urllib.request.Request(ep, data=b"{}", method="POST", headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                results[url] = 200 <= getattr(resp, "status", 200) < 300
-        except Exception:
-            results[url] = False
-    return results
+    details = reset_prefix_cache_detailed(base_urls, timeout_s=timeout_s)
+    return {url: bool(info["ok"]) for url, info in details.items()}
 
 
 def _build_chat_payload(

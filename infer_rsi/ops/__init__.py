@@ -47,6 +47,12 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "save_catalog",
         "upsert_image_record",
     ),
+    "infer_rsi.ops.launch_lint": (
+        "LintFinding",
+        "lint_all",
+        "lint_launch_text",
+        "lint_proxy_text",
+    ),
     "infer_rsi.ops.nextgen_probe": (
         "NextGenProbeReport",
         "SubstrateSignal",
@@ -73,6 +79,13 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "load_script_registry",
         "verify_registered_script",
         "verify_run_spec",
+    ),
+    "infer_rsi.ops.starter_rr_proxy": (
+        "DEFAULT_REQUEST_QUEUE_SIZE",
+        "RRProxyHandler",
+        "RRProxyServer",
+        "parse_backends",
+        "probe_backend",
     ),
     "infer_rsi.ops.static_kernel_artifact": (
         "pack_static_kernel_artifact",

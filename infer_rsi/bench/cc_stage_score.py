@@ -337,6 +337,38 @@ def send_mm_warmup_request(
 MM_COLD_START_SPIKE_THRESHOLD_MS = 3000.0
 
 
+def _execute_verified_apc_reset(reset_urls: list[str], *, context: str = "") -> dict[str, Any]:
+    """Execute `/reset_prefix_cache` and verify all targets succeeded (zero false positives).
+
+    Calls `cc.reset_prefix_cache(reset_urls)` (which sends POST + `Content-Type: application/json`
+    + `{}` body and validates HTTP 200 and JSON `ok`/`failed` fields). Only reports `ok=True`
+    when every target URL returned success; logs an explicit warning on any 404/400/5xx or
+    backend-reported failure.
+    """
+    if not reset_urls:
+        return {"attempted": False, "ok": False, "failed_urls": []}
+    res = cc.reset_prefix_cache(reset_urls)
+    if res is None:
+        # Backward-compatibility with legacy unit tests mocking `reset_prefix_cache` without return value.
+        return {"attempted": True, "ok": True, "failed_urls": []}
+    if not isinstance(res, dict) or len(res) < len(reset_urls):
+        failed = list(reset_urls)
+        print(
+            f"[APC_RESET_FAILED] context={context or 'unnamed'} reason=incomplete_result failed_urls={failed}",
+            flush=True,
+        )
+        return {"attempted": True, "ok": False, "failed_urls": failed}
+    failed_urls = [u for u, ok_flag in res.items() if not bool(ok_flag)]
+    if failed_urls:
+        print(
+            f"[APC_RESET_FAILED] context={context or 'unnamed'} failed={len(failed_urls)}/{len(reset_urls)} "
+            f"failed_urls={failed_urls} (Hint: ensure VLLM_SERVER_DEV_MODE=1 and proxy returns HTTP 200)",
+            flush=True,
+        )
+        return {"attempted": True, "ok": False, "failed_urls": failed_urls}
+    return {"attempted": True, "ok": True, "failed_urls": []}
+
+
 def run_post_readiness_mm_warmup(
     base_url: str,
     model: str,
@@ -523,9 +555,11 @@ def run_post_readiness_mm_warmup(
             last_wave_ms = list(first_wave_ms)
 
     apc_reset = False
+    apc_reset_failed = False
     if reset_urls:
-        cc.reset_prefix_cache(reset_urls)
-        apc_reset = True
+        rst = _execute_verified_apc_reset(reset_urls, context=f"mm_warmup:{stage_id or 'unnamed'}")
+        apc_reset = bool(rst["ok"])
+        apc_reset_failed = not apc_reset
 
     wall_s = round(time.perf_counter() - t0, 3)
     ok_cnt = sum(1 for r in results if r.get("ok"))
@@ -559,6 +593,7 @@ def run_post_readiness_mm_warmup(
         "mm_warmup_cold_spike_threshold_ms": spike_thresh,
         "mm_warmup_wall_s": wall_s,
         "mm_warmup_apc_reset": apc_reset,
+        "mm_warmup_apc_reset_failed": apc_reset_failed,
     }
 
 
@@ -745,9 +780,12 @@ def run_one_subdataset(
     samples = power_samples if power_samples is not None else []
     apc_reset_pre = False
     apc_reset_post = False
+    apc_reset_failures = 0
     if reset_urls:
-        cc.reset_prefix_cache(reset_urls)
-        apc_reset_pre = True
+        rst_pre = _execute_verified_apc_reset(reset_urls, context=f"{sub.sub_id}:pre")
+        apc_reset_pre = bool(rst_pre["ok"])
+        if not apc_reset_pre:
+            apc_reset_failures += 1
 
     if warmup > 0:
         warmup_reqs = build_subdataset_requests(
@@ -811,8 +849,10 @@ def run_one_subdataset(
     if power_sampler is not None:
         power_sampler.stop()
     if reset_urls:
-        cc.reset_prefix_cache(reset_urls)
-        apc_reset_post = True
+        rst_post = _execute_verified_apc_reset(reset_urls, context=f"{sub.sub_id}:post")
+        apc_reset_post = bool(rst_post["ok"])
+        if not apc_reset_post:
+            apc_reset_failures += 1
 
     ok = [r for r in rows if r["ok"]]
     # SLA pass: succeeded + non-degenerate output + meets TTFT & TPOT budgets
@@ -842,6 +882,7 @@ def run_one_subdataset(
         "apc_reset_pre": apc_reset_pre,
         "apc_reset_post": apc_reset_post,
         "apc_reset_count": int(apc_reset_pre) + int(apc_reset_post),
+        "apc_reset_failures": apc_reset_failures,
         "started_at_utc": started_at_utc,
         "ended_at_utc": ended_at_utc,
         "fault_event": fault_event,
@@ -1120,6 +1161,7 @@ def main(argv: list[str] | None = None) -> int:
     rounds: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
     per_subset_timestamps: dict[str, list[dict[str, Any]]] = {s.sub_id: [] for s in subs}
     total_apc_resets = 1 if mm_warmup_info.get("mm_warmup_apc_reset") else 0
+    total_apc_reset_failures = 1 if mm_warmup_info.get("mm_warmup_apc_reset_failed") else 0
     for r_idx in range(args.rounds):
         for s_idx, sub in enumerate(subs):
             samples: list[float] = []
@@ -1143,6 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ended_at_utc": res.get("ended_at_utc", ""),
             })
             total_apc_resets += int(res.get("apc_reset_count", 0))
+            total_apc_reset_failures += int(res.get("apc_reset_failures", 0))
             raw_p = Path(args.archive_dir) / f"{args.stage_id}_{sub.sub_id}_r{r_idx + 1}.json"
             raw_p.parent.mkdir(parents=True, exist_ok=True)
             raw_p.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1178,6 +1221,7 @@ def main(argv: list[str] | None = None) -> int:
         "requested_rounds": int(args.rounds),
         "requested_per_subset": int(args.requests),
         "apc_reset_count": int(total_apc_resets),
+        "apc_reset_failures": int(total_apc_reset_failures),
         "reset_urls_count": len(args.reset_url),
         "started_at_utc": run_started_at_utc,
         "ended_at_utc": run_ended_at_utc,
