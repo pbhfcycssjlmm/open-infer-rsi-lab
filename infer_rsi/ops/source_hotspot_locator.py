@@ -462,7 +462,15 @@ def _format_human_summary(report: dict[str, Any]) -> str:
 
 def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Python AST source hotspot locator for NPU/GPU operators and subsystems.")
-    ap.add_argument("--source-root", action="append", required=True, help="Source directory (repeatable or comma-separated)")
+    ap.add_argument("positional_roots", nargs="*", help="Optional positional source directories (alias for --source-root)")
+    ap.add_argument(
+        "--source-root",
+        "--root",
+        dest="source_root",
+        action="append",
+        default=[],
+        help="Source directory (repeatable or comma-separated; alias: --root)",
+    )
     ap.add_argument("--op", action="append", default=[], help="Operator name to locate (repeatable, e.g. ArgSort, MoeTokenUnpermute)")
     ap.add_argument("--subsystem", default="", choices=("",) + VALID_SUBSYSTEMS, help="Optional serving subsystem filter/boost")
     ap.add_argument("--top-k", type=int, default=10, help="Maximum hotspots to return (default 10)")
@@ -470,11 +478,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     roots: list[str] = []
-    for item in args.source_root:
+    for item in list(args.source_root or []) + list(args.positional_roots or []):
         for part in item.split(","):
             p = part.strip()
             if p:
                 roots.append(p)
+    if not roots:
+        ap.error("Specify at least one source directory via --source-root/--root or positional path")
     if not args.op and not args.subsystem:
         ap.error("Specify at least one of --op or --subsystem")
 

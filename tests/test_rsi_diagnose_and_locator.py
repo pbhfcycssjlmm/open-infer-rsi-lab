@@ -355,6 +355,23 @@ class TestOverlaySyntaxAndRollback(unittest.TestCase):
             self.assertFalse((ovl_dir / "extra_opt.py").exists())
             self.assertTrue(verify_python_syntax([ovl_dir])["ok"])
 
+    def test_source_hotspot_locator_accepts_root_alias_and_positional(self) -> None:
+        from infer_rsi.ops.source_hotspot_locator import main as locator_main
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "pkg"
+            src.mkdir()
+            (src / "sample.py").write_text("def run_arg_sort(x):\n    return x\n", encoding="utf-8")
+            for argv in (
+                ["--root", str(src), "--op", "ArgSort", "--json"],
+                [str(src), "--op", "ArgSort", "--json"],
+            ):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = locator_main(argv)
+                self.assertEqual(rc, 0)
+                data = json.loads(buf.getvalue())
+                self.assertGreaterEqual(data["total_matches"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
