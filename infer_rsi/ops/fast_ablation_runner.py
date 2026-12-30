@@ -24,7 +24,25 @@ from pathlib import Path
 import statistics
 from typing import Any, Mapping, Sequence
 
-from infer_rsi.ops.prefill_capacity_model import steady_state_gate
+try:
+    from infer_rsi.ops.prefill_capacity_model import steady_state_gate
+except ImportError:
+    def steady_state_gate(rounds: Sequence[float], tol: float = 0.02) -> dict[str, Any]:
+        """Standalone fallback: discard round 1; find first consecutive pair within ``tol``."""
+        vals = [float(x) for x in rounds]
+        if len(vals) < 3:
+            return {"ok": False, "reason": "need >=3 rounds (1 discard + 2 to compare)"}
+        for i in range(2, len(vals)):
+            a, b = vals[i - 1], vals[i]
+            if a > 0 and abs(b - a) / a <= tol:
+                return {
+                    "ok": True,
+                    "steady_from_round": i + 1,
+                    "steady_value": round(b, 1),
+                    "first_round_penalty_x": round(vals[-1] / vals[0], 3) if vals[0] > 0 else None,
+                    "rounds_used": vals,
+                }
+        return {"ok": False, "reason": f"no two consecutive rounds within {tol:.0%}"}
 
 DEFAULT_CACHE_ROOT = "/tmp/infer_rsi_compile_cache"
 DEFAULT_LEDGER_PATH = "experiments.jsonl"
