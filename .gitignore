@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+router/target/
+intel_sources/mirrors/
+workspace_profile.json
+.local_private/
+*.log

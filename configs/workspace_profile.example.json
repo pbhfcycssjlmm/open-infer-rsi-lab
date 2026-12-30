@@ -1,0 +1,17 @@
+{
+  "hardware_name": "Ascend Atlas A3 (910C)",
+  "accelerator_vendor": "ascend",
+  "num_cards": 8,
+  "model_name": "Qwen4-35B-A3B",
+  "branch_name": "a3/qwen4-35b-a3b",
+  "scenario": "multi_turn_agent",
+  "tpot_sla_ms": 30.0,
+  "enable_thinking": false,
+  "enable_function_calling": true,
+  "enable_multimodal": false,
+  "max_model_len": 65536,
+  "is_reference_qwen4_a3": true,
+  "intel_sources_path": "knowledge/intel_sources.json",
+  "open_op_wiki_path": "../open-op-wiki",
+  "campaign_ledger_path": "campaign_ledger.jsonl"
+}
