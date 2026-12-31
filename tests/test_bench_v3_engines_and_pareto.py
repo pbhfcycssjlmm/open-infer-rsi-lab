@@ -259,6 +259,113 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
             self.assertTrue(long_specs[1].prompt.startswith("UNIQUE-DOC-BETA"))
             self.assertGreaterEqual(long_specs[0].max_tokens, 300)
 
+    def _write_two_nhtsa_dossiers(self, path: Path) -> None:
+        def _mk_doc(case_num: int, base_id: int) -> str:
+            parts = [
+                f"CASE-FILE-20261231-{case_num:04d} (LeadRecord#{base_id:04d}) | Automotive Field Safety & Failure Dossier:\n"
+            ]
+            for k in range(6):
+                if k % 2 == 0:
+                    parts.append(
+                        f"[RECALL 23V{base_id + k:03d}000 | FORD F-150 2023 | Component: MODULE-{base_id + k}]\n"
+                        f"Summary: Recall detail #{base_id + k}.\nConsequence: Safety risk.\nRemedy: OTA update."
+                    )
+                else:
+                    parts.append(
+                        f"[ODI {11500000 + base_id + k} | Date: 2023-0{(k % 9) + 1}-10 | Component: ADAS-{base_id + k} | crash=False, fire=False]\n"
+                        f"Owner complaint detail #{base_id + k}."
+                    )
+            parts.append("\nTask: Summarize the top 3 recurring safety failure modes strictly in this dossier.")
+            return "\n\n".join(parts)
+
+        rows = [
+            {"case_id": "nhtsa-cold-0000", "prompt": _mk_doc(0, 100), "max_tokens": 512},
+            {"case_id": "nhtsa-cold-0001", "prompt": _mk_doc(1, 200), "max_tokens": 512},
+        ]
+        path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    def test_cold_longctx_hol_zero_salt_permutation_short_cmd_and_seeds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "cold_nhtsa.jsonl"
+            self._write_two_nhtsa_dossiers(p)
+
+            specs_a = build_real_scenario_specs("cold_longctx_hol", count=20, seed=101, dataset_path=p)
+            long_a = [s for s in specs_a if s.request_tier == "cold_long_upload"]
+            short_a = [s for s in specs_a if s.request_tier == "short_cmd"]
+
+            # (a) 2 NHTSA dossiers wrapped across count=20 -> 5/5 unique byte-0 openings & authentic lead paragraphs.
+            self.assertEqual(len(long_a), 5)
+            heads_a = {s.prompt[:80] for s in long_a}
+            self.assertEqual(len(heads_a), 5)
+            first_bodies_a = [s.prompt.split("\n\n")[1] for s in long_a]
+            self.assertEqual(len(set(first_bodies_a)), 5)
+            for s in long_a:
+                self.assertIn("Automotive Field Safety & Failure Dossier:", s.prompt.split("\n\n")[0])
+                self.assertTrue(s.prompt.split("\n\n")[1].startswith(("[RECALL ", "[ODI ")))
+
+            # (b) Short cockpit commands enforce concise JSON prompt & max_tokens >= 256.
+            self.assertEqual(len(short_a), 15)
+            for s in short_a:
+                self.assertGreaterEqual(s.max_tokens, 256)
+                self.assertIn("只输出合法 JSON 车控指令，不要解释", s.prompt)
+
+            # (c) Different seeds yield different byte-0 openings and paragraph orders.
+            specs_b = build_real_scenario_specs("cold_longctx_hol", count=20, seed=1110, dataset_path=p)
+            long_b = [s for s in specs_b if s.request_tier == "cold_long_upload"]
+            self.assertNotEqual([s.prompt[:80] for s in long_a], [s.prompt[:80] for s in long_b])
+            self.assertNotEqual(
+                [s.prompt.split("\n\n")[1] for s in long_a],
+                [s.prompt.split("\n\n")[1] for s in long_b],
+            )
+
+    def test_pareto_sweeper_uses_incrementing_seeds_for_cold_longctx_hol(self) -> None:
+        from unittest.mock import patch
+        from infer_rsi.bench import pareto_sweeper
+
+        with tempfile.TemporaryDirectory() as td:
+            ds = Path(td) / "cold_nhtsa.jsonl"
+            out_json = Path(td) / "frontier.json"
+            self._write_two_nhtsa_dossiers(ds)
+
+            seen_seeds: list[int] = []
+            seen_first_long_heads: list[str] = []
+
+            def fake_exec(engine, url, model, run_specs, **kw):
+                seen_seeds.append(int(kw["seed"]))
+                longs = [s for s in run_specs if s.request_tier == "cold_long_upload"]
+                seen_first_long_heads.append(longs[0].prompt[:80])
+                qps = float(kw["arrival_rate_qps"])
+                sla = 0.96 if qps <= 2.0 else 0.50
+                return {
+                    "total_requests": len(run_specs),
+                    "errors": 0,
+                    "sla_pass_rate": sla,
+                    "effective_goodput_qps": round(qps * sla, 3),
+                    "max_active_users": 4,
+                    "output_tok_s": 100.0,
+                }
+
+            with patch.object(pareto_sweeper, "execute_with_engine", side_effect=fake_exec):
+                rc = pareto_sweeper._main_impl([
+                    "--url", "http://127.0.0.1:8000",
+                    "--scenario", "cold_longctx_hol",
+                    "--hw-profile", "atlas_a3_910c_16die",
+                    "--num-dies", "16",
+                    "--count", "12",
+                    "--qps-low", "1.0",
+                    "--qps-high", "4.0",
+                    "--max-steps", "4",
+                    "--no-probe-overload",
+                    "--power-source", "none",
+                    "--dataset-path", str(ds),
+                    "--seed", "5000",
+                    "--out", str(out_json),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertGreaterEqual(len(seen_seeds), 3)
+            self.assertEqual(seen_seeds, [5000 + i * 1009 for i in range(len(seen_seeds))])
+            self.assertEqual(len(set(seen_first_long_heads)), len(seen_first_long_heads))
+
 
 if __name__ == "__main__":
     unittest.main()

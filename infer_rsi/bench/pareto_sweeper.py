@@ -193,24 +193,39 @@ def _main_impl(argv: list[str] | None = None) -> int:
     reset_urls = [u.strip() for item in args.reset_url for u in str(item).split(",") if u.strip()]
     total_reset_ok = 0
     total_reset_fail = 0
+    probe_idx = 0
     t_start = datetime.now(timezone.utc).isoformat()
 
-    def _specs_for_qps(qps: float) -> tuple[list[BenchRequestSpec], dict[int, BenchRequestSpec]]:
+    def _specs_for_qps(qps: float, *, current_probe_idx: int) -> tuple[list[BenchRequestSpec], dict[int, BenchRequestSpec], int]:
         needed = min(5000, max(int(args.count), int(math.ceil(qps * (args.warmup_s + args.steady_s) * 1.15))))
+        if args.scenario == "cold_longctx_hol":
+            # Rebuild with a strictly incrementing per-probe seed so P-side KV blocks
+            # cannot leak across probe points or wrap within a high-QPS window.
+            probe_seed = int(args.seed) + current_probe_idx * 1009
+            fresh = build_real_scenario_specs(
+                args.scenario,
+                count=needed,
+                seed=probe_seed,
+                dataset_path=args.dataset_path or None,
+                vision_dataset_dir=args.vision_dataset_dir or None,
+            )
+            return fresh, {s.req_id: s for s in fresh}, probe_seed
         if needed <= len(specs):
-            return specs, specs_by_id
+            return specs, specs_by_id, int(args.seed)
         from dataclasses import replace
         expanded = [replace(specs[i % len(specs)], req_id=i) for i in range(needed)]
-        return expanded, {s.req_id: s for s in expanded}
+        return expanded, {s.req_id: s for s in expanded}, int(args.seed)
 
     def _eval_at_qps(qps: float) -> dict[str, Any]:
-        nonlocal total_reset_ok, total_reset_fail
+        nonlocal total_reset_ok, total_reset_fail, probe_idx
+        current_probe = probe_idx
+        probe_idx += 1
         r_ok, r_fail = _reset_apc_strict(reset_urls)
         total_reset_ok += r_ok
         total_reset_fail += r_fail
         if r_fail > 0:
             raise SystemExit(f"[PARETO_APC_RESET_FAILED] qps={qps} apc_reset_failures={r_fail}")
-        run_specs, run_by_id = _specs_for_qps(qps)
+        run_specs, run_by_id, run_seed = _specs_for_qps(qps, current_probe_idx=current_probe)
         sampler = DevicePowerSampler(args.power_source, dev_ids=dev_ids)
         sampler.start()
         res = execute_with_engine(
@@ -226,7 +241,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
             max_concurrency=args.max_concurrency,
             warmup_s=args.warmup_s,
             steady_s=args.steady_s,
-            seed=args.seed,
+            seed=run_seed,
         )
         pwr = sampler.stop_summary()
         avg_w = float(pwr.get("avg_w") or 0.0)

@@ -67,6 +67,52 @@ _MANUAL_CHAPTERS: tuple[str, ...] = (
 _FC_SYSTEM_PROMPT_CACHE: str | None = None
 _RAG_MANUAL_CACHE: str | None = None
 _TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
+_CASE_FILE_HDR_RE = re.compile(r"^CASE-FILE-[^\s]+(?:\s+\(LeadRecord#[^)]+\))?")
+_LEAD_RECORD_RE = re.compile(r"^\[(RECALL|ODI)\s+([^\|\]]+)")
+
+
+def _permute_cold_dossier(
+    doc: str,
+    *,
+    rng: random.Random,
+    seed: int,
+    long_idx: int,
+    wrapped: bool,
+    seen_leads: set[str],
+) -> str:
+    """Deterministically permute authentic NHTSA paragraphs with zero artificial salt."""
+    blocks = [blk.strip() for blk in doc.split("\n\n") if blk.strip()]
+    if len(blocks) < 3:
+        if not wrapped:
+            return doc
+        return f"CASE-FILE-{seed}-{long_idx:04d} | {doc}"
+
+    header = blocks[0]
+    body = list(blocks[1:-1])
+    tail_task = blocks[-1]
+
+    if len(body) > 1:
+        rng.shuffle(body)
+        if body[0][:80] in seen_leads:
+            for k in range(1, len(body)):
+                if body[k][:80] not in seen_leads:
+                    body[0], body[k] = body[k], body[0]
+                    break
+    if body:
+        seen_leads.add(body[0][:80])
+
+    lead_match = _LEAD_RECORD_RE.match(body[0]) if body else None
+    if lead_match:
+        lead_tag = f"{lead_match.group(1)}-{lead_match.group(2).strip()}"
+    else:
+        lead_tag = f"SEG{long_idx:04d}"
+
+    new_prefix = f"CASE-FILE-{seed}-{long_idx:04d} (LeadRecord#{lead_tag})"
+    if _CASE_FILE_HDR_RE.match(header):
+        new_header = _CASE_FILE_HDR_RE.sub(new_prefix, header, count=1)
+    else:
+        new_header = f"{new_prefix} | {header}"
+    return "\n\n".join([new_header, *body, tail_task])
 
 
 def _build_cockpit_fc_system_prompt() -> str:
@@ -287,13 +333,21 @@ def build_real_scenario_specs(
     if scenario == "cold_longctx_hol":
         cold_items = load_cold_longctx_jsonl(dataset_path, limit=count) if dataset_path else []
         long_idx = 0
+        seen_leads: set[str] = set()
         for i in range(count):
             is_long = (i % 4 == 0)
             in_tok, out_tok = sample_length_distribution(rng, "cold_longctx_hol" if is_long else "short_fc_online")
             if is_long:
                 if cold_items:
                     it = cold_items[long_idx % len(cold_items)]
-                    doc = it["prompt"]
+                    doc = _permute_cold_dossier(
+                        it["prompt"],
+                        rng=rng,
+                        seed=seed,
+                        long_idx=long_idx,
+                        wrapped=(long_idx >= len(cold_items)),
+                        seen_leads=seen_leads,
+                    )
                     mt = max(out_tok, int(it["max_tokens"]))
                 else:
                     # Unique varied cold document per request -> zero accidental APC hits.
@@ -306,7 +360,9 @@ def build_real_scenario_specs(
                 ))
             else:
                 specs.append(BenchRequestSpec(
-                    req_id=i, prompt=f"请输出将主驾温度调至 {18 + (i % 10)}°C 的 JSON 车控指令。", max_tokens=out_tok,
+                    req_id=i,
+                    prompt=f"只输出合法 JSON 车控指令，不要解释：将主驾温度调至 {18 + (i % 10)}°C。",
+                    max_tokens=max(out_tok, 256),
                     request_tier="short_cmd", ttft_sla_ms=800.0, tpot_sla_ms=50.0, itl_sla_ms=120.0,
                 ))
         return specs
