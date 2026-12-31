@@ -49,7 +49,13 @@
         "params_json",
         "out"
       ],
-      "sunset_condition": "Active canonical multi-concurrency + power + rebind driver with mandatory Run-Manifest archive."
+      "sunset_condition": "Active canonical multi-concurrency + power + rebind driver with mandatory Run-Manifest archive.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Unified multi-concurrency and cross-vendor NPU/GPU physical-power fair sweep driver.",
+      "downstream_consumers": [
+        "verify_submission",
+        "confidence_precheck"
+      ]
     },
     "gpu_fair_sweep": {
       "path": "infer_rsi/bench/gpu_fair_sweep.py",
@@ -108,7 +114,13 @@
         "image_tag",
         "topology"
       ],
-      "sunset_condition": "Active canonical real-public-trace replay driver (Mooncake FAST'25, Apache-2.0) with mandatory Run-Manifest archive; retire only when superseded by a newer public trace with wider adoption."
+      "sunset_condition": "Active canonical real-public-trace replay driver (Mooncake FAST'25, Apache-2.0) with mandatory Run-Manifest archive; retire only when superseded by a newer public trace with wider adoption.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Replays real public Mooncake FAST'25 traces to expose prefix-cache and scheduling gains under skew.",
+      "downstream_consumers": [
+        "verify_submission",
+        "saturation_probe"
+      ]
     },
     "cc_stage_score": {
       "path": "infer_rsi/bench/cc_stage_score.py",
@@ -155,7 +167,14 @@
         "archive_dir",
         "out"
       ],
-      "sunset_condition": "Active CC-Bench v2 per-stage commercial composite scorer with per-subset APC reset, concurrent warmup, NPU+GPU power sampling, and Run-Manifest archive."
+      "sunset_condition": "Active CC-Bench v2 per-stage commercial composite scorer with per-subset APC reset, concurrent warmup, NPU+GPU power sampling, and Run-Manifest archive.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "CC-Bench v2.1 commercial composite scorer (SLA/throughput/efficiency) with APC reset and Run-Manifest archive.",
+      "downstream_consumers": [
+        "verify_submission",
+        "confidence_precheck",
+        "saturation_probe"
+      ]
     },
     "reprofile_4regime": {
       "path": "infer_rsi/bench/reprofile_4regime.py",
@@ -171,7 +190,13 @@
         "profile_dir",
         "output_json"
       ],
-      "sunset_condition": "Active canonical 4-regime full-length warmup profiling loop."
+      "sunset_condition": "Active canonical 4-regime full-length warmup profiling loop.",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Apples-to-apples Control vs Candidate 4-regime full-length warmup and hardware pipe profiler.",
+      "downstream_consumers": [
+        "online_npu_profile_diagnose",
+        "rsi_diagnose_and_prescribe"
+      ]
     },
     "a5_cc_ladder": {
       "path": "infer_rsi/bench/runners/a5_cc_ladder.sh",
@@ -182,7 +207,14 @@
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A5 CC-Bench v2/v1.1 runner with auto saturation-probe driven strictly by archived JSON Run-Specs."
+      "sunset_condition": "Active parameterized Atlas A5 CC-Bench v2/v1.1 runner with auto saturation-probe driven strictly by archived JSON Run-Specs.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Parameterized Atlas A5 (950DT) Run-Spec runner with automatic cleanup and EXIT telemetry.",
+      "downstream_consumers": [
+        "cc_stage_score",
+        "cc_elasticity_bench",
+        "verify_submission"
+      ]
     },
     "a5_dsv41_cc_ladder": {
       "path": "infer_rsi/bench/runners/a5_dsv41_cc_ladder.sh",
@@ -193,7 +225,13 @@
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A5 DeepSeek-V4.1-Flash-1214 DP8 & 1P1D PD CC-Bench v2.1 runner driven strictly by archived JSON Run-Specs."
+      "sunset_condition": "Active parameterized Atlas A5 DeepSeek-V4.1-Flash-1214 DP8 & 1P1D PD CC-Bench v2.1 runner driven strictly by archived JSON Run-Specs.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Parameterized Atlas A5 DeepSeek-V4.1-Flash DP8 & 1P+1D PD Run-Spec runner with EXIT telemetry.",
+      "downstream_consumers": [
+        "cc_stage_score",
+        "verify_submission"
+      ]
     },
     "a3_cc_ladder": {
       "path": "infer_rsi/bench/runners/a3_cc_ladder.sh",
@@ -204,7 +242,14 @@
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v2/v1.1 parallel multi-slot runner with auto saturation-probe driven strictly by archived JSON Run-Specs."
+      "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v2/v1.1 parallel multi-slot runner with auto saturation-probe driven strictly by archived JSON Run-Specs.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Parameterized Atlas A3 (910C) multi-slot Run-Spec runner with automatic cleanup and EXIT telemetry.",
+      "downstream_consumers": [
+        "cc_stage_score",
+        "cc_elasticity_bench",
+        "verify_submission"
+      ]
     },
     "h800_cc_ladder": {
       "path": "infer_rsi/bench/runners/h800_cc_ladder.sh",
@@ -260,7 +305,13 @@
         "out_dir",
         "archive_dir"
       ],
-      "sunset_condition": "Active parameterized NVIDIA H800 DP8 / NixlConnector PD (5P+3D, 4P+4D, 6P+2D, 2P+2D) / 1-GPU CC-Bench v2.1 & MME runner driven strictly by archived JSON Run-Specs."
+      "sunset_condition": "Active parameterized NVIDIA H800 DP8 / NixlConnector PD (5P+3D, 4P+4D, 6P+2D, 2P+2D) / 1-GPU CC-Bench v2.1 & MME runner driven strictly by archived JSON Run-Specs.",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Parameterized NVIDIA H800 DP8 / NixlConnector PD Run-Spec runner with EXIT telemetry.",
+      "downstream_consumers": [
+        "cc_stage_score",
+        "verify_submission"
+      ]
     },
     "a5_2die_reprofile_ab": {
       "path": "infer_rsi/bench/runners/a5_2die_reprofile_ab.sh",
@@ -292,7 +343,13 @@
         "from_scorecards",
         "output_json"
       ],
-      "sunset_condition": "Active 3-stage closed-loop saturation envelope & utilization probe (precompute + background telemetry + AIMD/bisect feedback)."
+      "sunset_condition": "Active 3-stage closed-loop saturation envelope & utilization probe (precompute + background telemetry + AIMD/bisect feedback).",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Closed-loop AIMD/bisect probe that locks the knee concurrency before running full benchmark rounds.",
+      "downstream_consumers": [
+        "cc_stage_score",
+        "pareto_sweeper"
+      ]
     },
     "device_boot_guard": {
       "path": "infer_rsi/ops/device_boot_guard.py",
@@ -309,7 +366,15 @@
         "strict_foreign_env",
         "emit_shell"
       ],
-      "sunset_condition": "Active cross-platform NVIDIA/Ascend device-visibility auto-binder, foreign-var cleaner, and host-RAM OOM boot guard."
+      "sunset_condition": "Active cross-platform NVIDIA/Ascend device-visibility auto-binder, foreign-var cleaner, and host-RAM OOM boot guard.",
+      "stage": "S0_FLEET_ENV",
+      "why_it_exists": "Auto-detects GPU/NPU visible-device env vars and verifies host RAM before multi-engine boot.",
+      "downstream_consumers": [
+        "launch_lint",
+        "a3_cc_ladder",
+        "a5_cc_ladder",
+        "h800_cc_ladder"
+      ]
     },
     "daily_image_lifecycle": {
       "path": "infer_rsi/ops/image_lifecycle.py",
@@ -328,7 +393,15 @@
         "active_images",
         "runtime"
       ],
-      "sunset_condition": "Active daily upstream image discovery, smoke-status tracking, and 4-guardrail stale-image pruning planner."
+      "sunset_condition": "Active daily upstream image discovery, smoke-status tracking, and 4-guardrail stale-image pruning planner.",
+      "stage": "S0_FLEET_ENV",
+      "why_it_exists": "Discovers upstream nightly images, tracks smoke verdicts, and prunes stale tags safely.",
+      "downstream_consumers": [
+        "device_boot_guard",
+        "a3_cc_ladder",
+        "a5_cc_ladder",
+        "h800_cc_ladder"
+      ]
     },
     "cc_elasticity_bench": {
       "path": "infer_rsi/bench/elasticity_bench.py",
@@ -345,7 +418,13 @@
         "dry_run",
         "out"
       ],
-      "sunset_condition": "Active Tier-4 black-box elasticity benchmark (dual-surge Wakeup scale-out, fast-jitter anti-thrash, and QoS 429 shedding)."
+      "sunset_condition": "Active Tier-4 black-box elasticity benchmark (dual-surge Wakeup scale-out, fast-jitter anti-thrash, and QoS 429 shedding).",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Measures serving resilience under bursts, tenant churn, and failover stress beyond steady-state QPS.",
+      "downstream_consumers": [
+        "verify_submission",
+        "rsi_diagnose_and_prescribe"
+      ]
     },
     "pareto_sweeper": {
       "path": "infer_rsi/bench/pareto_sweeper.py",
@@ -380,7 +459,14 @@
         "git_sha",
         "out"
       ],
-      "sunset_condition": "Active Benchmark v3 open-loop SLO capacity frontier sweeper (Max Goodput/Card & Max Users @ SLO)."
+      "sunset_condition": "Active Benchmark v3 open-loop SLO capacity frontier sweeper (Max Goodput/Card & Max Users @ SLO).",
+      "stage": "S2_BENCH_FRONTIER",
+      "why_it_exists": "Benchmark v3 open-loop SLO capacity cliff sweeper routing vllm/aiperf/builtin with .so power telemetry.",
+      "downstream_consumers": [
+        "verify_submission",
+        "saturation_probe",
+        "tool_kb_profiler"
+      ]
     },
     "empirical_roofline": {
       "path": "infer_rsi/bench/empirical_roofline.py",
@@ -401,7 +487,14 @@
         "dry_run",
         "out"
       ],
-      "sunset_condition": "Active cross-hardware single-die Empirical Roofline micro-benchmark (Dense BF16/FP16 GEMM + MoE grouped GEMM + HBM STREAM Copy/Triad) calibrating cc_scorecard MFU/MBU headroom."
+      "sunset_condition": "Active cross-hardware single-die Empirical Roofline micro-benchmark (Dense BF16/FP16 GEMM + MoE grouped GEMM + HBM STREAM Copy/Triad) calibrating cc_scorecard MFU/MBU headroom.",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Single-die silicon micro-bench measuring achievable GEMM/MoE/HBM bandwidth for honest headroom calibration.",
+      "downstream_consumers": [
+        "prefill_capacity_model",
+        "cc_stage_score",
+        "rsi_diagnose_and_prescribe"
+      ]
     },
     "verify_submission": {
       "path": "infer_rsi/bench/verify_submission.py",
@@ -427,7 +520,13 @@
         "exam_profile",
         "json"
       ],
-      "sunset_condition": "Active CC-Bench v2.1 / AD-6 anti-gaming submission auditor enforcing 6 hard gates (provenance, sample floor, cluster consistency, APC reset/MM warmup/real vision provenance, strict enable_thinking/MME linkage, and contest time window)."
+      "sunset_condition": "Active CC-Bench v2.1 / AD-6 anti-gaming submission auditor enforcing 6 hard gates (provenance, sample floor, cluster consistency, APC reset/MM warmup/real vision provenance, strict enable_thinking/MME linkage, and contest time window).",
+      "stage": "S4_ABLATE_VERIFY",
+      "why_it_exists": "Enforces 6 hard anti-gaming gates (provenance, cluster parity, APC reset, thinking=false, MME gate).",
+      "downstream_consumers": [
+        "pr_backport_guard",
+        "tool_kb_profiler"
+      ]
     },
     "ad6_corpus": {
       "path": "infer_rsi/bench/ad6_corpus.py",
@@ -449,7 +548,14 @@
         "allow_synthetic_vision",
         "vision_res"
       ],
-      "sunset_condition": "Active AD-6 automotive corpus diversity auditor and official nuScenes v1.0-mini multi-camera dataset preparer."
+      "sunset_condition": "Active AD-6 automotive corpus diversity auditor and official nuScenes v1.0-mini multi-camera dataset preparer.",
+      "stage": "S1_SERVING_CORPUS",
+      "why_it_exists": "Validates and packages PandaSet CC BY 4.0 real multi-camera AD-6 vision bundles prior to t0.",
+      "downstream_consumers": [
+        "cc_stage_score",
+        "pareto_sweeper",
+        "verify_submission"
+      ]
     },
     "starter_rr_proxy": {
       "path": "infer_rsi/ops/starter_rr_proxy.py",
@@ -466,7 +572,15 @@
         "backlog",
         "timeout"
       ],
-      "sunset_condition": "Active stdlib N-replica Round-Robin HTTP proxy with 1024 listen backlog, non-blocking read1 SSE streaming, and JSON-body /reset_prefix_cache fanout."
+      "sunset_condition": "Active stdlib N-replica Round-Robin HTTP proxy with 1024 listen backlog, non-blocking read1 SSE streaming, and JSON-body /reset_prefix_cache fanout.",
+      "stage": "S1_SERVING_CORPUS",
+      "why_it_exists": "Zero-dep N-replica Round-Robin HTTP proxy eliminating pool starvation and SSE buffering SLA killers.",
+      "downstream_consumers": [
+        "pareto_sweeper",
+        "cc_stage_score",
+        "cc_fair_sweep",
+        "trace_replay"
+      ]
     },
     "launch_lint": {
       "path": "infer_rsi/ops/launch_lint.py",
@@ -480,7 +594,16 @@
         "proxy_file",
         "json"
       ],
-      "sunset_condition": "Active static pre-boot linter blocking known bad vLLM/Ascend launch and proxy combinations before NPU allocation."
+      "sunset_condition": "Active static pre-boot linter blocking known bad vLLM/Ascend launch and proxy combinations before NPU allocation.",
+      "stage": "S0_FLEET_ENV",
+      "why_it_exists": "Static pre-flight gate blocking missing env vars, proxy backlog, and retired flags before NPU boot.",
+      "downstream_consumers": [
+        "starter_rr_proxy",
+        "a3_cc_ladder",
+        "a5_cc_ladder",
+        "a5_dsv41_cc_ladder",
+        "h800_cc_ladder"
+      ]
     },
     "parallel_min_unit_ablate": {
       "path": "infer_rsi/ops/parallel_min_unit_ablate.py",
@@ -503,7 +626,13 @@
         "dry_run",
         "out"
       ],
-      "sunset_condition": "Active HBM-aware minimum-viable-unit multi-arm parallel ablator with automatic serial 60s fail-fast fallback when K==1."
+      "sunset_condition": "Active HBM-aware minimum-viable-unit multi-arm parallel ablator with automatic serial 60s fail-fast fallback when K==1.",
+      "stage": "S4_ABLATE_VERIFY",
+      "why_it_exists": "Computes minimum viable die slice to run independent ablation arms concurrently on idle fleet dies.",
+      "downstream_consumers": [
+        "confidence_precheck",
+        "cc_stage_score"
+      ]
     },
     "online_npu_profile_diagnose": {
       "path": "infer_rsi/ops/online_npu_profile_diagnose.py",
@@ -520,7 +649,13 @@
         "top_k",
         "json"
       ],
-      "sunset_condition": "Active zero-restart online NPU profiler trigger (/start_profile -> /stop_profile) and Top-5 AiCPU + D2H sync wall hotspot diagnoser."
+      "sunset_condition": "Active zero-restart online NPU profiler trigger (/start_profile -> /stop_profile) and Top-5 AiCPU + D2H sync wall hotspot diagnoser.",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Zero-restart /start_profile trigger with delayed-flush wait retry and Top-K AiCPU/D2H hotspot parser.",
+      "downstream_consumers": [
+        "source_hotspot_locator",
+        "rsi_diagnose_and_prescribe"
+      ]
     },
     "confidence_precheck": {
       "path": "infer_rsi/bench/confidence_precheck.py",
@@ -536,7 +671,13 @@
         "remaining_min",
         "json"
       ],
-      "sunset_condition": "Active CC-Bench spread_pct root-cause prechecker and post-breakthrough plateau REPROFILE_REQUIRED trigger."
+      "sunset_condition": "Active CC-Bench spread_pct root-cause prechecker and post-breakthrough plateau REPROFILE_REQUIRED trigger.",
+      "stage": "S4_ABLATE_VERIFY",
+      "why_it_exists": "Quantifies run-to-run variance and stops wasteful dice-roll reruns before promoting a winner.",
+      "downstream_consumers": [
+        "verify_submission",
+        "tool_adoption_audit"
+      ]
     },
     "tool_adoption_audit": {
       "path": "infer_rsi/ops/tool_adoption_audit.py",
@@ -567,7 +708,12 @@
         "out_json",
         "out_md"
       ],
-      "sunset_condition": "Active Track-2 tool adoption monitor, 6-trap mechanical self-audit gate, and tool friction feedback collector."
+      "sunset_condition": "Active Track-2 tool adoption monitor, 6-trap mechanical self-audit gate, and tool friction feedback collector.",
+      "stage": "S5_EVOLUTION_GOV",
+      "why_it_exists": "Real-time discipline logger with 6 mechanical anti-cheat traps and tool friction feedback reporting.",
+      "downstream_consumers": [
+        "tool_kb_profiler"
+      ]
     },
     "overlay_source_tree": {
       "path": "infer_rsi/ops/overlay_source_tree.py",
@@ -584,7 +730,13 @@
         "dry_run",
         "json"
       ],
-      "sunset_condition": "Active overlay source-tree prebuilt asset preserver (_build_info.py and *.so) and persistent compile cache docker flag generator."
+      "sunset_condition": "Active overlay source-tree prebuilt asset preserver (_build_info.py and *.so) and persistent compile cache docker flag generator.",
+      "stage": "S0_FLEET_ENV",
+      "why_it_exists": "Atomically overlays patched framework code onto baseline images without slow container rebuilds.",
+      "downstream_consumers": [
+        "launch_lint",
+        "fast_ablation_runner"
+      ]
     },
     "prefill_capacity_model": {
       "path": "infer_rsi/ops/prefill_capacity_model.py",
@@ -604,7 +756,13 @@
         "gate",
         "steady_tol"
       ],
-      "sunset_condition": "Active analytical prefill capacity, frontend admission ceiling, hotspot-vs-affinity knee, and mandatory round-1-discard steady-state convergence gate."
+      "sunset_condition": "Active analytical prefill capacity, frontend admission ceiling, hotspot-vs-affinity knee, and mandatory round-1-discard steady-state convergence gate.",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Analytical prefill throughput and TTFT capacity model eliminating wasted blind cluster sweeps.",
+      "downstream_consumers": [
+        "saturation_probe",
+        "pareto_sweeper"
+      ]
     },
     "rsi_diagnose_and_prescribe": {
       "path": "infer_rsi/ops/rsi_diagnose_and_prescribe.py",
@@ -621,7 +779,13 @@
         "out",
         "json"
       ],
-      "sunset_condition": "Active joint Scorecard x Profile x Wiki x Source automated 4-regime bottleneck classifier and ranked next-experiment prescriber."
+      "sunset_condition": "Active joint Scorecard x Profile x Wiki x Source automated 4-regime bottleneck classifier and ranked next-experiment prescriber.",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Translates measured bottlenecks into ranked optimization hypotheses grounded in KB priors.",
+      "downstream_consumers": [
+        "fast_ablation_runner",
+        "parallel_min_unit_ablate"
+      ]
     },
     "source_hotspot_locator": {
       "path": "infer_rsi/ops/source_hotspot_locator.py",
@@ -636,7 +800,13 @@
         "top_k",
         "json"
       ],
-      "sunset_condition": "Active pure-AST Python hotspot locator mapping profile ops and subsystems to exact file:line definitions, call sites, and env/config switches."
+      "sunset_condition": "Active pure-AST Python hotspot locator mapping profile ops and subsystems to exact file:line definitions, call sites, and env/config switches.",
+      "stage": "S3_DIAGNOSE_MODEL",
+      "why_it_exists": "Maps profiled kernel/operator hotspots directly to exact framework source files and line ranges.",
+      "downstream_consumers": [
+        "fast_ablation_runner",
+        "overlay_source_tree"
+      ]
     },
     "fast_ablation_runner": {
       "path": "infer_rsi/ops/fast_ablation_runner.py",
@@ -655,7 +825,13 @@
         "host_cache_root",
         "ledger"
       ],
-      "sunset_condition": "Active single-variable A/B funnel enforcing round-1 warmup discard, interleaved steady-state gating, persistent compile cache env, and immutable experiment ledger."
+      "sunset_condition": "Active single-variable A/B funnel enforcing round-1 warmup discard, interleaved steady-state gating, persistent compile cache env, and immutable experiment ledger.",
+      "stage": "S4_ABLATE_VERIFY",
+      "why_it_exists": "Single-variable anti-confounding A/B funnel enforcing fail-fast probes and immutable experiment ledgers.",
+      "downstream_consumers": [
+        "confidence_precheck",
+        "pr_backport_guard"
+      ]
     },
     "tool_kb_profiler": {
       "path": "infer_rsi/ops/tool_kb_profiler.py",
@@ -684,7 +860,63 @@
         "out_md",
         "json"
       ],
-      "sunset_condition": "Active zero-overhead opt-in Tool x KB profiler, 4-quadrant tool-vs-model ceiling analyzer, and mandatory anti-rot consumption ledger."
+      "sunset_condition": "Active zero-overhead opt-in Tool x KB profiler, 4-quadrant tool-vs-model ceiling analyzer, and mandatory anti-rot consumption ledger.",
+      "stage": "S5_EVOLUTION_GOV",
+      "why_it_exists": "Auto-default multi-source deduped telemetry and 4-quadrant evolution engine closing P0/P1/Stale-P2 loops.",
+      "downstream_consumers": [
+        "S0_FLEET_ENV",
+        "SCRIPT_REGISTRY"
+      ]
+    },
+    "dataset_adapters": {
+      "path": "infer_rsi/bench/dataset_adapters.py",
+      "cli_entrypoint": "python3 -m infer_rsi.bench.dataset_adapters",
+      "category": "commercial_bench",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "format",
+        "src",
+        "dst",
+        "max_items",
+        "target_chars",
+        "shared_prefix_chars"
+      ],
+      "sunset_condition": "Active zero-dep Benchmark v3 open-source automotive & cloud corpus adapter suite.",
+      "stage": "S1_SERVING_CORPUS",
+      "why_it_exists": "Builds 100% open automotive corpora (NHTSA public domain, COVESA multi-turn) with zero byte-0 salt.",
+      "downstream_consumers": [
+        "pareto_sweeper",
+        "cc_stage_score"
+      ]
+    },
+    "pr_backport_guard": {
+      "path": "infer_rsi/ops/pr_backport_guard.py",
+      "cli_entrypoint": "python3 -m infer_rsi.ops.pr_backport_guard",
+      "category": "ops_safety",
+      "owner": "infer-rsi-core",
+      "status": "active",
+      "args_schema": [
+        "cmd",
+        "manifest",
+        "repo_root",
+        "strict"
+      ],
+      "sunset_condition": "Active L1/L2/L3 upstream PR review-fix backport drift guard across downstream forks.",
+      "stage": "S5_EVOLUTION_GOV",
+      "why_it_exists": "L1/L2/L3 drift guard keeping upstream PR review fixes synced across downstream forks.",
+      "downstream_consumers": [
+        "daily_image_lifecycle",
+        "tool_kb_profiler"
+      ]
     }
+  },
+  "lifecycle_stages": {
+    "S0_FLEET_ENV": "算力、镜像与环境就绪（起服前零踩坑）",
+    "S1_SERVING_CORPUS": "路由代理与真实业务语料构建（零假数据、零代理瓶颈）",
+    "S2_BENCH_FRONTIER": "商业压测、弹性韧性与 SLO 容量前沿定标",
+    "S3_DIAGNOSE_MODEL": "物理瓶颈解剖、代码定位与解析建模",
+    "S4_ABLATE_VERIFY": "单变量抗混淆消融、置信预检与 6 项反作弊验收",
+    "S5_EVOLUTION_GOV": "上游双仓回流、实时打卡审计与工具×知识库自进化"
   }
 }

@@ -248,7 +248,11 @@ class TestToolKbProfiler(unittest.TestCase):
             "infer_rsi/ops/prefill_capacity_model.py",
             "infer_rsi/ops/starter_rr_proxy.py",
         ]
-        clean_env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": ""}
+        clean_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONPATH": "",
+            "INFER_RSI_PROFILE_LOG": "0",
+        }
         for rel in tools:
             proc = subprocess.run(
                 [sys.executable, str(REPO_ROOT / rel), "--help"],
@@ -263,20 +267,43 @@ class TestToolKbProfiler(unittest.TestCase):
     def test_all_registered_python_tools_are_profiled(self) -> None:
         reg_path = REPO_ROOT / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json"
         reg = json.loads(reg_path.read_text(encoding="utf-8"))
-        active_py = [
-            (name, meta["path"])
+        stages = reg.get("lifecycle_stages") or {}
+        self.assertGreaterEqual(len(stages), 6)
+        active = [
+            (name, meta)
             for name, meta in reg.get("scripts", {}).items()
-            if meta.get("status") == "active" and str(meta.get("path", "")).endswith(".py")
+            if meta.get("status") == "active"
         ]
-        self.assertGreaterEqual(len(active_py), 24)
+        active_py = [(n, m["path"]) for n, m in active if str(m.get("path", "")).endswith(".py")]
+        active_sh = [(n, m["path"]) for n, m in active if str(m.get("path", "")).endswith(".sh")]
+        self.assertGreaterEqual(len(active_py), 26)
+        self.assertGreaterEqual(len(active_sh), 4)
         missing: list[str] = []
+        legacy_env_only: list[str] = []
+        bad_meta: list[str] = []
+        old_guard = 'if os.environ.get("INFER_RSI_PROFILE_LOG"):'
+        for name, meta in active:
+            if meta.get("stage") not in stages:
+                bad_meta.append(f"{name}:invalid_stage={meta.get('stage')!r}")
+            if len(str(meta.get("why_it_exists") or "").strip()) < 20:
+                bad_meta.append(f"{name}:missing_why_it_exists")
+            if not (isinstance(meta.get("downstream_consumers"), list) and len(meta["downstream_consumers"]) >= 1):
+                bad_meta.append(f"{name}:missing_downstream_consumers")
         for name, rel_path in active_py:
             src = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
             if "INFER_RSI_PROFILE_LOG" not in src or (
                 "profile_cli_main" not in src and name != "tool_kb_profiler"
             ):
                 missing.append(f"{name} ({rel_path})")
-        self.assertEqual(missing, [], msg=f"Registered active Python tools missing profiling hook: {missing}")
+            if old_guard in src:
+                legacy_env_only.append(f"{name} ({rel_path})")
+        for name, rel_path in active_sh:
+            src = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            if "tool_kb_profiler record" not in src:
+                missing.append(f"{name} ({rel_path})")
+        self.assertEqual(missing, [], msg=f"Registered active tools missing profiling hook: {missing}")
+        self.assertEqual(legacy_env_only, [], msg=f"Active Python tools still using env-only guard: {legacy_env_only}")
+        self.assertEqual(bad_meta, [], msg=f"Active tools missing lifecycle chain metadata: {bad_meta}")
 
         cli_src = (REPO_ROOT / "infer_rsi" / "cli" / "__init__.py").read_text(encoding="utf-8")
         self.assertIn("INFER_RSI_PROFILE_LOG", cli_src)

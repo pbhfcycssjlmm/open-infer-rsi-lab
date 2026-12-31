@@ -683,7 +683,7 @@ def _parse_repo_roots(items: Sequence[str] | None) -> dict[str, Path]:
     return roots
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Upstream PR review-fix backport drift guard & L1/L2/L3 verifier.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -758,6 +758,16 @@ def main(argv: list[str] | None = None) -> int:
             l3 = (r.get("l3") or {}).get("policy", "")
             print(f"[{status}] {r['pr_key']} -> {r['repo_key']} (mode={r.get('mode', '?')}, l3={l3})")
     return 0 if all_ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG", "").strip().lower() not in {"0", "off", "false", "none"}:
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("pr_backport_guard", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 if __name__ == "__main__":

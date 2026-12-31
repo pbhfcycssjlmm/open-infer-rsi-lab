@@ -240,7 +240,7 @@ def _cli_impl(argv: list[str] | None = None) -> int:
 
 
 def _cli(argv: list[str] | None = None) -> int:
-    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+    if os.environ.get("INFER_RSI_PROFILE_LOG", "").strip().lower() not in {"0", "off", "false", "none"}:
         try:
             from infer_rsi.ops.tool_kb_profiler import profile_cli_main
             return profile_cli_main("daily_image_lifecycle", _cli_impl, argv)

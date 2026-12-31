@@ -1455,7 +1455,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+    if os.environ.get("INFER_RSI_PROFILE_LOG", "").strip().lower() not in {"0", "off", "false", "none"}:
         try:
             from infer_rsi.ops.tool_kb_profiler import profile_cli_main
             return profile_cli_main("ad6_corpus", _main_impl, argv)

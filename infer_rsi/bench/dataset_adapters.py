@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 import random
 import re
 import urllib.error
@@ -635,7 +636,7 @@ def build_cockpit_multiturn_jsonl(
     return {"format": "cockpit_multiturn", "written": count, "dst": str(dst_path)}
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=(
             "Zero-dependency Benchmark v3 dataset adapters. "
@@ -684,6 +685,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     print(json.dumps(res, ensure_ascii=False))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("INFER_RSI_PROFILE_LOG", "").strip().lower() not in {"0", "off", "false", "none"}:
+        try:
+            from infer_rsi.ops.tool_kb_profiler import profile_cli_main
+            return profile_cli_main("dataset_adapters", _main_impl, argv)
+        except ImportError:
+            pass
+    return _main_impl(argv)
 
 
 __all__ = (
