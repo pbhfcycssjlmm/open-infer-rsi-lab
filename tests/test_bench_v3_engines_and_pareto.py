@@ -57,16 +57,41 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
             self.assertEqual(v_rows[1]["content"][1]["type"], "image_url")
             self.assertEqual(a_rows[0]["session_id"], "s1")
 
-            vcmd = build_vllm_bench_cmd(base_url="http://127.0.0.1:8000", model="m", dataset_name="custom_image", dataset_path=vp, request_rate=4.0)
-            acmd = build_aiperf_cmd(base_url="http://127.0.0.1:8000", model="m", dataset_path=ap, ramp_duration_s=15.0)
+            vcmd = build_vllm_bench_cmd(
+                base_url="http://127.0.0.1:8000", model="m", tokenizer="/tok",
+                dataset_name="custom_image", dataset_path=vp, request_rate=4.0,
+                goodput=("ttft:2500", "tpot:30", "itl:75"),
+            )
+            acmd = build_aiperf_cmd(base_url="http://127.0.0.1:8000", model="m", tokenizer="/tok", dataset_path=ap, ramp_duration_s=15.0)
             self.assertIn("--custom-ensure-client-side-data", vcmd)
+            self.assertIn("--custom-output-len", vcmd)
+            self.assertEqual(vcmd[vcmd.index("--custom-output-len") + 1], "-1")
+            self.assertEqual(vcmd[vcmd.index("--metric-percentiles") + 1], "50,95,99")
+            self.assertEqual(vcmd[vcmd.index("--tokenizer") + 1], "/tok")
+            self.assertNotIn("itl:75", vcmd)
             self.assertIn("--request-rate-ramp-duration", acmd)
+            self.assertEqual(acmd[acmd.index("--tokenizer") + 1], "/tok")
 
-        vp_res = parse_vllm_bench_detailed({"completed": 95, "failed": 5, "request_throughput": 10.0, "request_goodput": 9.0, "median_ttft_ms": 120.0, "p95_ttft_ms": 340.0, "p99_itl_ms": 45.0, "output_throughput": 800.0})
-        self.assertEqual(vp_res["sla_pass_rate"], 0.9)
+        vp_res = parse_vllm_bench_detailed({
+            "completed": 95, "failed": 5, "request_throughput": 10.0, "request_goodput": 9.0,
+            "median_ttft_ms": 120.0, "p95_ttft_ms": 340.0, "p99_itl_ms": 45.0, "output_throughput": 800.0,
+            "max_concurrent_requests": 14,
+            "generated_texts": ["正常回复文本"] * 8 + ["好的，我为您打开空调。" * 20] * 2,
+        })
+        self.assertLess(vp_res["sla_pass_rate"], 0.9)
+        self.assertGreater(vp_res["degenerate_ratio"], 0.0)
+        self.assertEqual(vp_res["max_active_users"], 14)
         self.assertEqual(vp_res["itl_p99_ms"], 45.0)
-        ap_res = parse_aiperf_export({"time_to_first_token": {"p50": 100.0, "p95": 300.0}, "inter_token_latency": {"p99": 40.0}, "request_throughput": {"avg": 12.5}})
+        ap_res = parse_aiperf_export({
+            "time_to_first_token": {"p50": 100.0, "p95": 300.0},
+            "inter_token_latency": {"p99": 40.0},
+            "request_throughput": {"avg": 12.5},
+            "request_latency": {"avg": 800.0},
+            "request_count": {"avg": 100},
+        })
         self.assertEqual(ap_res["itl_p99_ms"], 40.0)
+        self.assertEqual(ap_res["max_active_users"], 10)
+        self.assertEqual(ap_res["total_requests"], 100)
 
     def test_open_loop_window_slicing_and_itl_sla_rejection(self) -> None:
         specs = [BenchRequestSpec(req_id=i, prompt=f"p{i}", max_tokens=16, ttft_sla_ms=500.0, tpot_sla_ms=50.0, itl_sla_ms=80.0) for i in range(6)]
@@ -83,6 +108,14 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
         rep = run_open_loop_window("http://x", "m", specs, arrival_mode="poisson", arrival_rate_qps=0.0, sender=fake_send)
         self.assertEqual(rep["sla_pass_rate"], 0.5)
         self.assertEqual(rep["itl_p99_ms"], 250.0)
+        self.assertEqual(rep["achieved_qps"], rep["offered_qps"])
+        self.assertIn("target_qps", rep)
+        from infer_rsi.bench.loadgen_engines import evaluate_detailed_records
+        short_win = evaluate_detailed_records(
+            [{"req_id": 0, "ok": True, "sent_s": 5.0, "done_s": 6.0, "ttft_ms": 100.0, "tpot_ms": 10.0, "output_tokens": 10, "text": "正常"}],
+            window_start_s=5.0, window_end_s=35.0,
+        )
+        self.assertTrue(short_win["window_underfilled"])
 
     def test_pareto_sweeper_finds_max_qps_at_slo_and_overload(self) -> None:
         def plant(qps: float) -> dict:
@@ -99,17 +132,26 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
         self.assertIsNotNone(res["overload_point"])
 
     def test_real_workloads_and_fc_ast_grading(self) -> None:
+        from infer_rsi.bench.auto_cockpit import audit_cockpit_prompt_cache_hygiene
+
         fc_specs = build_real_scenario_specs("short_fc_online", count=6)
         self.assertEqual(len(fc_specs), 6)
+        self.assertIsNotNone(fc_specs[0].messages)
+        hy = audit_cockpit_prompt_cache_hygiene(fc_specs[0].messages or [])
+        self.assertTrue(hy["cache_friendly"], hy)
         rag_specs = build_real_scenario_specs("hot_manual_rag", count=4)
-        # All hot_manual_rag prompts share byte-0 system prefix (zero byte-0 salt!).
-        self.assertTrue(rag_specs[0].prompt[:80] == rag_specs[1].prompt[:80])
+        # All hot_manual_rag prompts share a substantial byte-0 manual prefix (zero byte-0 salt!).
+        self.assertGreater(len(rag_specs[0].prompt), 8000)
+        self.assertEqual(rag_specs[0].prompt[:4000], rag_specs[1].prompt[:4000])
+        cold_specs = build_real_scenario_specs("cold_longctx_hol", count=8)
+        cold_longs = [s for s in cold_specs if s.request_tier == "cold_long_upload"]
+        self.assertNotEqual(cold_longs[0].prompt[:80], cold_longs[1].prompt[:80])
         tidal_specs = build_real_scenario_specs("tidal_multi_phase", count=9, phase_duration_s=120.0)
         self.assertGreaterEqual(tidal_specs[-1].timestamp_ms or 0.0, 240_000.0)
         exp_tools = fc_specs[0].expected_tool_call["expected_tools"]
         req_args = fc_specs[0].expected_tool_call["required_args"]
         calls = [{"name": t, "arguments": dict(req_args.get(t) or {})} for t in exp_tools]
-        recs = [{"req_id": fc_specs[0].req_id, "text": json.dumps(calls, ensure_ascii=False)}]
+        recs = [{"req_id": fc_specs[0].req_id, "text": f"<tool_call>{json.dumps(calls[0], ensure_ascii=False)}</tool_call>"}]
         rate = evaluate_fc_ast_rate(recs, {s.req_id: s for s in fc_specs})
         self.assertEqual(rate, 1.0)
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import time
 from datetime import datetime, timezone
@@ -148,6 +149,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Open-Loop SLO Capacity Frontier Sweeper (Benchmark v3)")
     ap.add_argument("--url", required=True)
     ap.add_argument("--model", default="qwen4-35b-a3b")
+    ap.add_argument("--tokenizer", default="")
     ap.add_argument("--scenario", default="short_fc_online")
     ap.add_argument("--hw-profile", required=True)
     ap.add_argument("--num-dies", type=int, default=8)
@@ -160,6 +162,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--steady-s", type=float, default=60.0)
     ap.add_argument("--max-concurrency", type=int, default=256)
     ap.add_argument("--burstiness", type=float, default=1.0)
+    ap.add_argument("--no-probe-overload", action="store_true")
     ap.add_argument("--engine", choices=("auto", "vllm", "aiperf", "builtin"), default="auto")
     ap.add_argument("--power-source", choices=("auto", "npu", "gpu", "none"), default="auto")
     ap.add_argument("--dev-ids", default="")
@@ -190,6 +193,14 @@ def _main_impl(argv: list[str] | None = None) -> int:
     total_reset_fail = 0
     t_start = datetime.now(timezone.utc).isoformat()
 
+    def _specs_for_qps(qps: float) -> tuple[list[BenchRequestSpec], dict[int, BenchRequestSpec]]:
+        needed = min(5000, max(int(args.count), int(math.ceil(qps * (args.warmup_s + args.steady_s) * 1.15))))
+        if needed <= len(specs):
+            return specs, specs_by_id
+        from dataclasses import replace
+        expanded = [replace(specs[i % len(specs)], req_id=i) for i in range(needed)]
+        return expanded, {s.req_id: s for s in expanded}
+
     def _eval_at_qps(qps: float) -> dict[str, Any]:
         nonlocal total_reset_ok, total_reset_fail
         r_ok, r_fail = _reset_apc_strict(reset_urls)
@@ -197,13 +208,15 @@ def _main_impl(argv: list[str] | None = None) -> int:
         total_reset_fail += r_fail
         if r_fail > 0:
             raise SystemExit(f"[PARETO_APC_RESET_FAILED] qps={qps} apc_reset_failures={r_fail}")
+        run_specs, run_by_id = _specs_for_qps(qps)
         sampler = DevicePowerSampler(args.power_source, dev_ids=dev_ids)
         sampler.start()
         res = execute_with_engine(
             engine,
             args.url,
             args.model,
-            specs,
+            run_specs,
+            tokenizer=args.tokenizer or None,
             workload_kind=wk,
             arrival_mode="poisson",
             arrival_rate_qps=qps,
@@ -217,9 +230,10 @@ def _main_impl(argv: list[str] | None = None) -> int:
         avg_w = float(pwr.get("avg_w") or 0.0)
         res["avg_power_w"] = avg_w
         res["power_backend"] = pwr.get("backend", "none")
+        res["num_requests_dispatched"] = len(run_specs)
         out_tps = float(res.get("output_tok_s") or 0.0)
         res["tok_per_mw"] = round(out_tps / (avg_w / 1e6), 1) if avg_w > 0 else 0.0
-        fc_rate = evaluate_fc_ast_rate(res.get("raw_observations") or [], specs_by_id)
+        fc_rate = evaluate_fc_ast_rate(res.get("raw_observations") or [], run_by_id)
         if fc_rate is not None:
             res["fc_ast_pass_rate"] = fc_rate
         return res
@@ -231,6 +245,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
         num_cards=num_cards,
         min_sla_rate=args.min_sla_rate,
         max_steps=args.max_steps,
+        probe_overload=not args.no_probe_overload,
     )
     report: dict[str, Any] = {
         "schema_version": "bench_v3_frontier",

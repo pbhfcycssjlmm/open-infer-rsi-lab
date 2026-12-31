@@ -123,19 +123,46 @@ class TestBenchV3Core(unittest.TestCase):
             rep2 = trace_replay.run_replay("http://x", "m", prompts, concurrency=1, ttft_sla_ms=500.0, tpot_sla_ms=50.0)
             self.assertEqual(rep2["sla_pass_rate"], 0.0)
 
-    def test_power_telemetry_prefers_dcmi_then_dsmi_with_dual_die_dedup(self) -> None:
-        dcmi_data = {0: {"power_w": 150.0}, 1: {"power_w": 150.0}}
-        with patch("infer_rsi.hardware.npu_telemetry.collect_dcmi_live", return_value=dcmi_data):
-            w, backend = power_telemetry.sample_npu_power_once()
-            self.assertEqual((w, backend), (300.0, "dcmi"))
-
-        # Dual-die identical DSMI power must be halved instead of doubled.
-        dsmi_dup = {0: {"power_w": 164.0}, 1: {"power_w": 164.0}, 2: {"power_w": 180.0}, 3: {"power_w": 180.0}}
-        with patch("infer_rsi.hardware.npu_telemetry.collect_dcmi_live", return_value={}), \
-             patch("infer_rsi.hardware.npu_telemetry.collect_dsmi_live", return_value=dsmi_dup):
+    def test_power_telemetry_topology_aware_dsmi_dedup_and_mismatch_fallback(self) -> None:
+        # 1. A3 16-die dual-die topology with 0.2W/0.3W/0.7W pair jitter -> MUST dedup per-pair (~1316.9W, NOT 2633.8W).
+        power_telemetry.reset_power_calibration_cache()
+        a3_dsmi_raw = {
+            0: {"power_w": 164.0}, 1: {"power_w": 164.0},
+            2: {"power_w": 165.0}, 3: {"power_w": 165.2},
+            4: {"power_w": 164.2}, 5: {"power_w": 164.5},
+            6: {"power_w": 163.8}, 7: {"power_w": 163.8},
+            8: {"power_w": 164.5}, 9: {"power_w": 164.5},
+            10: {"power_w": 165.0}, 11: {"power_w": 165.7},
+            12: {"power_w": 164.1}, 13: {"power_w": 164.1},
+            14: {"power_w": 165.3}, 15: {"power_w": 165.3},
+        }
+        with patch.object(power_telemetry, "_detect_npu_dies_per_chip", return_value=(2, 1316.85)), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_dsmi_live", return_value=a3_dsmi_raw), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_dcmi_live", return_value={0: {"power_w": 999.0}}):
             w, backend = power_telemetry.sample_npu_power_once()
             self.assertEqual(backend, "dsmi")
-            self.assertAlmostEqual(w, 344.0, places=1)
+            self.assertAlmostEqual(w, 1317.5, delta=1.5)
+
+        # 2. A5 8-die single-die topology (384..396 W/card) -> MUST NEVER falsely halve!
+        power_telemetry.reset_power_calibration_cache()
+        a5_dsmi_raw = {i: {"power_w": pw} for i, pw in enumerate([384.4, 385.1, 386.0, 387.2, 388.0, 389.5, 390.1, 392.0])}
+        with patch.object(power_telemetry, "_detect_npu_dies_per_chip", return_value=(1, 3102.6)), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_dsmi_live", return_value=a5_dsmi_raw):
+            w, backend = power_telemetry.sample_npu_power_once()
+            self.assertEqual(backend, "dsmi")
+            self.assertAlmostEqual(w, 3102.3, delta=0.5)
+
+        # 3. >12% mismatch vs npu-smi MUST fall back to npu-smi chip total.
+        power_telemetry.reset_power_calibration_cache()
+        bad_dsmi = {0: {"power_w": 500.0}, 1: {"power_w": 500.0}}
+        smi_ref = {0: {"power_w": 150.0}, 1: {"power_w": 150.0}}
+        with patch.object(power_telemetry, "_detect_npu_dies_per_chip", return_value=(1, 300.0)), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_dsmi_live", return_value=bad_dsmi), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_npu_smi_live", return_value=smi_ref):
+            w, backend = power_telemetry.sample_npu_power_once()
+            self.assertEqual(backend, "npu-smi-fallback")
+            self.assertAlmostEqual(w, 300.0, places=1)
+        power_telemetry.reset_power_calibration_cache()
 
 
 if __name__ == "__main__":

@@ -276,10 +276,19 @@ def probe_dsmi_local_npus(
     return result
 
 
-def collect_dsmi_live(*, include_power: bool = True, lib: Any | None = None) -> dict[int, dict[str, float]]:
+def collect_dsmi_live(
+    *,
+    include_power: bool = True,
+    dedup_dual_die: bool = True,
+    lib: Any | None = None,
+) -> dict[int, dict[str, float]]:
     """Return ``{die_id: {aicore_pct, hbm_used_mb, hbm_total_mb, power_w, temp_c}}`` via DSMI or ``{}``."""
     try:
-        rep = probe_dsmi_local_npus(include_power=include_power, lib=lib)
+        rep = probe_dsmi_local_npus(
+            include_power=include_power,
+            dedup_dual_die=dedup_dual_die,
+            lib=lib,
+        )
     except Exception:
         return {}
     out: dict[int, dict[str, float]] = {}

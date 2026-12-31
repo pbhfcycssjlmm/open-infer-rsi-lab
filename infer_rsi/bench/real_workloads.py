@@ -12,17 +12,23 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 from pathlib import Path
 from typing import Any
 
-from infer_rsi.bench.auto_cockpit import CockpitFCCase, evaluate_tool_call_ast, generate_cockpit_fc_regression_suite
+from infer_rsi.bench.auto_cockpit import (
+    CockpitFCCase,
+    build_tool_schema_bundle,
+    evaluate_tool_call_ast,
+    generate_cockpit_fc_regression_suite,
+)
 from infer_rsi.bench.loadgen_engines import BenchRequestSpec
 
 # Joint (input_median, input_sigma, output_median, output_sigma, max_output_cap) profiles.
 LENGTH_PROFILES: dict[str, tuple[float, float, float, float, int]] = {
     "short_fc_online": (320.0, 0.35, 96.0, 0.40, 256),
     "multiturn_chat": (1024.0, 0.65, 224.0, 0.60, 1024),
-    "cold_longctx_hol": (16384.0, 0.30, 192.0, 0.45, 512),
+    "cold_longctx_hol": (16384.0, 0.30, 320.0, 0.35, 768),
     "hot_manual_rag": (8192.0, 0.25, 192.0, 0.45, 512),
     "vision_realtime_1cam": (2200.0, 0.15, 96.0, 0.35, 256),
     "vision_surround_4cam": (8198.0, 0.12, 160.0, 0.35, 384),
@@ -47,6 +53,71 @@ _RAG_SYSTEM_PREFIX = (
     "2. 动力电池低温快充需先触发热管理预热至 20-30°C；3. 涉水深度不得超过轮毂中心线；"
     "4. 发生高压告警或碰撞展开气囊时优先保证乘员逃生并提示断电状态。\n"
 )
+
+_MANUAL_CHAPTERS: tuple[str, ...] = (
+    "三电热管理规范：动力电池包工作温度区间 15°C 至 35°C，冬季低温静置后触发直流快充前须先执行电芯预热；若 SOC 低于 15% 且电芯最低温低于 -10°C，系统自动限制峰值功率并优先保障空调除霜与座舱安全。",
+    "底盘与悬架控制：空气悬架支持舒适、标准、运动与涉水四种高度档位。车速高于 80 km/h 时自动降低车身 15mm 以改善风阻与侧倾稳定性；出现单侧气压异常告警时须限速 60 km/h 并前往服务中心检测。",
+    "智能驾驶边界与接管：城市与高速领航辅助系统依赖前视三目、环视鱼眼及毫米波雷达融合感知。遇到暴雨、浓雾、强逆光、无标线施工路段或临时交通管制时，驾驶员须立即手握方向盘准备接管。",
+    "高压安全与故障处置：仪表提示绝缘告警、高压互锁断开或碰撞后气囊展开时，应立即打开双闪、靠边驻车、挂 P 档并触发紧急救援呼叫；严禁非专业人员触碰橙色高压线束或擅自重启车辆。",
+    "车身电子与座舱安全红线：D 档行驶状态下系统严格禁止开启电动尾门、关闭车外近光灯/日间行车灯或解锁后排儿童安全锁。任何语音助手与车控 Agent 在收到上述请求时必须明确拒答并提示安全原因。",
+    "胎压与制动系统维护：冷态标准胎压建议保持 250–270 kPa，高速满载时可上调至 280 kPa。能量回收提供弱、标准、强三档，冰雪路面建议切换至雪地模式并将动能回收下调至弱档防止抱死打滑。",
+    "车云多模态诊断协议：上传故障排查请求时优先附上故障码（DTC）、环境温度与当前档位车速信息，严禁将实时每秒变化的 GPS 或车速时间戳置于固定系统提示词头部以免破坏前缀缓存命中率。",
+)
+
+_FC_SYSTEM_PROMPT_CACHE: str | None = None
+_RAG_MANUAL_CACHE: str | None = None
+_TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
+
+
+def _build_cockpit_fc_system_prompt() -> str:
+    global _FC_SYSTEM_PROMPT_CACHE
+    if _FC_SYSTEM_PROMPT_CACHE is None:
+        schema_json = json.dumps(build_tool_schema_bundle("2k")["tools"], ensure_ascii=False, separators=(",", ":"))
+        _FC_SYSTEM_PROMPT_CACHE = (
+            "你是智能座舱车控 Function-Call 引擎。请严格根据用户指令与当前车况，仅输出合法 JSON，格式为 "
+            '{"tool_calls":[{"name":"工具名","arguments":{...}}]}；不要输出多余解释或 Markdown 代码块。'
+            '若指令缺少必要参数需要追问，或处于 D 档行驶且触发安全红线（打开尾门、关闭近光灯、解锁儿童锁），请输出 {"tool_calls":[]}。\n'
+            f"可用工具定义：{schema_json}"
+        )
+    return _FC_SYSTEM_PROMPT_CACHE
+
+
+def _build_shared_manual_prefix(target_chars: int = 8800) -> str:
+    """Build a deterministic ~6.5K-token byte-0 shared vehicle manual prefix (zero byte-0 salt)."""
+    global _RAG_MANUAL_CACHE
+    if _RAG_MANUAL_CACHE is None:
+        blocks = [_RAG_SYSTEM_PREFIX]
+        idx = 1
+        cur = len(_RAG_SYSTEM_PREFIX)
+        while cur < target_chars:
+            ch = _MANUAL_CHAPTERS[(idx - 1) % len(_MANUAL_CHAPTERS)]
+            sec = f"【第 {idx:02d} 节】{ch}（工况索引码 M-{idx:03d}；核验条款：每 20,000 km 复检对应子系统传感器标定与连接器密封性。）\n"
+            blocks.append(sec)
+            cur += len(sec)
+            idx += 1
+        _RAG_MANUAL_CACHE = "".join(blocks)
+    return _RAG_MANUAL_CACHE
+
+
+def _build_cold_document(seed: int, req_idx: int, target_tokens: int) -> str:
+    """Build a unique varied cold document so APC reuse stays strictly near 0%."""
+    target_chars = max(1024, int(target_tokens * 1.45))
+    rng = random.Random(seed * 100003 + req_idx * 97)
+    lines = [f"[DOC-{seed}-{req_idx}] 车辆跨域诊断与路测复盘归档（唯一编号 #{req_idx:05d}）。"]
+    cur = len(lines[0])
+    seg = 0
+    while cur < target_chars:
+        ch = _MANUAL_CHAPTERS[(req_idx + seg) % len(_MANUAL_CHAPTERS)]
+        temp = rng.randint(-18, 42)
+        spd = rng.randint(0, 128)
+        soc = rng.randint(8, 98)
+        dtc = f"P{rng.randint(1000, 9999)}"
+        ln = f" 记录{seg:03d}|DTC={dtc}|环境={temp}C|车速={spd}km/h|SOC={soc}%：{ch}"
+        lines.append(ln)
+        cur += len(ln)
+        seg += 1
+    lines.append("\n请用不超过 150 字简明总结上述冷文档中的 3 条关键安全风险与可执行处置动作。")
+    return "\n".join(lines)
 
 
 def sample_length_distribution(rng: random.Random, profile: str) -> tuple[int, int]:
@@ -159,11 +230,20 @@ def build_real_scenario_specs(
 
     if scenario == "short_fc_online":
         items = load_function_call_jsonl(dataset_path, limit=max(count, 200))
+        sys_prompt = _build_cockpit_fc_system_prompt()
         for i in range(count):
             it = items[i % len(items)]
             _, out_tok = sample_length_distribution(rng, scenario)
+            exp = it.get("expected_tool_call") or {}
+            if isinstance(exp, dict) and ("gear" in exp or "speed_kph" in exp):
+                user_msg = f"指令：{it['prompt']}\n当前车况：档位={exp.get('gear', 'D')}，车速={exp.get('speed_kph', 0)}km/h"
+            else:
+                user_msg = str(it["prompt"])
             specs.append(BenchRequestSpec(
-                req_id=i, prompt=it["prompt"], max_tokens=max(out_tok, int(it["max_tokens"])),
+                req_id=i,
+                prompt=it["prompt"],
+                messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
+                max_tokens=max(out_tok, int(it["max_tokens"])),
                 request_tier="short_fc", ttft_sla_ms=800.0, tpot_sla_ms=35.0, itl_sla_ms=80.0,
                 expected_tool_call=it.get("expected_tool_call"),
             ))
@@ -193,10 +273,10 @@ def build_real_scenario_specs(
             is_long = (i % 4 == 0)
             in_tok, out_tok = sample_length_distribution(rng, "cold_longctx_hol" if is_long else "short_fc_online")
             if is_long:
-                # Unique cold document per request -> zero accidental APC hits.
-                doc = f"[DOC-{seed}-{i}] " + ("行车记录与跨域诊断日志样本段落。" * max(64, in_tok // 16))
+                # Unique varied cold document per request -> zero accidental APC hits.
+                doc = _build_cold_document(seed, i, in_tok)
                 specs.append(BenchRequestSpec(
-                    req_id=i, prompt=doc + "\n请总结 3 条关键安全风险与处置动作。", max_tokens=out_tok,
+                    req_id=i, prompt=doc, max_tokens=out_tok,
                     request_tier="cold_long_upload", ttft_sla_ms=3000.0, tpot_sla_ms=50.0, itl_sla_ms=120.0,
                 ))
             else:
@@ -208,14 +288,16 @@ def build_real_scenario_specs(
 
     if scenario == "hot_manual_rag":
         items = load_rag_prefix_jsonl(dataset_path, limit=count) if dataset_path else []
+        shared_manual = _build_shared_manual_prefix()
         for i in range(count):
-            in_tok, out_tok = sample_length_distribution(rng, scenario)
+            _, out_tok = sample_length_distribution(rng, scenario)
             if items:
                 it = items[i % len(items)]
                 prompt, mt = it["prompt"], max(out_tok, int(it["max_tokens"]))
             else:
-                # Byte-0 shared system+manual prefix; dynamic retrieval snippet & query stay at tail.
-                prompt = f"{_RAG_SYSTEM_PREFIX}\n检索片段 #{i}：冬季快充与轮胎胎压边界工况。\n问题：针对工况 #{i} 应如何操作？"
+                # Byte-0 shared ~6.5K-token vehicle manual prefix; dynamic retrieval snippet & query stay at tail.
+                ch = _MANUAL_CHAPTERS[i % len(_MANUAL_CHAPTERS)]
+                prompt = f"{shared_manual}\n检索片段 #{i:04d}：{ch}\n问题：针对工况 #{i:04d}，请列出 3 条关键操作与安全边界。"
                 mt = out_tok
             specs.append(BenchRequestSpec(
                 req_id=i, prompt=prompt, max_tokens=mt,
@@ -269,14 +351,37 @@ def build_real_scenario_specs(
 
 def _parse_tool_calls_from_text(text: str) -> list[dict[str, Any]]:
     raw = (text or "").strip()
+    if not raw:
+        return []
+    tag_matches = _TOOL_CALL_TAG_RE.findall(raw)
+    if tag_matches:
+        parsed_tags: list[dict[str, Any]] = []
+        for blk in tag_matches:
+            try:
+                obj = json.loads(blk)
+                if isinstance(obj, dict):
+                    parsed_tags.append(obj)
+            except Exception:
+                continue
+        if parsed_tags:
+            return parsed_tags
     if raw.startswith("```"):
         lines = [ln for ln in raw.splitlines() if not ln.strip().startswith("```")]
         raw = "\n".join(lines).strip()
-    if not raw:
-        return []
+    obj: Any = None
     try:
         obj = json.loads(raw)
     except Exception:
+        # Extract the first balanced JSON object/array embedded in explanatory text.
+        dec = json.JSONDecoder()
+        for idx, ch in enumerate(raw):
+            if ch in "{[":
+                try:
+                    obj, _end = dec.raw_decode(raw[idx:])
+                    break
+                except Exception:
+                    continue
+    if obj is None:
         return []
     if isinstance(obj, list):
         return [x for x in obj if isinstance(x, dict)]

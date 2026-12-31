@@ -149,14 +149,16 @@ def build_vllm_bench_cmd(
     model: str,
     dataset_name: str,
     dataset_path: str | Path,
+    tokenizer: str | None = None,
     request_rate: float = 0.0,
     burstiness: float = 1.0,
     num_prompts: int = 200,
-    goodput: tuple[str, ...] = ("ttft:2000", "tpot:50", "itl:120"),
+    max_concurrency: int | None = None,
+    goodput: tuple[str, ...] = ("ttft:2000", "tpot:50"),
     result_dir: str | Path = ".",
     extra_args: list[str] | None = None,
 ) -> list[str]:
-    """Build deterministic `vllm bench serve` CLI command."""
+    """Build deterministic `vllm bench serve` CLI command aligned with vLLM 0.36+."""
     cmd = [
         "vllm", "bench", "serve",
         "--backend", "openai-chat",
@@ -169,15 +171,24 @@ def build_vllm_bench_cmd(
         "--request-rate", str(float(request_rate) if request_rate > 0 else "inf"),
         "--burstiness", str(float(burstiness)),
         "--percentile-metrics", "ttft,tpot,itl,e2el",
+        "--metric-percentiles", "50,95,99",
         "--save-result",
         "--save-detailed",
         "--result-dir", str(result_dir),
     ]
+    if tokenizer:
+        cmd.extend(["--tokenizer", str(tokenizer)])
+    if max_concurrency is not None and int(max_concurrency) > 0:
+        cmd.extend(["--max-concurrency", str(int(max_concurrency))])
+    if dataset_name in ("custom", "custom_image", "custom_audio"):
+        cmd.extend(["--custom-output-len", "-1"])
     if dataset_name == "custom_image":
         cmd.append("--custom-ensure-client-side-data")
-    if goodput:
+    # vLLM --goodput accepts only "ttft", "tpot", "e2el" (not "itl").
+    valid_goodput = [g for g in goodput if g.split(":", 1)[0].strip().lower() in ("ttft", "tpot", "e2el")]
+    if valid_goodput:
         cmd.append("--goodput")
-        cmd.extend(goodput)
+        cmd.extend(valid_goodput)
     if extra_args:
         cmd.extend(extra_args)
     return cmd
@@ -188,6 +199,7 @@ def build_aiperf_cmd(
     base_url: str,
     model: str,
     dataset_path: str | Path,
+    tokenizer: str | None = None,
     dataset_type: str = "mooncake_trace",
     request_rate: float = 0.0,
     ramp_duration_s: float = 0.0,
@@ -209,6 +221,8 @@ def build_aiperf_cmd(
         "--input-file", str(dataset_path),
         "--output-artifact-dir", str(artifact_dir),
     ]
+    if tokenizer:
+        cmd.extend(["--tokenizer", str(tokenizer)])
     if fixed_schedule:
         cmd.append("--fixed-schedule")
     elif request_rate > 0:
@@ -223,23 +237,56 @@ def build_aiperf_cmd(
 def parse_vllm_bench_detailed(result_json: str | Path | dict[str, Any]) -> dict[str, Any]:
     """Normalize `vllm bench serve --save-detailed` JSON into canonical summary metrics."""
     raw = json.loads(Path(result_json).read_text(encoding="utf-8")) if isinstance(result_json, (str, Path)) else result_json
-    total = int(raw.get("completed") or 0) + int(raw.get("failed") or 0)
+    completed = int(raw.get("completed") or 0)
+    failed = int(raw.get("failed") or 0)
+    total = completed + failed
     goodput = float(raw.get("request_goodput") or 0.0)
     req_tput = float(raw.get("request_throughput") or 0.0)
+    # Prefer vLLM's measured peak concurrency; fall back to Little's Law estimate from latencies.
+    max_users = int(raw.get("max_concurrent_requests") or 0)
+    if max_users <= 0 and isinstance(raw.get("start_times"), list) and isinstance(raw.get("latencies"), list):
+        ev: list[tuple[float, int]] = []
+        for st, lat in zip(raw["start_times"], raw["latencies"]):
+            if st is not None and lat is not None and float(lat) >= 0.0:
+                ev.append((float(st), 1))
+                ev.append((float(st) + float(lat), -1))
+        ev.sort(key=lambda x: (x[0], x[1]))
+        cur = 0
+        for _t, d in ev:
+            cur += d
+            if cur > max_users:
+                max_users = cur
+    if max_users <= 0 and req_tput > 0.0 and raw.get("mean_e2el_ms"):
+        max_users = max(1, int(round(req_tput * float(raw["mean_e2el_ms"]) / 1000.0)))
+    gen_texts = raw.get("generated_texts")
+    quality = (
+        audit_output_quality([str(t or "") for t in gen_texts if t])
+        if isinstance(gen_texts, list) and gen_texts
+        else None
+    )
+    degen_ratio = float(quality["degenerate_ratio"]) if quality is not None else 0.0
+    sla_rate = (goodput / req_tput) if req_tput > 0 else 0.0
+    if quality is not None and degen_ratio > 0.0:
+        # Penalize CJK/JSON degeneracy that upstream vLLM --goodput does not check.
+        sla_rate = max(0.0, sla_rate * (1.0 - degen_ratio))
+    eff_goodput = req_tput * sla_rate
     return {
         "engine": "vllm",
         "total_requests": total,
-        "errors": int(raw.get("failed") or 0),
+        "errors": failed,
+        "wall_s": round(float(raw.get("duration") or 0.0), 3),
         "offered_qps": round(req_tput, 4),
-        "effective_goodput_qps": round(goodput, 4),
-        "sla_pass_rate": round(goodput / req_tput, 4) if req_tput > 0 else 0.0,
-        "ttft_p50_ms": round(float(raw.get("median_ttft_ms") or 0.0), 2),
+        "effective_goodput_qps": round(eff_goodput, 4),
+        "sla_pass_rate": round(sla_rate, 4),
+        "max_active_users": int(max_users),
+        "ttft_p50_ms": round(float(raw.get("median_ttft_ms") or raw.get("p50_ttft_ms") or 0.0), 2),
         "ttft_p95_ms": round(float(raw.get("p95_ttft_ms") or raw.get("p99_ttft_ms") or 0.0), 2),
-        "tpot_p50_ms": round(float(raw.get("median_tpot_ms") or 0.0), 2),
+        "tpot_p50_ms": round(float(raw.get("median_tpot_ms") or raw.get("p50_tpot_ms") or 0.0), 2),
         "tpot_p95_ms": round(float(raw.get("p95_tpot_ms") or raw.get("p99_tpot_ms") or 0.0), 2),
         "itl_p95_ms": round(float(raw.get("p95_itl_ms") or 0.0), 2),
         "itl_p99_ms": round(float(raw.get("p99_itl_ms") or 0.0), 2),
         "output_tok_s": round(float(raw.get("output_throughput") or 0.0), 2),
+        "degenerate_ratio": degen_ratio,
     }
 
 
@@ -249,17 +296,29 @@ def parse_aiperf_export(export_json: str | Path | dict[str, Any]) -> dict[str, A
 
     def _stat(name: str, field_key: str) -> float:
         entry = raw.get(name) or {}
+        if not isinstance(entry, dict):
+            return 0.0
         return round(float(entry.get(field_key) or 0.0), 2)
 
+    req_count = int((raw.get("request_count") or {}).get("avg") or (raw.get("request_count") or {}).get("count") or raw.get("total_requests") or 0)
+    err_count = int((raw.get("error_request_count") or {}).get("avg") or raw.get("error_count") or raw.get("errors") or 0)
+    offered = _stat("request_throughput", "avg")
+    lat_avg_ms = _stat("request_latency", "avg")
+    max_users = int(round(offered * lat_avg_ms / 1000.0)) if offered > 0 and lat_avg_ms > 0 else 0
     return {
         "engine": "aiperf",
+        "total_requests": req_count + err_count,
+        "errors": err_count,
+        "offered_qps": offered,
+        "effective_goodput_qps": round(offered, 4) if err_count == 0 else 0.0,
+        "sla_pass_rate": round(float(raw.get("sla_pass_rate") or (1.0 if req_count > 0 and err_count == 0 else 0.0)), 4),
+        "max_active_users": max_users,
         "ttft_p50_ms": _stat("time_to_first_token", "p50"),
         "ttft_p95_ms": _stat("time_to_first_token", "p95"),
         "tpot_p50_ms": _stat("time_per_output_token", "p50"),
         "tpot_p95_ms": _stat("time_per_output_token", "p95"),
         "itl_p95_ms": _stat("inter_token_latency", "p95"),
         "itl_p99_ms": _stat("inter_token_latency", "p99"),
-        "offered_qps": _stat("request_throughput", "avg"),
         "output_tok_s": _stat("output_token_throughput", "avg"),
     }
 
@@ -328,12 +387,27 @@ def evaluate_detailed_records(
         if r.get("finish_reason") == "length"
         or (int(r.get("output_tokens") or 0) >= int(r.get("max_tokens") or 0) > 0 and r.get("finish_reason") != "stop")
     )
+    dispatch_span_s = 0.0
+    if scoped:
+        t_first = min(float(r.get("sent_s", 0.0)) for r in scoped)
+        t_last = max(float(r.get("sent_s", t_first)) for r in scoped)
+        dispatch_span_s = max(0.0, t_last - t_first)
+    window_underfilled = bool(
+        window_end_s is not None
+        and window_end_s > window_start_s
+        and dispatch_span_s < 0.85 * (float(window_end_s) - float(window_start_s))
+    )
+    saturated_reqs = sum(1 for r in scoped if float(r.get("sem_wait_ms") or 0.0) > 50.0)
+    offered = round(len(scoped) / eff_wall, 4)
     return {
         "total_requests": len(scoped),
         "passed_requests": len(passed),
         "errors": len(scoped) - len(ok),
         "wall_s": round(eff_wall, 3),
-        "offered_qps": round(len(scoped) / eff_wall, 4),
+        "offered_qps": offered,
+        "achieved_qps": offered,
+        "window_underfilled": window_underfilled,
+        "loadgen_saturated_requests": saturated_reqs,
         "effective_goodput_qps": round(len(passed) / eff_wall, 4),
         "sla_pass_rate": round(len(passed) / max(len(scoped), 1), 4),
         "max_active_users": int(max_users),
@@ -413,11 +487,14 @@ def run_open_loop_window(
             wait = offset_s - (time.monotonic() - t0)
             if wait > 0.0:
                 time.sleep(wait)
+        wait_t0 = time.monotonic()
         with sem:
+            sem_wait_ms = (time.monotonic() - wait_t0) * 1000.0
             sent_s = time.monotonic() - t0
             obs = dict(send_fn(spec))
             done_s = time.monotonic() - t0
         obs["req_id"] = spec.req_id
+        obs["sem_wait_ms"] = round(sem_wait_ms, 2)
         obs["sent_s"] = round(sent_s, 4)
         obs["done_s"] = round(done_s, 4)
         obs.setdefault("ttft_sla_ms", spec.ttft_sla_ms)
@@ -439,6 +516,7 @@ def run_open_loop_window(
     )
     summary["arrival_mode"] = arrival_mode
     summary["arrival_rate_qps"] = round(float(arrival_rate_qps), 4)
+    summary["target_qps"] = round(float(arrival_rate_qps), 4)
     summary["burstiness"] = round(float(burstiness), 3)
     return summary
 
@@ -465,6 +543,7 @@ def execute_with_engine(
     model: str,
     specs: list[BenchRequestSpec],
     *,
+    tokenizer: str | None = None,
     workload_kind: str = "open_loop_poisson",
     arrival_mode: str = "poisson",
     arrival_rate_qps: float = 0.0,
@@ -499,6 +578,18 @@ def execute_with_engine(
         rep["engine_requested"] = eng
         return rep
 
+    def _stderr_tail(proc: Any) -> str:
+        err = str(getattr(proc, "stderr", "") or "").strip()
+        if not err:
+            return ""
+        tail = " | ".join(ln.strip() for ln in err.splitlines()[-3:] if ln.strip())
+        return f": {tail[:180]}"
+
+    goodput_spec: tuple[str, ...] = ("ttft:2000", "tpot:50")
+    if specs:
+        s0 = specs[0]
+        goodput_spec = (f"ttft:{int(round(s0.ttft_sla_ms))}", f"tpot:{int(round(s0.tpot_sla_ms))}")
+
     fallback_reason = ""
     with tempfile.TemporaryDirectory(prefix="infer_rsi_lg_") as td:
         out_root = Path(work_dir) if work_dir is not None else Path(td)
@@ -509,9 +600,10 @@ def execute_with_engine(
                 ds_name = "custom_image" if (has_mm or workload_kind == "multimodal_custom") else "timed_trace" if arrival_mode == "trace" else "custom"
                 ds_path = export_vllm_custom_jsonl(specs, out_root / "vllm_input.jsonl")
                 cmd = build_vllm_bench_cmd(
-                    base_url=base_url, model=model, dataset_name=ds_name, dataset_path=ds_path,
-                    request_rate=arrival_rate_qps, burstiness=burstiness, num_prompts=len(specs),
-                    result_dir=out_root,
+                    base_url=base_url, model=model, tokenizer=tokenizer, dataset_name=ds_name,
+                    dataset_path=ds_path, request_rate=arrival_rate_qps, burstiness=burstiness,
+                    num_prompts=len(specs), max_concurrency=max_concurrency,
+                    goodput=goodput_spec, result_dir=out_root,
                 )
                 proc = exec_fn(cmd, capture_output=True, text=True, timeout=max(30.0, timeout_s * 4), check=False)
                 if int(getattr(proc, "returncode", 1)) == 0:
@@ -529,11 +621,11 @@ def execute_with_engine(
                         return rep
                     fallback_reason = "vllm emitted no result JSON"
                 else:
-                    fallback_reason = f"vllm exit code {getattr(proc, 'returncode', 1)}"
+                    fallback_reason = f"vllm exit code {getattr(proc, 'returncode', 1)}{_stderr_tail(proc)}"
             elif eng == "aiperf":
                 ds_path = export_aiperf_mooncake_jsonl(specs, out_root / "aiperf_input.jsonl")
                 cmd = build_aiperf_cmd(
-                    base_url=base_url, model=model, dataset_path=ds_path,
+                    base_url=base_url, model=model, tokenizer=tokenizer, dataset_path=ds_path,
                     dataset_type="mooncake_trace", request_rate=arrival_rate_qps,
                     fixed_schedule=(arrival_mode == "trace"), artifact_dir=out_root,
                 )
@@ -547,7 +639,7 @@ def execute_with_engine(
                     rep["arrival_rate_qps"] = round(float(arrival_rate_qps), 4)
                     return rep
                 fallback_reason = (
-                    f"aiperf exit code {getattr(proc, 'returncode', 1)}"
+                    f"aiperf exit code {getattr(proc, 'returncode', 1)}{_stderr_tail(proc)}"
                     if int(getattr(proc, "returncode", 1)) != 0
                     else "aiperf emitted no profile_export_aiperf.json"
                 )
