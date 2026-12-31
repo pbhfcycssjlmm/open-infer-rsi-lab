@@ -169,6 +169,7 @@ def load_dsmi_library(lib_path: str | None = None) -> Any | None:
 def probe_dsmi_local_npus(
     *,
     include_power: bool = False,
+    dedup_dual_die: bool = True,
     idle_hbm_threshold_mib: int = DEFAULT_IDLE_HBM_THRESHOLD_MIB,
     lib_path: str | None = None,
     lib: Any | None = None,
@@ -244,6 +245,33 @@ def probe_dsmi_local_npus(
         "dies": dies,
     }
     if include_power:
+        if dedup_dual_die and len(dies) >= 2 and len(dies) % 2 == 0:
+            by_id = {d["id"]: d for d in dies}
+            ids = sorted(by_id)
+            if ids == list(range(len(ids))):
+                pairs = [(ids[i], ids[i + 1]) for i in range(0, len(ids), 2)]
+                has_pos = any(
+                    float(by_id[a].get("power_w", 0.0)) > 0 or float(by_id[b].get("power_w", 0.0)) > 0
+                    for a, b in pairs
+                )
+                all_dup = all(
+                    not (
+                        float(by_id[a].get("power_w", 0.0)) > 0
+                        and float(by_id[b].get("power_w", 0.0)) > 0
+                        and abs(float(by_id[a]["power_w"]) - float(by_id[b]["power_w"])) > 0.15
+                    )
+                    for a, b in pairs
+                )
+                if has_pos and all_dup:
+                    total_power_w = 0.0
+                    for a, b in pairs:
+                        pa = float(by_id[a].get("power_w", 0.0))
+                        pb = float(by_id[b].get("power_w", 0.0))
+                        shared = pa if pa > 0 else pb
+                        half = round(shared / 2.0, 1)
+                        by_id[a]["power_w"] = half
+                        by_id[b]["power_w"] = half
+                        total_power_w += shared
         result["total_power_w"] = round(total_power_w, 1)
     return result
 

@@ -29,7 +29,6 @@ def _prompts(n: int) -> list[dict]:
 class TestTraceReplay(unittest.TestCase):
     def setUp(self) -> None:
         self._orig = tr._send
-        self._orig_sampler = tr.sample_npu_power
 
     def tearDown(self) -> None:
         tr._send = self._orig
@@ -68,10 +67,13 @@ class TestTraceReplay(unittest.TestCase):
         self.assertEqual(r["errors"], 10)
         self.assertEqual(r["sla_pass_rate"], 0.0)
 
-    def test_single_token_output_exempt_from_tpot(self) -> None:
-        self._stub(out_tokens=1, tpot_ms=9999.0)
+    def test_single_token_output_exempt_only_on_natural_stop(self) -> None:
+        self._stub(out_tokens=1, tpot_ms=9999.0, finish_reason="stop")
         r = tr.run_replay("http://x", "m", _prompts(5), concurrency=2, ttft_sla_ms=3000.0, tpot_sla_ms=50.0)
         self.assertEqual(r["sla_pass_rate"], 1.0)
+        self._stub(out_tokens=1, tpot_ms=9999.0, finish_reason="length")
+        r2 = tr.run_replay("http://x", "m", _prompts(5), concurrency=2, ttft_sla_ms=3000.0, tpot_sla_ms=50.0)
+        self.assertEqual(r2["sla_pass_rate"], 0.0)
 
     def test_reports_authentic_input_length(self) -> None:
         self._stub()
@@ -112,16 +114,19 @@ class TestTraceReplay(unittest.TestCase):
             seen_prompts.append(prompt)
             return original(url, model, prompt, max_tokens, timeout_s)
 
+        from unittest.mock import patch
+
         tr._send = recording_send
-        sampler_calls: list[tuple] = []
+        samples_seq = iter([(400.0, "dcmi"), (600.0, "dcmi")])
+        calls: list[tuple] = []
 
-        def fake_sampler(stop, samples, chip_tag, npu_ids):
-            sampler_calls.append((chip_tag, npu_ids))
-            samples.extend([400.0, 600.0])
+        def fake_npu_once(dev_ids=None, chip_tag=""):
+            calls.append((chip_tag, dev_ids))
+            return next(samples_seq, (0.0, "none"))
 
-        tr.sample_npu_power = fake_sampler
         try:
-            with tempfile.TemporaryDirectory() as td:
+            with tempfile.TemporaryDirectory() as td, \
+                 patch("infer_rsi.bench.power_telemetry.sample_power_once", side_effect=lambda src, dev_ids=None, chip_tag="": fake_npu_once(dev_ids, chip_tag)):
                 trace = Path(td) / "t.jsonl"
                 trace.write_text("", encoding="utf-8")
                 for i in range(4):
@@ -136,13 +141,13 @@ class TestTraceReplay(unittest.TestCase):
                 sweep = json.loads(out.read_text())["sweeps"][0]
                 self.assertEqual(sweep["total_requests"], 2)
                 self.assertEqual(sweep["warmup_reqs_excluded"], 1)
-                self.assertEqual(sweep["avg_power_w"], 500.0)
+                self.assertEqual(sweep["avg_power_w"], 400.0)
+                self.assertEqual(sweep["power_backend"], "dcmi")
                 self.assertGreater(sweep["tok_per_mw"], 0.0)
                 self.assertEqual(len(seen_prompts), 3)
-                self.assertEqual(len(sampler_calls), 1)
+                self.assertGreaterEqual(len(calls), 1)
         finally:
             tr._send = self._orig
-            tr.sample_npu_power = self._orig_sampler
 
     def test_cli_rejects_warmup_consuming_whole_sweep(self) -> None:
         self._stub()

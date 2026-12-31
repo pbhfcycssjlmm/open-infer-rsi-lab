@@ -28,6 +28,8 @@ _HARNESS_REL_FILES: tuple[str, ...] = (
     "proofs.py",
 )
 _REPEAT_CHAR_RE = re.compile(r"([^\s\-=_─━═*#|│+~`])\1{23,}")
+_CONTIGUOUS_PHRASE_LOOP_RE = re.compile(r"(.{6,40}?)\1{4,}")
+_STRIP_DECOR_RE = re.compile(r"[\s\-=_─━═*#|│+~`]+")
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,14 @@ def _is_repetitive(text: str) -> bool:
             if any(any(ch.isalnum() for ch in w) for w in tokens[i : i + 4])
         )
         if ngrams and ngrams.most_common(1)[0][1] >= 6:
+            return True
+    compact = _STRIP_DECOR_RE.sub("", text)
+    if len(compact) >= 48 and _CONTIGUOUS_PHRASE_LOOP_RE.search(compact):
+        return True
+    if len(compact) >= 80:
+        # Non-overlapping 8-char chunk count catches CJK/JSON loops with tiny variations.
+        chunks = [compact[i : i + 8] for i in range(0, len(compact) - 7, 8)]
+        if chunks and Counter(chunks).most_common(1)[0][1] >= 6:
             return True
     return False
 

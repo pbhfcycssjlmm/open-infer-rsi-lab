@@ -49,31 +49,18 @@ def sample_npu_power(
     chip_tag: str,
     npu_ids: "set[int] | None",
 ) -> None:
-    """1 s `npu-smi` aggregate power sampler. Sums only the dies in `npu_ids` when given.
+    """1 s Ascend NPU aggregate power sampler (DCMI -> DSMI -> npu-smi).
 
     The caller must record which dies were sampled: `npu_ids=None` means "every die
-    visible to npu-smi", which is only comparable across runs when both sides run on
+    visible to telemetry", which is only comparable across runs when both sides run on
     the same number of dies.
     """
+    from infer_rsi.bench.power_telemetry import sample_npu_power_once
+
     while not stop.is_set():
         try:
-            out = subprocess.check_output(["npu-smi", "info"], text=True, timeout=4)
-            tot = 0.0
-            for line in out.splitlines():
-                if chip_tag not in line:
-                    continue
-                cols = [x.strip() for x in line.split("|") if x.strip()]
-                if len(cols) < 3:
-                    continue
-                nid = int(cols[0].split()[0])
-                if npu_ids is not None and nid not in npu_ids:
-                    continue
-                ok_idx = next((i for i, c in enumerate(cols) if c in ("OK", "Alarm", "Warning")), -1)
-                if ok_idx >= 0 and ok_idx + 1 < len(cols):
-                    w_tok = cols[ok_idx + 1].split()[0]
-                    if w_tok != "-":
-                        tot += float(w_tok)
-            if tot > 0:
+            tot, _backend = sample_npu_power_once(dev_ids=npu_ids, chip_tag=chip_tag)
+            if tot > 0.0:
                 samples.append(tot)
         except Exception:
             pass

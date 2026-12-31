@@ -14,8 +14,9 @@ import json
 from pathlib import Path
 import time
 from typing import Any
-from urllib.error import URLError
-from urllib.request import Request, urlopen
+
+from infer_rsi.bench._common import percentile_or_zero
+from infer_rsi.bench.http_client import stream_openai_chat
 
 
 @dataclass
@@ -31,17 +32,16 @@ class PeerEndpointMetrics:
     throughput_tok_s: float
     apc_speedup_x: float = 1.0
     notes: str = ""
+    itl_p50_ms: float = 0.0
+    itl_p95_ms: float = 0.0
+    itl_p99_ms: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 def _pct(vals: list[float], q: float) -> float:
-    if not vals:
-        return 0.0
-    s = sorted(vals)
-    idx = min(len(s) - 1, max(0, int(round(q * (len(s) - 1)))))
-    return round(s[idx], 2)
+    return percentile_or_zero(vals, q)
 
 
 def probe_openai_endpoint(
@@ -53,38 +53,34 @@ def probe_openai_endpoint(
     max_tokens: int = 64,
     timeout_s: float = 60.0,
 ) -> PeerEndpointMetrics:
-    """Probe an OpenAI-compatible `/v1/chat/completions` endpoint with identical prompts."""
-    url = f"{base_url.rstrip('/')}/v1/chat/completions"
+    """Probe an OpenAI-compatible endpoint via streaming SSE for true TTFT/TPOT/ITL."""
     ttfts: list[float] = []
     tpots: list[float] = []
+    itls: list[float] = []
     total_out_toks = 0
     ok = err = 0
     t_wall0 = time.monotonic()
 
-    for prompt in prompts:
-        body = json.dumps(
-            {
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": max_tokens,
-                "temperature": 0.0,
-                "stream": False,
-            }
-        ).encode("utf-8")
-        req = Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-        t0 = time.monotonic()
-        try:
-            with urlopen(req, timeout=timeout_s) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            dt_ms = (time.monotonic() - t0) * 1000.0
-            usage = data.get("usage") or {}
-            comp_toks = int(usage.get("completion_tokens") or max_tokens)
-            total_out_toks += max(comp_toks, 1)
-            ttfts.append(dt_ms if comp_toks <= 1 else round(dt_ms * 0.25, 2))
-            tpots.append(round(dt_ms / max(comp_toks, 1), 2))
-            ok += 1
-        except (URLError, TimeoutError, OSError, ValueError):
+    for idx, prompt in enumerate(prompts):
+        res = stream_openai_chat(
+            base_url,
+            model,
+            prompt=prompt,
+            max_tokens=max_tokens,
+            temperature=0.0,
+            timeout_s=timeout_s,
+            req_id=idx,
+        )
+        if not res.get("ok"):
             err += 1
+            continue
+        out_toks = int(res.get("output_tokens") or 0)
+        total_out_toks += max(out_toks, 1)
+        ttfts.append(float(res["ttft_ms"]))
+        if out_toks > 1:
+            tpots.append(float(res["tpot_ms"]))
+        itls.extend(float(x) for x in res.get("itl_ms", ()))
+        ok += 1
 
     wall_s = max(time.monotonic() - t_wall0, 1e-3)
     return PeerEndpointMetrics(
@@ -97,6 +93,9 @@ def probe_openai_endpoint(
         tpot_p50_ms=_pct(tpots, 0.50),
         tpot_p95_ms=_pct(tpots, 0.95),
         throughput_tok_s=round(total_out_toks / wall_s, 2),
+        itl_p50_ms=_pct(itls, 0.50),
+        itl_p95_ms=_pct(itls, 0.95),
+        itl_p99_ms=_pct(itls, 0.99),
     )
 
 
@@ -166,4 +165,7 @@ def load_peer_metrics_json(path: str | Path) -> PeerEndpointMetrics:
         throughput_tok_s=float(raw.get("throughput_tok_s", 0.0)),
         apc_speedup_x=float(raw.get("apc_speedup_x", 1.0)),
         notes=str(raw.get("notes", "")),
+        itl_p50_ms=float(raw.get("itl_p50_ms", 0.0)),
+        itl_p95_ms=float(raw.get("itl_p95_ms", 0.0)),
+        itl_p99_ms=float(raw.get("itl_p99_ms", 0.0)),
     )

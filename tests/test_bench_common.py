@@ -61,45 +61,39 @@ class TestSampleNpuPower(unittest.TestCase):
     def test_filters_to_requested_die_ids(self) -> None:
         import threading
         import time
+        from unittest.mock import patch
 
-        import infer_rsi.bench._common as c
-
-        orig = c.subprocess.check_output
-        c.subprocess.check_output = lambda *a, **k: (
-            "| 0 | Ascend950DT | OK | 500 |\n| 1 | Ascend950DT | OK | 510 |\n"
-            "| 2 | Ascend950DT | OK | 520 |\n"
-        )
-        try:
+        dcmi_map = {
+            0: {"power_w": 500.0},
+            1: {"power_w": 510.0},
+            2: {"power_w": 520.0},
+        }
+        with patch("infer_rsi.hardware.npu_telemetry.collect_dcmi_live", return_value=dcmi_map):
             stop = threading.Event()
             out: list[float] = []
             t = threading.Thread(target=sample_npu_power, args=(stop, out, "Ascend950DT", {0, 1}), daemon=True)
             t.start()
-            time.sleep(1.3)
+            time.sleep(0.2)
             stop.set()
             t.join(timeout=2)
-        finally:
-            c.subprocess.check_output = orig
         self.assertTrue(out)
         self.assertTrue(all(abs(x - 1010.0) < 1e-6 for x in out), out)
 
-    def test_unrelated_chip_lines_are_skipped(self) -> None:
+    def test_returns_empty_when_no_backend_available(self) -> None:
         import threading
         import time
+        from unittest.mock import patch
 
-        import infer_rsi.bench._common as c
-
-        orig = c.subprocess.check_output
-        c.subprocess.check_output = lambda *a, **k: "| 0 | SomeOtherChip | OK | 500 |\n"
-        try:
+        with patch("infer_rsi.hardware.npu_telemetry.collect_dcmi_live", return_value={}), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_dsmi_live", return_value={}), \
+             patch("infer_rsi.hardware.npu_telemetry.collect_npu_smi_live", return_value={}):
             stop = threading.Event()
             out: list[float] = []
             t = threading.Thread(target=sample_npu_power, args=(stop, out, "Ascend950DT", None), daemon=True)
             t.start()
-            time.sleep(1.3)
+            time.sleep(0.2)
             stop.set()
             t.join(timeout=2)
-        finally:
-            c.subprocess.check_output = orig
         self.assertEqual(out, [])
 
 

@@ -28,58 +28,34 @@ from infer_rsi.bench.mooncake_trace_adapter import (
     load_mooncake_trace_jsonl,
     synthesize_replay_prompts,
 )
-from infer_rsi.bench._common import percentile_or_zero, sample_npu_power
+from infer_rsi.bench._common import percentile_or_zero
+from infer_rsi.bench.http_client import stream_openai_chat
+from infer_rsi.bench.power_telemetry import DevicePowerSampler
 from infer_rsi.bench.proofs import audit_output_quality
-from infer_rsi.bench.gpu_fair_sweep import PowerSampler  # reuse GPU scope-aware sampler
 
 
 def _send(url: str, model: str, prompt: str, max_tokens: int, timeout_s: float) -> dict[str, Any]:
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-        "temperature": 0.0,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-        "chat_template_kwargs": {"enable_thinking": False},
+    res = stream_openai_chat(
+        url,
+        model,
+        prompt=prompt,
+        max_tokens=max_tokens,
+        temperature=0.0,
+        enable_thinking=False,
+        timeout_s=timeout_s,
+    )
+    return {
+        "ok": bool(res["ok"]),
+        "ttft_ms": float(res["ttft_ms"]),
+        "tpot_ms": float(res["tpot_ms"]),
+        "itl_ms": list(res.get("itl_ms") or ()),
+        "itl_p99_ms": float(res.get("itl_p99_ms") or 0.0),
+        "out_tokens": int(res["output_tokens"]),
+        "expected_output_tokens": int(max_tokens),
+        "finish_reason": str(res.get("finish_reason") or ""),
+        "error": str(res["error"]),
+        "text": str(res["text"]),
     }
-    import urllib.request
-
-    t0 = time.perf_counter()
-    first_t = None
-    out_toks = 0
-    text_parts: list[str] = []
-    try:
-        req = urllib.request.Request(
-            f"{url.rstrip('/')}/v1/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            for raw in resp:
-                line = raw.decode("utf-8", "ignore").strip()
-                if not line.startswith("data: "):
-                    continue
-                body = line[6:]
-                if body == "[DONE]":
-                    break
-                obj = json.loads(body)
-                if obj.get("choices"):
-                    delta = obj["choices"][0].get("delta", {})
-                    piece = delta.get("content") or delta.get("reasoning_content")
-                    if first_t is None and piece:
-                        first_t = time.perf_counter()
-                    if piece:
-                        text_parts.append(str(piece))
-                if obj.get("usage") and obj["usage"].get("completion_tokens"):
-                    out_toks = int(obj["usage"]["completion_tokens"])
-        t1 = time.perf_counter()
-        ttft = (first_t - t0) * 1000.0 if first_t else (t1 - t0) * 1000.0
-        tpot = ((t1 - first_t) * 1000.0 / max(out_toks - 1, 1)) if first_t and out_toks > 1 else 0.0
-        return {"ok": True, "ttft_ms": ttft, "tpot_ms": tpot, "out_tokens": out_toks, "error": "", "text": "".join(text_parts)}
-    except Exception as exc:
-        t1 = time.perf_counter()
-        return {"ok": False, "ttft_ms": 0.0, "tpot_ms": 0.0, "out_tokens": 0, "error": str(exc)[:160], "text": ""}
 
 
 _pctl = percentile_or_zero  # canonical nearest-rank (floor) rule, shared across benches
@@ -104,6 +80,7 @@ def run_replay(
         with sem:
             r = _send(url, model, p["prompt"], p["max_tokens"], timeout_s)
             r["target_input_tokens"] = p["target_input_tokens"]
+            r.setdefault("expected_output_tokens", p["max_tokens"])
             return r
 
     t0 = time.perf_counter()
@@ -114,17 +91,22 @@ def run_replay(
     ok = [r for r in rows if r["ok"]]
     passed = [
         r for r in ok
-        if r["ttft_ms"] <= ttft_sla_ms and (r["tpot_ms"] <= tpot_sla_ms or r["out_tokens"] <= 1)
+        if r["ttft_ms"] <= ttft_sla_ms
+        and (
+            (r["out_tokens"] >= 2 and r["tpot_ms"] <= tpot_sla_ms)
+            or (r["out_tokens"] == 1 and r.get("finish_reason") == "stop")
+        )
     ]
     out_tokens = sum(r["out_tokens"] for r in ok)
+    all_itls = [float(x) for r in ok for x in (r.get("itl_ms") or ())]
     quality = audit_output_quality([r.get("text", "") for r in ok])
     # `text` is optional for custom harnesses; absent text means quality is not
     # measured, never a silent 100. Real _send supplies it on successful streams.
     quality_measured = all("text" in r for r in ok) if ok else False
     truncated = sum(
         1 for r in ok
-        if r["out_tokens"] >= r.get("expected_output_tokens", 0) > 0
-        and r.get("finish_reason") == "length"
+        if r.get("finish_reason") == "length"
+        or (r["out_tokens"] >= r.get("expected_output_tokens", 0) > 0 and r.get("finish_reason") != "stop")
     )
     return {
         "total_requests": len(rows),
@@ -140,6 +122,9 @@ def run_replay(
         "out_tok_s": round(out_tokens / max(wall, 1e-6), 2),
         "ttft_p95_ms": _pctl([r["ttft_ms"] for r in ok], 0.95),
         "tpot_p95_ms": _pctl([r["tpot_ms"] for r in ok if r["out_tokens"] > 1], 0.95),
+        "itl_p50_ms": _pctl(all_itls, 0.50),
+        "itl_p95_ms": _pctl(all_itls, 0.95),
+        "itl_p99_ms": _pctl(all_itls, 0.99),
         "avg_target_input_tokens": round(
             sum(r["target_input_tokens"] for r in rows) / max(len(rows), 1), 1
         ),
@@ -157,7 +142,7 @@ def _main_impl(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--sweeps", default="32:200,64:200", help="concurrency:requests pairs")
     ap.add_argument("--ttft-sla-ms", type=float, default=3000.0)
     ap.add_argument("--tpot-sla-ms", type=float, default=50.0)
-    ap.add_argument("--power-source", choices=("npu", "gpu", "none"), default="none")
+    ap.add_argument("--power-source", choices=("auto", "npu", "gpu", "none"), default="none")
     ap.add_argument("--chip-tag", default="Ascend950DT")
     ap.add_argument("--npu-ids", default="")
     ap.add_argument("--gpu-indices", default="")
@@ -209,15 +194,9 @@ def _main_impl(argv: "list[str] | None" = None) -> int:
                 "increase the sweep request count or lower --warmup-reqs"
             )
 
-        pw: list[float] = []
-        stop = threading.Event()
-        sampler = None
-        if args.power_source == "npu":
-            th = threading.Thread(target=sample_npu_power, args=(stop, pw, args.chip_tag, npu_set), daemon=True)
-            th.start()
-        elif args.power_source == "gpu":
-            sampler = PowerSampler(gpu_set)
-            sampler.start()
+        dev_ids = gpu_set if args.power_source == "gpu" else npu_set
+        sampler = DevicePowerSampler(args.power_source, chip_tag=args.chip_tag, dev_ids=dev_ids)
+        sampler.start()
 
         res = run_replay(
             args.url, args.model, measured,
@@ -225,15 +204,9 @@ def _main_impl(argv: "list[str] | None" = None) -> int:
         )
         res["warmup_reqs_excluded"] = warmup_n
 
-        scope: dict[str, Any] = {}
-        if args.power_source == "npu":
-            stop.set()
-            th.join(timeout=2)
-            scope = {"power_sampled_die_ids": sorted(npu_set) if npu_set else "ALL_VISIBLE_DIES"}
-            res["avg_power_w"] = round(sum(pw) / len(pw), 1) if pw else 0.0
-        elif args.power_source == "gpu" and sampler is not None:
-            scope = sampler.stop_summary()
-            res["avg_power_w"] = scope.get("avg_w", 0.0)
+        scope = sampler.stop_summary()
+        res["avg_power_w"] = scope.get("avg_w", 0.0)
+        res["power_backend"] = scope.get("backend", "none")
         if res.get("avg_power_w"):
             res["tok_per_mw"] = round(res["out_tok_s"] / (res["avg_power_w"] / 1e6), 1)
         res["power_scope"] = scope
