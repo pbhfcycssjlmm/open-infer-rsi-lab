@@ -202,6 +202,7 @@ def build_aiperf_cmd(
     tokenizer: str | None = None,
     dataset_type: str = "mooncake_trace",
     request_rate: float = 0.0,
+    num_prompts: int = 0,
     ramp_duration_s: float = 0.0,
     fixed_schedule: bool = False,
     artifact_dir: str | Path = ".",
@@ -217,16 +218,19 @@ def build_aiperf_cmd(
         "--url", url,
         "--endpoint-type", "chat",
         "--streaming",
+        "--ui-type", "none",
         "--custom-dataset-type", dataset_type,
         "--input-file", str(dataset_path),
         "--output-artifact-dir", str(artifact_dir),
     ]
     if tokenizer:
-        cmd.extend(["--tokenizer", str(tokenizer)])
+        cmd.extend(["--tokenizer", str(tokenizer), "--tokenizer-trust-remote-code"])
     if fixed_schedule:
         cmd.append("--fixed-schedule")
     elif request_rate > 0:
-        cmd.extend(["--request-rate", str(float(request_rate))])
+        cmd.extend(["--no-fixed-schedule", "--request-rate", str(float(request_rate))])
+        if int(num_prompts) > 0:
+            cmd.extend(["--request-count", str(int(num_prompts))])
     if ramp_duration_s > 0:
         cmd.extend(["--request-rate-ramp-duration", str(float(ramp_duration_s))])
     if extra_args:
@@ -614,12 +618,16 @@ def execute_with_engine(
                     )
                     if cands:
                         rep = parse_vllm_bench_detailed(cands[0])
-                        rep["engine_used"] = "vllm"
-                        rep["engine_requested"] = eng
-                        rep["arrival_mode"] = arrival_mode
-                        rep["arrival_rate_qps"] = round(float(arrival_rate_qps), 4)
-                        return rep
-                    fallback_reason = "vllm emitted no result JSON"
+                        if int(rep.get("total_requests") or 0) > 0 and int(rep.get("errors") or 0) >= int(rep.get("total_requests") or 0):
+                            fallback_reason = f"vllm 100% failed ({rep['errors']}/{rep['total_requests']})"
+                        else:
+                            rep["engine_used"] = "vllm"
+                            rep["engine_requested"] = eng
+                            rep["arrival_mode"] = arrival_mode
+                            rep["arrival_rate_qps"] = round(float(arrival_rate_qps), 4)
+                            return rep
+                    else:
+                        fallback_reason = "vllm emitted no result JSON"
                 else:
                     fallback_reason = f"vllm exit code {getattr(proc, 'returncode', 1)}{_stderr_tail(proc)}"
             elif eng == "aiperf":
@@ -627,6 +635,7 @@ def execute_with_engine(
                 cmd = build_aiperf_cmd(
                     base_url=base_url, model=model, tokenizer=tokenizer, dataset_path=ds_path,
                     dataset_type="mooncake_trace", request_rate=arrival_rate_qps,
+                    num_prompts=len(specs),
                     fixed_schedule=(arrival_mode == "trace"), artifact_dir=out_root,
                 )
                 proc = exec_fn(cmd, capture_output=True, text=True, timeout=max(30.0, timeout_s * 4), check=False)

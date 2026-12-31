@@ -191,6 +191,30 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
             self.assertEqual(ra["engine_used"], "aiperf")
             self.assertEqual(ra["itl_p99_ms"], 25.0)
 
+        ai_cmd = build_aiperf_cmd(
+            base_url="http://127.0.0.1:8000", model="m", dataset_path="d.jsonl",
+            tokenizer="/models/qwen4", request_rate=2.0, num_prompts=16, artifact_dir=".",
+        )
+        self.assertIn("--ui-type", ai_cmd)
+        self.assertIn("none", ai_cmd)
+        self.assertIn("--no-fixed-schedule", ai_cmd)
+        self.assertIn("--tokenizer-trust-remote-code", ai_cmd)
+        self.assertIn("--request-count", ai_cmd)
+
+        with tempfile.TemporaryDirectory() as td:
+            def fake_vllm_all_fail(cmd, **_kw):
+                out_dir = Path(cmd[cmd.index("--result-dir") + 1])
+                (out_dir / "vllm_fail.json").write_text(json.dumps({
+                    "completed": 0, "failed": 8, "request_throughput": 0.0, "request_goodput": 0.0,
+                }), encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            with patch("infer_rsi.bench.loadgen_engines.run_open_loop_window", return_value={"ok": True, "sla_pass_rate": 1.0}) as fb2:
+                rf2 = execute_with_engine("vllm", "http://127.0.0.1:8000", "m", specs, work_dir=td, runner_fn=fake_vllm_all_fail)
+                self.assertEqual(rf2["engine_used"], "builtin")
+                self.assertIn("100% failed", rf2["engine_fallback_reason"])
+                fb2.assert_called_once()
+
         with patch("infer_rsi.bench.loadgen_engines.run_open_loop_window", return_value={"ok": True, "sla_pass_rate": 1.0}) as fb:
             rf = execute_with_engine("vllm", "http://127.0.0.1:8000", "m", specs, runner_fn=lambda *a, **k: SimpleNamespace(returncode=2))
             self.assertEqual(rf["engine_used"], "builtin")
