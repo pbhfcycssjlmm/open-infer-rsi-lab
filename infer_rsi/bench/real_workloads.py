@@ -28,7 +28,7 @@ from infer_rsi.bench.loadgen_engines import BenchRequestSpec
 LENGTH_PROFILES: dict[str, tuple[float, float, float, float, int]] = {
     "short_fc_online": (320.0, 0.35, 96.0, 0.40, 256),
     "multiturn_chat": (1024.0, 0.65, 224.0, 0.60, 1024),
-    "cold_longctx_hol": (16384.0, 0.30, 320.0, 0.35, 768),
+    "cold_longctx_hol": (16384.0, 0.30, 384.0, 0.30, 768),
     "hot_manual_rag": (8192.0, 0.25, 192.0, 0.45, 512),
     "vision_realtime_1cam": (2200.0, 0.15, 96.0, 0.35, 256),
     "vision_surround_4cam": (8198.0, 0.12, 160.0, 0.35, 384),
@@ -116,7 +116,7 @@ def _build_cold_document(seed: int, req_idx: int, target_tokens: int) -> str:
         lines.append(ln)
         cur += len(ln)
         seg += 1
-    lines.append("\n请用不超过 150 字简明总结上述冷文档中的 3 条关键安全风险与可执行处置动作。")
+    lines.append("\n请用 3 条简明要点（每条不超过 30 字，总计不超过 120 字）总结上述冷文档中的关键安全风险与处置动作，不要展开长篇背景。")
     return "\n".join(lines)
 
 
@@ -213,6 +213,22 @@ def load_rag_prefix_jsonl(path: str | Path, *, limit: int = 128) -> list[dict[st
     return out
 
 
+def load_cold_longctx_jsonl(path: str | Path, *, limit: int = 128) -> list[dict[str, Any]]:
+    """Load unique cold long-context documents from JSONL (`prompt`, optional `max_tokens`)."""
+    out: list[dict[str, Any]] = []
+    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+        if not raw.strip():
+            continue
+        obj = json.loads(raw)
+        prompt = str(obj.get("prompt") or obj.get("text") or "").strip()
+        if not prompt:
+            continue
+        out.append({"prompt": prompt, "max_tokens": int(obj.get("max_tokens") or 256)})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def build_real_scenario_specs(
     scenario: str,
     *,
@@ -269,14 +285,23 @@ def build_real_scenario_specs(
         return specs
 
     if scenario == "cold_longctx_hol":
+        cold_items = load_cold_longctx_jsonl(dataset_path, limit=count) if dataset_path else []
+        long_idx = 0
         for i in range(count):
             is_long = (i % 4 == 0)
             in_tok, out_tok = sample_length_distribution(rng, "cold_longctx_hol" if is_long else "short_fc_online")
             if is_long:
-                # Unique varied cold document per request -> zero accidental APC hits.
-                doc = _build_cold_document(seed, i, in_tok)
+                if cold_items:
+                    it = cold_items[long_idx % len(cold_items)]
+                    doc = it["prompt"]
+                    mt = max(out_tok, int(it["max_tokens"]))
+                else:
+                    # Unique varied cold document per request -> zero accidental APC hits.
+                    doc = _build_cold_document(seed, i, in_tok)
+                    mt = out_tok
+                long_idx += 1
                 specs.append(BenchRequestSpec(
-                    req_id=i, prompt=doc, max_tokens=out_tok,
+                    req_id=i, prompt=doc, max_tokens=mt,
                     request_tier="cold_long_upload", ttft_sla_ms=3000.0, tpot_sla_ms=50.0, itl_sla_ms=120.0,
                 ))
             else:
@@ -441,6 +466,7 @@ __all__ = (
     "REAL_SCENARIOS",
     "build_real_scenario_specs",
     "evaluate_fc_ast_rate",
+    "load_cold_longctx_jsonl",
     "load_function_call_jsonl",
     "load_multiturn_chat_jsonl",
     "load_rag_prefix_jsonl",

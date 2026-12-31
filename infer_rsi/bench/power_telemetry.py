@@ -47,13 +47,14 @@ def _detect_npu_dies_per_chip(npu_smi_text: str | None = None) -> tuple[int | No
     smi_map = npu_telemetry.parse_npu_smi_output(text)
     if not smi_map:
         return None, 0.0
-    chip_rows = 0
+    seen_card_ids: set[int] = set()
     for raw in text.splitlines():
         if "Process id" in raw:
             break
         m = npu_telemetry._NPU_CARD_STAT_RE.match(raw)
         if m and m.group(3) not in ("NA", "-"):
-            chip_rows += 1
+            seen_card_ids.add(int(m.group(1)))
+    chip_rows = len(seen_card_ids)
     total_w = _sum_die_power(smi_map, None)
     if chip_rows <= 0:
         return None, total_w
@@ -97,7 +98,7 @@ def _dedup_dsmi_dual_die(
         o_row = dict(die_map[odd_id])
         pe = float(e_row.get("power_w", 0.0) or 0.0)
         po = float(o_row.get("power_w", 0.0) or 0.0)
-        tol = max(3.0, 0.05 * max(pe, po))
+        tol = max(15.0, 0.15 * max(pe, po))
         if pe > 0.0 and po > 0.0 and abs(pe - po) <= tol:
             half = round((pe + po) / 4.0, 2)
             e_row["power_w"] = half

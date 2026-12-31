@@ -187,6 +187,24 @@ class TestBenchV3Core(unittest.TestCase):
         self.assertEqual(dpc, 1)
         self.assertAlmostEqual(total_w, 775.5, places=1)
 
+    def test_a3_two_section_npu_smi_and_load_skew_dual_die_dedup(self) -> None:
+        # Reproduce A3 npu-smi info with per-NPU summary + duplicate per-Chip rows (8 unique NPUs, 16 dies).
+        lines = []
+        for npu_id in range(8):
+            lines.append(f"| {npu_id}   910C            | OK   | 164.5  38  0      |")
+            for chip_id in (0, 1):
+                lines.append(f"| {npu_id}   Ascend910       | OK   | 164.5  38  0      |")
+                lines.append(f"| {chip_id}   Ascend910       | 0000:0{npu_id}:0{chip_id}.0 | 0  0  1000 / 65536 |")
+        sample = "\n".join(lines)
+        dpc, tot = power_telemetry._detect_npu_dies_per_chip(sample)
+        self.assertEqual(dpc, 2)
+        self.assertAlmostEqual(tot, 164.5 * 8, delta=2.0)
+
+        # Load-time polling skew (190W vs 205W on dual-die pair) MUST still dedup cleanly when dpc=2.
+        skew_raw = {0: {"power_w": 190.0}, 1: {"power_w": 205.0}, 2: {"power_w": 180.0}, 3: {"power_w": 182.0}}
+        deduped = power_telemetry._dedup_dsmi_dual_die(skew_raw, dies_per_chip=2)
+        self.assertAlmostEqual(sum(v["power_w"] for v in deduped.values()), 378.5, delta=0.5)
+
 
 if __name__ == "__main__":
     unittest.main()
