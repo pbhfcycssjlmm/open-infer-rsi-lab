@@ -426,6 +426,22 @@ class TestPrBackportGuard(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("RuntimeWarning", proc.stderr)
 
+    def test_cli_default_manifest_resolution(self) -> None:
+        import os
+        from infer_rsi.ops.pr_backport_guard import _main_impl
+
+        with tempfile.TemporaryDirectory() as td:
+            mp = Path(td) / ".local_private" / "state" / "pr_backport_manifest.json"
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps({"entries": []}), encoding="utf-8")
+            old_cwd = Path.cwd()
+            try:
+                os.chdir(td)
+                self.assertEqual(_main_impl(["audit", "--strict"]), 0)
+                self.assertEqual(_main_impl(["verify"]), 0)
+            finally:
+                os.chdir(old_cwd)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -683,12 +683,24 @@ def _parse_repo_roots(items: Sequence[str] | None) -> dict[str, Path]:
     return roots
 
 
+def _default_manifest_path() -> Path:
+    """Resolve default pr_backport_manifest.json from CWD or repo root."""
+    candidates = (
+        Path.cwd() / ".local_private" / "state" / "pr_backport_manifest.json",
+        Path(__file__).resolve().parents[2] / ".local_private" / "state" / "pr_backport_manifest.json",
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return candidates[0]
+
+
 def _main_impl(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Upstream PR review-fix backport drift guard & L1/L2/L3 verifier.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p_aud = sub.add_parser("audit", help="Audit a backport manifest for SHA drift, missing markers, and HW smoke.")
-    p_aud.add_argument("--manifest", required=True, help="Path to pr_backport_manifest.json")
+    p_aud.add_argument("--manifest", default=None, help="Path to pr_backport_manifest.json (defaults to .local_private/state/pr_backport_manifest.json)")
     p_aud.add_argument("--repo-root", action="append", default=[], help="Map repo_key=path (repeatable)")
     p_aud.add_argument("--refresh-github", action="store_true", help="Query live GitHub PR head SHAs")
     p_aud.add_argument("--update-head-shas", action="store_true", help="Write fetched live SHAs back to manifest")
@@ -696,7 +708,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--strict", action="store_true", help="Exit 1 if any must_fix finding exists")
 
     p_ver = sub.add_parser("verify", help="Run L1/L2/L3 verification on manifest targets.")
-    p_ver.add_argument("--manifest", required=True, help="Path to pr_backport_manifest.json")
+    p_ver.add_argument("--manifest", default=None, help="Path to pr_backport_manifest.json (defaults to .local_private/state/pr_backport_manifest.json)")
     p_ver.add_argument("--repo-root", action="append", default=[], help="Map repo_key=path (repeatable)")
     p_ver.add_argument("--pr", type=int, default=None, help="Filter to a single PR number")
     p_ver.add_argument("--repo-key", default=None, help="Filter to a single target repo_key")
@@ -706,7 +718,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     repo_roots = _parse_repo_roots(args.repo_root)
-    mp = Path(args.manifest).expanduser().resolve()
+    mp = Path(args.manifest).expanduser().resolve() if args.manifest else _default_manifest_path().resolve()
     doc = load_backport_manifest(mp)
 
     if args.cmd == "audit":
