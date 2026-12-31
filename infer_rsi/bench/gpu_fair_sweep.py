@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-"""Official Registered Runner (`gpu_fair_sweep`): GPU (`nvidia-smi`) fair sweep + auto Run-Manifest archive.
+"""Compatibility shim (`gpu_fair_sweep`) delegating GPU sweeps to `cc_fair_sweep --power-source gpu`.
 
-Cross-vendor counterpart of `cc_fair_sweep` (which samples `npu-smi`). Same three-phase
-commercial workload ladder (Zipf-32 10K multi-tenant storm / shared-cockpit 4K hot
-prefix / Zipf snapback with optional conditional fault-leave), 1 s physical power
-sampling, and mandatory immutable Run-Manifest archive.
+Retains legacy public helper symbols (`PowerSampler`, `one_req`, `run_phase`, `run_mm_warmup`,
+`build_workload`, `make_text`, `zipf_weights`) for existing unit tests while routing CLI
+execution through the unified `infer_rsi.bench.cc_fair_sweep` runner.
 """
 from __future__ import annotations
 
@@ -15,16 +14,18 @@ import asyncio
 import json
 import os
 import random
+import statistics
 import subprocess
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 try:
     import aiohttp
 except ModuleNotFoundError:  # zero-GPU tests and offline tooling may not install it
     aiohttp = None  # type: ignore[assignment]
+
+from infer_rsi.bench import cc_fair_sweep
 
 MODEL = "qwen4-35b-a3b"
 _VOCAB = (
@@ -45,7 +46,7 @@ def zipf_weights(n: int, alpha: float = 1.30) -> list[float]:
 
 
 class PowerSampler:
-    """1 s `nvidia-smi power.draw` wrapper reusing shared `power_telemetry.parse_nvidia_smi_power`."""
+    """1 s `nvidia-smi power.draw` wrapper reusing `power_telemetry.parse_nvidia_smi_power`."""
 
     def __init__(self, gpu_indices: set[int] | None = None) -> None:
         self.samples_w: list[float] = []
@@ -89,29 +90,20 @@ class PowerSampler:
         }
 
 
-async def one_req(
-    sess: aiohttp.ClientSession, url: str, sys_msg: str, user_msg: str, max_tok: int
-) -> dict[str, Any]:
+async def one_req(sess: Any, url: str, sys_msg: str, user_msg: str, max_tok: int) -> dict[str, Any]:
+    if aiohttp is None:
+        return {"ok": False, "err": "aiohttp_not_installed"}
     payload = {
         "model": MODEL,
-        "messages": [
-            {"role": "system", "content": sys_msg},
-            {"role": "user", "content": user_msg},
-        ],
+        "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
         "max_tokens": max_tok,
         "temperature": 0.0,
         "stream": True,
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    t0 = time.perf_counter()
-    first_t = None
-    chunks = 0
+    t0, first_t, chunks = time.perf_counter(), None, 0
     try:
-        if aiohttp is None:
-            return {"ok": False, "err": "aiohttp_not_installed"}
-        async with sess.post(
-            f"{url}/v1/chat/completions", json=payload, timeout=aiohttp.ClientTimeout(total=180)
-        ) as resp:
+        async with sess.post(f"{url}/v1/chat/completions", json=payload, timeout=aiohttp.ClientTimeout(total=180)) as resp:
             if resp.status != 200:
                 return {"ok": False, "err": f"http_{resp.status}"}
             async for raw in resp.content:
@@ -122,10 +114,9 @@ async def one_req(
                 if d == "[DONE]":
                     break
                 try:
-                    obj = json.loads(d)
+                    choices = json.loads(d).get("choices") or []
                 except Exception:
                     continue
-                choices = obj.get("choices") or []
                 if choices and (choices[0].get("delta", {}).get("content") or ""):
                     if first_t is None:
                         first_t = time.perf_counter()
@@ -141,18 +132,10 @@ async def one_req(
 
 
 async def run_phase(
-    sess: aiohttp.ClientSession,
-    url: str,
-    name: str,
-    items: list[tuple[str, str, int]],
-    conc: int,
-    fault_cb=None,
-    gpu_indices: set[int] | None = None,
+    sess: Any, url: str, name: str, items: list[tuple[str, str, int]],
+    conc: int, fault_cb=None, gpu_indices: set[int] | None = None,
 ) -> dict[str, Any]:
-    sem = asyncio.Semaphore(conc)
-    done_cnt = 0
-    fault_fired = False
-    fault_task = None
+    sem, done_cnt, fault_fired, fault_task = asyncio.Semaphore(conc), 0, False, None
     pwr = PowerSampler(gpu_indices)
     pwr.start()
 
@@ -169,308 +152,136 @@ async def run_phase(
     t0 = time.perf_counter()
     rows = await asyncio.gather(*[worker(x) for x in items])
     if fault_task is not None:
-        # Complete fault injection before the caller closes its HTTP session.
         await fault_task
-    wall = time.perf_counter() - t0
-    p_info = pwr.stop_summary()
+    wall, p_info = time.perf_counter() - t0, pwr.stop_summary()
     ok = [r for r in rows if r["ok"]]
     ttfts = sorted(r["ttft_ms"] for r in ok)
     steady = sorted(r["ttft_ms"] for r in ok[len(ok) // 4 :]) if len(ok) >= 8 else ttfts
     tpots = sorted(r["tpot_ms"] for r in ok if r["tpot_ms"] > 0)
-    out_toks = sum(r["chunks"] for r in ok)
-    out_tps = out_toks / max(1e-6, wall)
-    tok_per_mw = round(out_tps / (p_info["avg_w"] / 1e6), 1) if p_info["avg_w"] > 0 else 0.0
-
-    def _p(a: list[float], q: float) -> float:
-        return round(a[min(len(a) - 1, int(len(a) * q))], 2) if a else 0.0
-
+    out_tps = sum(r["chunks"] for r in ok) / max(1e-6, wall)
+    p = lambda a, q: round(a[min(len(a) - 1, int(len(a) * q))], 2) if a else 0.0
     out = {
-        "phase": name,
-        "conc": conc,
-        "ok": len(ok),
-        "errs": len(rows) - len(ok),
-        "wall_s": round(wall, 3),
-        "qps": round(len(ok) / max(1e-6, wall), 2),
-        "out_tok_s": round(out_tps, 1),
-        "power": p_info,
-        "out_tok_per_mw": tok_per_mw,
-        "ttft_p50_ms": _p(ttfts, 0.50),
-        "ttft_p95_ms": _p(ttfts, 0.95),
-        "steady_ttft_p95_ms": _p(steady, 0.95),
-        "tpot_p50_ms": _p(tpots, 0.50),
-        "tpot_p95_ms": _p(tpots, 0.95),
+        "phase": name, "conc": conc, "ok": len(ok), "errs": len(rows) - len(ok),
+        "wall_s": round(wall, 3), "qps": round(len(ok) / max(1e-6, wall), 2),
+        "out_tok_s": round(out_tps, 1), "power": p_info,
+        "out_tok_per_mw": round(out_tps / (p_info["avg_w"] / 1e6), 1) if p_info["avg_w"] > 0 else 0.0,
+        "ttft_p50_ms": p(ttfts, 0.50), "ttft_p95_ms": p(ttfts, 0.95),
+        "steady_ttft_p95_ms": p(steady, 0.95), "tpot_p50_ms": p(tpots, 0.50), "tpot_p95_ms": p(tpots, 0.95),
     }
     print("PHASE_GPU:", json.dumps(out), flush=True)
     return out
 
 
 def build_workload(seed: int, tenants: int, zipf_alpha: float) -> dict[str, list[tuple[str, str, int]]]:
-    """Deterministic cold-isolated three-phase workload (Zipf storm / cockpit / snapback)."""
     rng = random.Random(seed)
-    tenant_texts = [make_text(7200, f"t8_{i}") for i in range(tenants)]
-    w = zipf_weights(tenants, zipf_alpha)
-    cockpit = make_text(2900, "shared_cockpit_vss_4k")
+    t_texts = [make_text(7200, f"t8_{i}") for i in range(tenants)]
+    w, cockpit = zipf_weights(tenants, zipf_alpha), make_text(2900, "shared_cockpit_vss_4k")
     return {
-        "p1": [
-            (rng.choices(tenant_texts, weights=w, k=1)[0], f"Turn {i}: concise status?", 24)
-            for i in range(256)
-        ],
+        "p1": [(rng.choices(t_texts, weights=w, k=1)[0], f"Turn {i}: concise status?", 24) for i in range(256)],
         "p2": [(cockpit, f"Driver cmd {i}: set AC 22C and check lane.", 24) for i in range(256)],
-        "p3": [
-            (rng.choices(tenant_texts, weights=w, k=1)[0], f"Snapback {i}: concise status?", 24)
-            for i in range(128)
-        ],
+        "p3": [(rng.choices(t_texts, weights=w, k=1)[0], f"Snapback {i}: concise status?", 24) for i in range(128)],
     }
 
 
 async def run_mm_warmup(
-    sess: aiohttp.ClientSession,
-    rs_url: str,
-    *,
-    mm_warmup_per_prefill: int = 2,
-    num_prefillers: int = 4,
-    model: str = MODEL,
-    cold_spike_threshold_ms: float = 3000.0,
-    arm: str = "",
+    sess: Any, rs_url: str, *, mm_warmup_per_prefill: int = 2, num_prefillers: int = 4,
+    model: str = MODEL, cold_spike_threshold_ms: float = 3000.0, arm: str = "",
 ) -> dict[str, Any]:
-    """Post-readiness, pre-Phase-1 two-wave unique-prefix 320x180 PNG warmup across GPU Prefillers."""
-    import statistics
     from infer_rsi.bench.cc_stage_score import _build_mm_warmup_payload
 
-    per_p = max(0, int(mm_warmup_per_prefill))
-    n_p = max(1, int(num_prefillers))
-    thresh = float(cold_spike_threshold_ms)
+    per_p, n_p, thresh = max(0, int(mm_warmup_per_prefill)), max(1, int(num_prefillers)), float(cold_spike_threshold_ms)
+    base = {
+        "mm_warmup_per_prefill": per_p, "mm_warmup_num_prefill_instances": n_p,
+        "mm_warmup_resolution": "320x180", "mm_warmup_cold_spike_threshold_ms": thresh,
+    }
     if per_p <= 0:
-        return {
-            "mm_warmup_mode": "disabled",
-            "mm_warmup_per_prefill": 0,
-            "mm_warmup_num_prefill_instances": n_p,
-            "mm_warmup_frames": 0,
-            "mm_warmup_ok": 0,
-            "mm_warmup_errors": 0,
-            "mm_warmup_resolution": "320x180",
-            "mm_warmup_first_frame_ms": 0.0,
-            "mm_warmup_last_frame_ms": 0.0,
-            "mm_warmup_cold_delta_ms": 0.0,
-            "mm_warmup_cold_spike": False,
-            "mm_warmup_cold_spike_threshold_ms": thresh,
-            "mm_warmup_wall_s": 0.0,
-        }
-
+        return {**base, "mm_warmup_mode": "disabled", "mm_warmup_frames": 0, "mm_warmup_ok": 0,
+                "mm_warmup_errors": 0, "mm_warmup_first_frame_ms": 0.0, "mm_warmup_last_frame_ms": 0.0,
+                "mm_warmup_cold_delta_ms": 0.0, "mm_warmup_cold_spike": False, "mm_warmup_wall_s": 0.0}
     total_frames = max(2, n_p * per_p)
     wave1_n = min(n_p, total_frames - 1) if total_frames >= 2 else total_frames
-    wave2_n = total_frames - wave1_n
-    t0 = time.perf_counter()
+    wave2_n, t0 = total_frames - wave1_n, time.perf_counter()
 
     async def _send_one(idx: int, tag: str) -> tuple[bool, float]:
-        payload = _build_mm_warmup_payload(
-            model,
-            frame_idx=idx,
-            salt=f"gpu-{tag}-{idx:03d}",
-            max_tokens=4,
-            vision_width=320,
-            vision_height=180,
-        )
+        payload = _build_mm_warmup_payload(model, frame_idx=idx, salt=f"gpu-{tag}-{idx:03d}",
+                                           max_tokens=4, vision_width=320, vision_height=180)
         req_t0 = time.perf_counter()
         try:
-            async with sess.post(
-                f"{rs_url.rstrip('/')}/v1/chat/completions",
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=180),
-            ) as resp:
+            async with sess.post(f"{rs_url.rstrip('/')}/v1/chat/completions", json=payload,
+                                 timeout=aiohttp.ClientTimeout(total=180)) as resp:
                 await resp.read()
-                ok = 200 <= resp.status < 300
-                return ok, round((time.perf_counter() - req_t0) * 1000.0, 2)
+                return 200 <= resp.status < 300, round((time.perf_counter() - req_t0) * 1000.0, 2)
         except Exception:
             return False, round((time.perf_counter() - req_t0) * 1000.0, 2)
 
     w1 = await asyncio.gather(*[_send_one(i, "cold") for i in range(wave1_n)])
     w2 = await asyncio.gather(*[_send_one(wave1_n + i, "warm") for i in range(wave2_n)]) if wave2_n > 0 else []
-    results = list(w1) + list(w2)
-    wall_s = round(time.perf_counter() - t0, 3)
-    ok_cnt = sum(1 for ok, _ in results if ok)
-    w1_ms = [ms for ok, ms in w1 if ok]
-    w2_ms = [ms for ok, ms in w2 if ok]
+    ok_cnt = sum(1 for ok, _ in list(w1) + list(w2) if ok)
+    w1_ms, w2_ms = [ms for ok, ms in w1 if ok], [ms for ok, ms in w2 if ok]
     first_ms = round(max(w1_ms), 2) if w1_ms else 0.0
     last_ms = round(statistics.median(w2_ms), 2) if w2_ms else first_ms
     delta_ms = round(max(0.0, first_ms - last_ms), 2)
-    cold_spike = bool(ok_cnt > 0 and delta_ms > thresh)
-    if cold_spike:
-        print(
-            f"MM_COLD_START_SPIKE: stage={arm or 'gpu_sweep'} first_frame_ms={first_ms} "
-            f"last_frame_ms={last_ms} delta_ms={delta_ms} threshold_ms={thresh} "
-            f"frames={ok_cnt}/{total_frames} wall={wall_s}s",
-            flush=True,
-        )
     return {
-        "mm_warmup_mode": "post_readiness_router_fanout",
-        "mm_warmup_per_prefill": per_p,
-        "mm_warmup_num_prefill_instances": n_p,
-        "mm_warmup_frames": total_frames,
-        "mm_warmup_ok": ok_cnt,
-        "mm_warmup_errors": total_frames - ok_cnt,
-        "mm_warmup_resolution": "320x180",
-        "mm_warmup_first_frame_ms": first_ms,
-        "mm_warmup_last_frame_ms": last_ms,
-        "mm_warmup_cold_delta_ms": delta_ms,
-        "mm_warmup_cold_spike": cold_spike,
-        "mm_warmup_cold_spike_threshold_ms": thresh,
-        "mm_warmup_wall_s": wall_s,
+        **base, "mm_warmup_mode": "post_readiness_router_fanout", "mm_warmup_frames": total_frames,
+        "mm_warmup_ok": ok_cnt, "mm_warmup_errors": total_frames - ok_cnt,
+        "mm_warmup_first_frame_ms": first_ms, "mm_warmup_last_frame_ms": last_ms,
+        "mm_warmup_cold_delta_ms": delta_ms, "mm_warmup_cold_spike": bool(ok_cnt > 0 and delta_ms > thresh),
+        "mm_warmup_wall_s": round(time.perf_counter() - t0, 3),
     }
 
 
-async def main() -> None:
-    if aiohttp is None:
-        raise SystemExit("gpu_fair_sweep requires `aiohttp` (pip install aiohttp)")
-
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--rs-url", required=True)
-    ap.add_argument("--arm", required=True, help="arm label, e.g. apc_abc6 / sr_bring")
-    ap.add_argument("--fault-leave-inst", default="")
-    ap.add_argument("--fault-leave-ip", default="127.0.0.1")
-    ap.add_argument("--fault-leave-port", type=int, default=22553)
-    ap.add_argument("--seed", type=int, default=20261224)
-    ap.add_argument("--tenants", type=int, default=32)
-    ap.add_argument("--zipf-alpha", type=float, default=1.30)
-    ap.add_argument("--warmup-reqs", type=int, default=24)
-    ap.add_argument(
-        "--mm-warmup-per-prefill",
-        type=int,
-        default=2,
-        help="Post-readiness, pre-Phase-1 multimodal PNG warmup frames per Prefill instance (default 2; 0=off)",
-    )
-    ap.add_argument(
-        "--mm-warmup-num-prefills",
-        type=int,
-        default=0,
-        help="Explicit Prefill instance count for MM warmup (0=auto-infer from --topology, fallback 4)",
-    )
-    ap.add_argument(
-        "--gpu-indices",
-        default="",
-        help="Comma-separated GPU indices actually running the engines; restricts the "
-        "power denominator. Empty means all visible GPUs (then verify sampled_gpu_count).",
-    )
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--archive-dir", default="", help="Run-Manifest archive dir (mandatory for delivery)")
+def translate_legacy_argv(argv: list[str] | None = None) -> list[str]:
+    """Translate legacy `gpu_fair_sweep` CLI flags to `cc_fair_sweep --power-source gpu`."""
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("--rs-url", "--url", dest="url", required=True)
+    ap.add_argument("--arm", "--tag", dest="tag", default="")
     ap.add_argument("--run-id", default="")
-    ap.add_argument("--git-sha", default="")
-    ap.add_argument("--hw-profile", default="")
-    ap.add_argument("--image-tag", default="")
-    ap.add_argument("--topology", default="")
+    ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--gpu-indices", "--dev-ids", "--npu-ids", dest="dev_ids", default="")
+    ap.add_argument("--hw-profile", default="nvidia_gpu_unknown")
+    ap.add_argument("--image-tag", default="unknown")
+    ap.add_argument("--git-sha", default="unknown")
+    ap.add_argument("--topology", default="unknown")
     ap.add_argument("--params-json", default="{}")
-    args = ap.parse_args()
-
-    gpu_set = (
-        {int(x) for x in args.gpu_indices.split(",") if x.strip()}
-        if args.gpu_indices
-        else None
-    )
-
-    wl = build_workload(args.seed, args.tenants, args.zipf_alpha)
-    conn = aiohttp.TCPConnector(limit=256)
-    async with aiohttp.ClientSession(connector=conn) as sess:
-        short_w = make_text(80, "nixl_warm")
-        for i in range(args.warmup_reqs):
-            r = await one_req(sess, args.rs_url, short_w, f"warm {i}", 8)
-            if not r["ok"]:
-                print(f"WARM_WARN_{i}: {r}", flush=True)
-        print("WARMUP_DONE", flush=True)
-
-        from infer_rsi.bench.cc_stage_score import infer_num_prefill_instances
-
-        n_prefills = infer_num_prefill_instances(
-            args.hw_profile, args.topology, num_dies=4, explicit=args.mm_warmup_num_prefills
-        )
-        mm_warm = await run_mm_warmup(
-            sess,
-            args.rs_url,
-            mm_warmup_per_prefill=args.mm_warmup_per_prefill,
-            num_prefillers=n_prefills,
-            arm=args.arm,
-        )
-        print("MM_WARMUP_GPU:", json.dumps(mm_warm), flush=True)
-
-        fault_res: dict[str, Any] = {}
-
-        async def do_fault_leave() -> None:
-            if not args.fault_leave_inst:
-                return
-            body = {
-                "instance_names": [args.fault_leave_inst],
-                "expected_routes": {
-                    args.fault_leave_inst: {
-                        "ip": args.fault_leave_ip,
-                        "port": args.fault_leave_port,
-                        "role": "decode",
-                    }
-                },
-            }
-            t0 = time.perf_counter()
-            async with sess.post(
-                f"{args.rs_url}/cluster/instance/leave/conditional",
-                json=body,
-                timeout=aiohttp.ClientTimeout(total=30),
-            ) as r:
-                fault_res["status"] = r.status
-                fault_res["body"] = (await r.text())[:200]
-                fault_res["ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
-            print("FAULT_LEAVE_RESULT:", json.dumps(fault_res), flush=True)
-
-        r1 = await run_phase(sess, args.rs_url, "P1_zipf32_10k_c64", wl["p1"], 64, gpu_indices=gpu_set)
-        r2 = await run_phase(sess, args.rs_url, "P2_cockpit_4k_c64", wl["p2"], 64, gpu_indices=gpu_set)
-        r3 = await run_phase(
-            sess,
-            args.rs_url,
-            "P3_snapback_fault_c48",
-            wl["p3"],
-            48,
-            fault_cb=do_fault_leave if args.fault_leave_inst else None,
-            gpu_indices=gpu_set,
-        )
-
-    out = {"arm": args.arm, "metadata": mm_warm, "phases": [r1, r2, r3], "fault_leave": fault_res}
-    Path(args.out).write_text(json.dumps(out, indent=2, ensure_ascii=False))
-    print(f"SAVED_GPU_SWEEP: {args.out}", flush=True)
-
-    if args.archive_dir and args.run_id:
-        from infer_rsi.ops.run_archive import archive_run_manifest
-
-        params = json.loads(args.params_json or "{}")
-        params.update(
-            {
-                "topology": args.topology,
-                "arm": args.arm,
-                "seed_base": args.seed,
-                "tenants": args.tenants,
-                "zipf_alpha": args.zipf_alpha,
-                "warmup_reqs": args.warmup_reqs,
-                "mm_warmup_mode": mm_warm["mm_warmup_mode"],
-                "mm_warmup_per_prefill": mm_warm["mm_warmup_per_prefill"],
-                "mm_warmup_frames": mm_warm["mm_warmup_frames"],
-                "mm_warmup_num_prefill_instances": mm_warm["mm_warmup_num_prefill_instances"],
-                "rs_url": args.rs_url,
-            }
-        )
-        archive_run_manifest(
-            run_id=args.run_id,
-            script_id="gpu_fair_sweep",
-            code_provenance={"repo": "vllm", "git_sha": args.git_sha},
-            hardware_fingerprint={
-                "hardware_profile": args.hw_profile,
-                "image_tag": args.image_tag,
-                "model_id": MODEL,
-            },
-            params_snapshot=params,
-            result_summary=out,
-            archive_dir=args.archive_dir,
-        )
-        print(f"ARCHIVED_RUN_MANIFEST: {args.run_id}", flush=True)
+    ap.add_argument("--archive-dir", default="")
+    ap.add_argument("--out", required=True)
+    args, unknown = ap.parse_known_args(argv)
+    tag = args.run_id or args.tag or "gpu_fair_sweep"
+    forwarded = [
+        "--url", args.url, "--model", args.model, "--tag", tag,
+        "--hw-profile", args.hw_profile or "nvidia_gpu_unknown",
+        "--image-tag", args.image_tag or "unknown", "--git-sha", args.git_sha or "unknown",
+        "--topology", args.topology or "unknown", "--chip-tag", "NVIDIA-GPU",
+        "--power-source", "gpu", "--script-id", "gpu_fair_sweep",
+        "--params-json", args.params_json or "{}", "--out", args.out,
+    ]
+    if args.dev_ids:
+        forwarded.extend(["--dev-ids", args.dev_ids])
+    if args.archive_dir:
+        forwarded.extend(["--archive-dir", args.archive_dir])
+    # Drop legacy-only flags that cc_fair_sweep does not accept; forward any shared cc_fair_sweep flags.
+    legacy_only = {"--fault-leave-inst", "--fault-leave-ip", "--fault-leave-port", "--seed",
+                   "--tenants", "--zipf-alpha", "--warmup-reqs", "--mm-warmup-per-prefill",
+                   "--mm-warmup-num-prefills"}
+    skip_next = False
+    for tok in unknown:
+        if skip_next:
+            skip_next = False
+            continue
+        flag = tok.split("=", 1)[0]
+        if flag in legacy_only:
+            skip_next = "=" not in tok
+            continue
+        forwarded.append(tok)
+    return forwarded
 
 
 def _cli_impl(argv: list[str] | None = None) -> int:
-    asyncio.run(main())
-    return 0
+    return cc_fair_sweep.main(translate_legacy_argv(argv))
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _cli(argv)
 
 
 def _cli(argv: list[str] | None = None) -> int:

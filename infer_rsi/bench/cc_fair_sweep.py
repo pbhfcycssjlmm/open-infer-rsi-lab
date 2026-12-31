@@ -32,6 +32,8 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--chip-tag", default="Ascend950DT")
     ap.add_argument("--power-source", choices=("auto", "npu", "gpu", "none"), default="auto")
     ap.add_argument("--npu-ids", default="")
+    ap.add_argument("--dev-ids", default="", help="Vendor-neutral alias for --npu-ids (GPU/NPU device IDs)")
+    ap.add_argument("--script-id", default="cc_fair_sweep", help="Registered script_id written to Run-Manifest")
     ap.add_argument("--sweeps", default="32:160,64:200,128:240")
     ap.add_argument("--enable-slice-priority", action="store_true")
     ap.add_argument("--reset-urls", default="")
@@ -47,7 +49,8 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
-    npu_set = {int(x) for x in args.npu_ids.split(",") if x.strip()} if args.npu_ids else None
+    raw_dev_ids = args.dev_ids or args.npu_ids
+    npu_set = {int(x) for x in raw_dev_ids.split(",") if x.strip()} if raw_dev_ids else None
     # Record the ACTUAL power-sampling scope so tok/MW is never ambiguous: an empty
     # --npu-ids means "all dies visible to npu-smi", which is NOT the same as "0..7"
     # on hosts with a different die count or when only a subset is mounted.
@@ -126,14 +129,14 @@ def _main_impl(argv: list[str] | None = None) -> int:
     if args.archive_dir:
         mpath = archive_run_manifest(
             run_id=args.tag,
-            script_id="cc_fair_sweep",
+            script_id=args.script_id,
             code_provenance={"repo": "vllm-ascend", "branch": "feat/qwen4-35b-a3b", "git_sha": args.git_sha},
             hardware_fingerprint={
                 "hardware_profile": args.hw_profile,
                 "image_tag": args.image_tag,
                 "model_id": args.model,
                 "chip_tag": args.chip_tag,
-                "npu_ids": args.npu_ids or "ALL_VISIBLE_DIES",
+                "npu_ids": raw_dev_ids or "ALL_VISIBLE_DIES",
                 "power_sampled_die_ids": power_scope,
                 "power_scope_note": (
                     "tok/MW denominator sums ONLY the dies listed in power_sampled_die_ids; "
