@@ -667,8 +667,9 @@ def analyze_profile_logs(
     total_err_calls = sum(t["error_calls"] for t in tools_summary.values())
     overall_err_pct = round(100.0 * total_err_calls / tool_call_total, 2) if tool_call_total else 0.0
 
-    # Identify reference strong model(s) vs comparison models when >= 2 models exist.
-    model_names = [m for m, st in models_summary.items() if st["total_calls"] > 0]
+    # Identify reference strong model(s) vs comparison models when >= 2 named models exist.
+    # Never let unattributed `actor_model="unknown"` masquerade as the reference strong model.
+    model_names = [m for m, st in models_summary.items() if st["total_calls"] > 0 and m != "unknown"]
     ranked_models = sorted(
         model_names,
         key=lambda m: (

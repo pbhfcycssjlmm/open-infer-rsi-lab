@@ -87,6 +87,7 @@ def _make_mock_env(
     env["SPY_OUT"] = str(spy_out)
     env["GPU_CHECK_RETRIES"] = "1"
     env["GPU_CHECK_SLEEP_S"] = "0"
+    env["INFER_RSI_PROFILE_LOG"] = "0"
     for k in (
         "MODE", "PRESET", "DEVS", "GPU_IDS", "CUDA_VISIBLE_DEVICES",
         "MM_WARMUP_PER_PREFILL", "MM_PAYLOAD_ORDER", "AUTO_REBIND", "SWING_COUNT", "BENCH_MODE",

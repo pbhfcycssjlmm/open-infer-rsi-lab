@@ -372,6 +372,12 @@ class TestToolKbProfiler(unittest.TestCase):
             self.assertIn("UNCONSUMED_TOOL_PROFILE_P1", codes)
             self.assertIn("STALE_TOOL_ROT_UNCONSUMED", codes)
 
+            # Unattributed actor_model="unknown" must never hijack reference strong-model ranking
+            for j in range(5):
+                record_tool_trace("unknown_cli", actor_model="unknown", trace_id=f"u-{j}", log_path=log_c)
+            rep_u = analyze_profile_logs([log_c], registry_path=reg_path, ledger_path=root / "ledger.json")
+            self.assertFalse(any(":unknown" in a["action_id"] or "unknown_cli" in a["action_id"] for a in rep_u["evolution_actions"]))
+
     def test_cc_stage_score_defaults_and_online_profile_wait_retry(self) -> None:
         import threading
         import time as _time
