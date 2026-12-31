@@ -243,8 +243,8 @@ def precompute_capacity_envelope(
     est_service_s = (wl.ttft_sla_ms * 0.45 + wl.mean_out_tokens * wl.tpot_sla_ms * 0.35) / 1000.0
     c_prefill_max = qps_prefill_cap * max(0.5, est_service_s)
 
-    # Colocation HoL derating: prefill chunks stall decode batches
-    coloc_factor = 0.28 if hw.mode == "colocated" else 1.0
+    # Physical envelope without arbitrary colocation derating; real interference is measured live.
+    coloc_factor = 1.0
     caps = {
         "kv_memory": round(c_kv_max * coloc_factor, 1),
         "decode_bw": round(c_decode_max * coloc_factor, 1),
@@ -590,6 +590,13 @@ def sample_hardware_telemetry(backend: str = "auto") -> dict[str, float | None]:
             pass
     if backend in ("auto", "ascend"):
         try:
+            from infer_rsi.bench.power_telemetry import sample_npu_power_once
+            watts, _pback = sample_npu_power_once()
+            if watts > 0.0:
+                res["avg_power_w"] = round(watts, 1)
+        except Exception:
+            pass
+        try:
             proc = subprocess.run(
                 ["npu-smi", "info"],
                 capture_output=True,
@@ -598,13 +605,6 @@ def sample_hardware_telemetry(backend: str = "auto") -> dict[str, float | None]:
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                try:
-                    from infer_rsi.bench.v2 import parse_npu_smi_package_power
-                    parsed = parse_npu_smi_package_power(proc.stdout)
-                    if parsed and parsed.get("total_power_w", 0.0) > 0:
-                        res["avg_power_w"] = round(float(parsed["total_power_w"]), 1)
-                except Exception:
-                    pass
                 aics, hbms = [], []
                 for ln in proc.stdout.splitlines():
                     if "|" not in ln:
@@ -641,60 +641,23 @@ def _send_stream_probe(
     timeout_s: float = 90.0,
 ) -> tuple[float, float, int, bool]:
     """Send one streaming chat request and return (ttft_ms, tpot_ms, out_toks, ok)."""
+    from infer_rsi.bench.http_client import stream_openai_chat
+
     lead = f"[PROBE:{prefix_tag}] " if prefix_tag else ""
     filler = "Explain inference saturation across prefill and decode pools. "
     body_text = (lead + filler * max(1, (prompt_chars // len(filler)) + 1))[:prompt_chars]
-    body = json.dumps(
-        {
-            "model": model_name,
-            "messages": [{"role": "user", "content": body_text}],
-            "max_tokens": max_tokens,
-            "temperature": 0.0,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            "chat_template_kwargs": {"enable_thinking": False},
-        }
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        f"{url.rstrip('/')}/v1/chat/completions",
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    res = stream_openai_chat(
+        url,
+        model_name,
+        prompt=body_text,
+        max_tokens=max_tokens,
+        temperature=0.0,
+        enable_thinking=False,
+        timeout_s=timeout_s,
     )
-    t0 = time.perf_counter()
-    first_t: float | None = None
-    chunks = 0
-    comp_toks = 0
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            for raw_ln in resp:
-                ln = raw_ln.decode("utf-8", errors="ignore").strip()
-                if not ln.startswith("data:") or ln == "data: [DONE]":
-                    continue
-                payload = ln[5:].strip()
-                try:
-                    ev = json.loads(payload)
-                except Exception:
-                    ev = {}
-                usage = ev.get("usage")
-                if isinstance(usage, dict) and usage.get("completion_tokens"):
-                    comp_toks = int(usage["completion_tokens"])
-                choices = ev.get("choices") or []
-                delta = choices[0].get("delta") if choices and isinstance(choices[0], dict) else None
-                if isinstance(delta, dict) and (delta.get("content") or delta.get("reasoning_content")):
-                    now = time.perf_counter()
-                    if first_t is None:
-                        first_t = now
-                    chunks += 1
-        t1 = time.perf_counter()
-        eff_toks = max(comp_toks, chunks)
-        if first_t is None or eff_toks == 0:
-            return 0.0, 0.0, 0, False
-        ttft_ms = (first_t - t0) * 1000.0
-        tpot_ms = ((t1 - first_t) * 1000.0) / max(1, eff_toks - 1) if eff_toks > 1 else 0.0
-        return ttft_ms, tpot_ms, eff_toks, True
-    except Exception:
+    if not res.get("ok") or int(res.get("output_tokens", 0)) <= 0:
         return 0.0, 0.0, 0, False
+    return float(res["ttft_ms"]), float(res["tpot_ms"]), int(res["output_tokens"]), True
 
 
 def build_probe_wave_plan(

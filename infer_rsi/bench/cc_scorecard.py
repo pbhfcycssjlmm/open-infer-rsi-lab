@@ -220,6 +220,14 @@ MODEL_ROOFLINE_SPEC: dict[str, tuple[float, float, float]] = {
     "deepseek_v41_flash": (8.0, 16.0, 9.5),
 }
 
+# Detailed physics profiles (kv_bytes_per_token assumes BF16 cache unless overridden by caller).
+MODEL_PHYSICS_PROFILES: dict[str, dict[str, float]] = {
+    "qwen4_35b_a3b": {"prefill_active_b": 3.0, "decode_active_b": 3.0, "active_weight_gb": 1.8, "kv_bytes_per_token": 40_960.0},
+    "qwen4-35b-a3b": {"prefill_active_b": 3.0, "decode_active_b": 3.0, "active_weight_gb": 1.8, "kv_bytes_per_token": 40_960.0},
+    "deepseek_v41_flash": {"prefill_active_b": 8.0, "decode_active_b": 16.0, "active_weight_gb": 9.5, "kv_bytes_per_token": 70_272.0},
+    "deepseek-v3": {"prefill_active_b": 37.0, "decode_active_b": 37.0, "active_weight_gb": 37.0, "kv_bytes_per_token": 70_272.0},
+}
+
 
 def compute_mfu_mbu(
     hardware_profile: str,
@@ -236,21 +244,21 @@ def compute_mfu_mbu(
     decode_active_params_b: float | None = None,
     active_weight_gb: float = 1.8,
     model_family: str = "",
+    model_profile: str = "",
+    avg_seq_len: float = 0.0,
+    kv_bytes_per_token: float = 0.0,
     empirical_roofline: dict[str, Any] | str | Path | None = None,
 ) -> dict[str, float]:
-    """Compute Effective & Physical GEMM MFU (%), Decode HBM MBU (%), and roofline headroom (%).
-
-    Under tidal P<->D rebinding, callers may supply 1s time-integrated `avg_p_dies` / `avg_d_dies`
-    from router `/stats` and `cached_prompt_tok_s` from engine usage so both:
-      - `prefill_mfu_pct`: whole-cluster effective Goodput-MFU (prompt + output tok/s across `num_dies`),
-      - `physical_mfu_pct`: uncached silicon compute MFU (excluding APC prefix-cache hits),
-      - `pool_prefill_mfu_pct`: Prefill-pool physical MFU normalized by time-integrated `avg_p_dies`,
-      - `decode_mbu_pct`: Decode HBM bandwidth utilization normalized per active decode die.
-    When `cached_prompt_tok_s <= 0` on a prefix-reuse workload (e.g., PD disaggregation where
-    Decode streams SSE usage without P-side `cached_tokens`), `prefix_reuse_fallback` discounts
-    the expected APC hit fraction so `physical_mfu_pct` / `pool_prefill_mfu_pct` are not inflated.
-    """
-    if model_family and model_family in MODEL_ROOFLINE_SPEC:
+    """Compute Effective & Physical GEMM MFU (%), Decode HBM MBU (%), and roofline headroom (%)."""
+    prof_key = model_profile or model_family
+    if prof_key and prof_key in MODEL_PHYSICS_PROFILES:
+        spec = MODEL_PHYSICS_PROFILES[prof_key]
+        active_params_b = spec["prefill_active_b"]
+        decode_active_params_b = spec["decode_active_b"]
+        active_weight_gb = spec["active_weight_gb"]
+        if kv_bytes_per_token <= 0.0:
+            kv_bytes_per_token = spec["kv_bytes_per_token"]
+    elif model_family and model_family in MODEL_ROOFLINE_SPEC:
         p_b, d_b, w_gb = MODEL_ROOFLINE_SPEC[model_family]
         active_params_b = p_b
         decode_active_params_b = d_b
@@ -287,10 +295,12 @@ def compute_mfu_mbu(
     p_denom = float(avg_p_dies) if avg_p_dies > 0.1 else float(dies)
     pool_p_tflops = uncached_p_tok_s * p_flops_per_tok / 1e12
     pool_p_mfu = round(min(100.0, 100.0 * pool_p_tflops / (p_denom * tflops_die)), 2)
-    # Decode HBM bandwidth: per-die step rate * active weight read + per-die KV read traffic
+    # Decode HBM bandwidth: per-die step rate * active weight read + sequence-length-aware KV read traffic
     step_hz = (1000.0 / tpot_p95_ms) if tpot_p95_ms > 0.5 else 0.0
     d_denom = float(avg_d_dies) if avg_d_dies > 0.1 else max(1.0, float(dies) * 0.5)
-    mbu_gb_s = step_hz * active_weight_gb + (o_tok_s / d_denom) * 0.004
+    eff_kv_bytes = kv_bytes_per_token if kv_bytes_per_token > 0.0 else 40_960.0
+    kv_read_gb_per_tok = (avg_seq_len * eff_kv_bytes / 1e9) if avg_seq_len > 0.0 else 0.004
+    mbu_gb_s = step_hz * active_weight_gb + (o_tok_s / d_denom) * kv_read_gb_per_tok
     peak_bw_gb_s = bw_tb_s_die * 1000.0
     mbu_pct = round(min(100.0, 100.0 * mbu_gb_s / max(peak_bw_gb_s, 1e-6)), 2) if step_hz > 0 else 0.0
     headroom_base = pool_p_mfu if avg_p_dies > 0.1 else phys_mfu_pct
@@ -348,7 +358,9 @@ class SubDataset:
     ttft_sla_ms: float
     tpot_sla_ms: float
     ref_goodput_per_die: float = 1.0
+    ref_goodput_per_card: float = 0.0
     ref_tok_per_mw: float = 600_000.0
+    itl_sla_ms: float = 0.0
     prefix_reuse: float = 0.0
     multimodal: bool = False
     fault_injection: bool = False
@@ -407,6 +419,12 @@ class SubMeasurement:
     pool_prefill_mfu_pct: float = 0.0
     decode_mbu_pct: float = 0.0
     mfu_headroom_pct: float = 0.0
+    itl_p95_ms: float = 0.0
+    itl_p99_ms: float = 0.0
+    power_backend: str = "none"
+    arrival_mode: str = "closed_loop"
+    max_goodput_qps_at_slo: float = 0.0
+    max_concurrent_users_at_slo: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -470,7 +488,12 @@ def score_throughput(
     per_unit = (m.effective_goodput_qps / denom) * tpot_profile_factor(m, sla_profile) / cost
     if peer_max_per_die is not None:
         return _clamp(per_unit / peer_max_per_die * 100.0) if peer_max_per_die > 0 else 0.0
-    ref = a.ref_goodput_qps if (a is not None and a.calibrated and a.ref_goodput_qps > 0) else sub.ref_goodput_per_die
+    if a is not None and a.calibrated and a.ref_goodput_qps > 0:
+        ref = a.ref_goodput_qps
+    elif unit_mode == "card":
+        ref = sub.ref_goodput_per_card if sub.ref_goodput_per_card > 0 else sub.ref_goodput_per_die * 2.0
+    else:
+        ref = sub.ref_goodput_per_die
     return _half_sat(per_unit, ref)
 
 
@@ -528,9 +551,20 @@ def score_subdataset(
         ),
         "efficiency": eff,
     }
-    active = {k: v for k, v in dims.items() if v is not None}
-    wsum = sum(weights[k] for k in active)
-    weighted = sum(weights[k] * v for k, v in active.items()) / wsum
+    # Service Capability composite NEVER re-normalizes when physical power is absent,
+    # guaranteeing identical scoring weights across H800, A3, A5, and black-box APIs.
+    svc_wsum = weights["sla"] + weights["throughput"]
+    service_score = (
+        weights["sla"] * float(dims["sla"]) + weights["throughput"] * float(dims["throughput"])
+    ) / max(svc_wsum, 1e-6)
+    with_eff_score: float | None = None
+    if eff is not None:
+        w_all = weights["sla"] + weights["throughput"] + weights["efficiency"]
+        with_eff_score = round(
+            (weights["sla"] * float(dims["sla"]) + weights["throughput"] * float(dims["throughput"]) + weights["efficiency"] * eff) / max(w_all, 1e-6),
+            2,
+        )
+    weighted = service_score
     conf = confidence_for(m)
     cost = max(float(hw_cost_factor), 1e-6)
     gp_die = m.effective_goodput_qps / max(int(m.num_dies), 1)
@@ -548,6 +582,9 @@ def score_subdataset(
         "data_source_type": sub.data_source_type,
         "drilldown_tech_bench": sub.drilldown_tech_bench,
         "dimensions": dims,
+        "service_score": round(service_score, 2),
+        "efficiency_score": eff,
+        "sub_score_with_efficiency": with_eff_score,
         "goodput_per_die": round(gp_die, 4),
         "goodput_per_card": round(gp_card, 4),
         "num_cards": round(num_cards, 2),
@@ -566,7 +603,7 @@ def score_subdataset(
 def _dim_verdict_zh(dim: str, score: float | None, rows: list[dict[str, Any]]) -> str:
     """One concise Chinese sentence for a business pillar backed by real numbers."""
     if score is None:
-        return f"{DIM_ZH[dim]}未采集物理功耗，本维度权重按比例并入其余维度。"
+        return f"{DIM_ZH[dim]}未采集物理功耗（标为 N/A，不改变主分权重）。"
     band = "优秀" if score >= 90 else "良好" if score >= 80 else "及格" if score >= 70 else "偏弱"
     valid = [r for r in rows if r["dimensions"][dim] is not None]
     worst = min(valid, key=lambda r: r["dimensions"][dim])
@@ -646,6 +683,12 @@ def build_scorecard(
     if dsum <= 0:
         raise ValueError("difficulty weights must be positive")
     composite = round(sum(r["difficulty"] * r["sub_score"] for r in rows) / dsum, 2)
+    eff_rows = [(r["difficulty"], r["sub_score_with_efficiency"]) for r in rows if r.get("sub_score_with_efficiency") is not None]
+    composite_with_eff = (
+        round(sum(d * s for d, s in eff_rows) / sum(d for d, _ in eff_rows), 2)
+        if len(eff_rows) == len(rows) and eff_rows
+        else None
+    )
     conf_rank = {"low": 0, "medium": 1, "high": 2}
     overall_conf = min((r["confidence"] for r in rows), key=lambda c: conf_rank[c])
 
@@ -705,6 +748,9 @@ def build_scorecard(
         "hardware_profile": hardware_profile,
         "composite_score": composite,
         "composite_grade": grade_for(composite),
+        "service_score": composite,
+        "composite_with_efficiency_score": composite_with_eff,
+        "efficiency_decoupled": True,
         "confidence": overall_conf,
         "total_requests": total_reqs,
         "total_errors": total_errs,
@@ -1079,7 +1125,9 @@ AD6_LADDER: tuple[SubDataset, ...] = (
         ttft_sla_ms=800.0,
         tpot_sla_ms=35.0,
         ref_goodput_per_die=1.5,
+        ref_goodput_per_card=3.0,
         ref_tok_per_mw=600_000.0,
+        itl_sla_ms=80.0,
         prefix_reuse=0.0,
         data_source_type="ad6_short_cmd",
         drilldown_tech_bench="tech_short_decode_roofline",
@@ -1095,7 +1143,9 @@ AD6_LADDER: tuple[SubDataset, ...] = (
         ttft_sla_ms=2000.0,
         tpot_sla_ms=50.0,
         ref_goodput_per_die=0.8,
+        ref_goodput_per_card=1.6,
         ref_tok_per_mw=800_000.0,
+        itl_sla_ms=120.0,
         prefix_reuse=0.0,
         data_source_type="ad6_long_gen",
         drilldown_tech_bench="tech_fa3_vs_fia_micro",
@@ -1105,13 +1155,15 @@ AD6_LADDER: tuple[SubDataset, ...] = (
         name_zh="车端多模态视觉并发",
         tier=2,
         difficulty=0.25,
-        capability_zh="权威真实 4 路环视实拍多图（nuScenes/DriveLM）+ 文本并发，校验亚秒首字与低抖动吐字",
-        input_tokens=(3584, 6144),
+        capability_zh="真实 4 路 1080P 环视实拍（PandaSet CC BY 4.0 / nuScenes，实测 ~8,198 tokens）+ 文本并发，校验 2.5s 首字与低抖动吐字",
+        input_tokens=(6144, 9216),
         output_tokens=160,
-        ttft_sla_ms=800.0,
-        tpot_sla_ms=25.0,
+        ttft_sla_ms=2500.0,
+        tpot_sla_ms=30.0,
         ref_goodput_per_die=0.8,
+        ref_goodput_per_card=1.6,
         ref_tok_per_mw=500_000.0,
+        itl_sla_ms=75.0,
         prefix_reuse=0.0,
         multimodal=True,
         data_source_type="ad6_vision_cockpit",
@@ -1122,13 +1174,15 @@ AD6_LADDER: tuple[SubDataset, ...] = (
         name_zh="长文手册/复盘与抗队头阻塞",
         tier=2,
         difficulty=0.20,
-        capability_zh="短车控（512，TTFT≤800ms）与长手册/行车日志（16K–32K，TTFT≤3000ms）同池混跑分档判定 SLA",
+        capability_zh="短车控（512，TTFT≤800ms）与长手册/冷行车日志（16K–32K，TTFT≤3000ms）同池混跑分档判定 SLA",
         input_tokens=(512, 32768),
         output_tokens=192,
         ttft_sla_ms=3000.0,
         tpot_sla_ms=50.0,
         ref_goodput_per_die=1.0,
+        ref_goodput_per_card=2.0,
         ref_tok_per_mw=600_000.0,
+        itl_sla_ms=120.0,
         prefix_reuse=0.5,
         data_source_type="ad6_longctx_hol",
         drilldown_tech_bench="tech_lane_isolation_hol",
@@ -1144,7 +1198,9 @@ AD6_LADDER: tuple[SubDataset, ...] = (
         ttft_sla_ms=1500.0,
         tpot_sla_ms=50.0,
         ref_goodput_per_die=1.8,
+        ref_goodput_per_card=3.6,
         ref_tok_per_mw=600_000.0,
+        itl_sla_ms=120.0,
         prefix_reuse=0.9,
         data_source_type="ad6_fleet_hotspot",
         drilldown_tech_bench="tech_srbring_fanout_crossover",
@@ -1160,7 +1216,9 @@ AD6_LADDER: tuple[SubDataset, ...] = (
         ttft_sla_ms=2500.0,
         tpot_sla_ms=50.0,
         ref_goodput_per_die=0.8,
+        ref_goodput_per_card=1.6,
         ref_tok_per_mw=500_000.0,
+        itl_sla_ms=120.0,
         prefix_reuse=0.0,
         fault_injection=False,
         data_source_type="ad6_tidal_elastic",

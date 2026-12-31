@@ -297,6 +297,7 @@ def _audit_gate2_samples(
     min_rounds: int,
     min_per_subset: int,
     min_tidal_per_subset: int,
+    require_steady_state: bool = False,
     failures: list[str],
     warnings: list[str],
 ) -> None:
@@ -346,6 +347,18 @@ def _audit_gate2_samples(
             warnings.append(
                 f"Subset {m.sub_id}: truncated_ratio={m.truncated_ratio:.4f} (info: fixed workload max_tokens)"
             )
+        conc = int(payload.get("concurrency") or 0)
+        arrival_mode = str(getattr(m, "arrival_mode", "") or (payload.get("metadata") or {}).get("arrival_mode") or "closed_loop")
+        per_round_reqs = int(m.total_requests) / max(int(m.rounds), 1)
+        if conc > 0 and arrival_mode == "closed_loop":
+            if require_steady_state and per_round_reqs < 8 * conc:
+                failures.append(
+                    f"[GATE_2_SAMPLES] Subset {m.sub_id}: closed-loop wave depth {per_round_reqs:.1f} < 8x concurrency ({8 * conc})"
+                )
+            elif per_round_reqs < 4 * conc:
+                warnings.append(
+                    f"[GATE_2_SAMPLES] Subset {m.sub_id}: shallow wave depth ({per_round_reqs:.1f} reqs/round < 4x c={conc}); prefer open-loop steady window"
+                )
 
 
 def _audit_gate3_cluster_consistency(
@@ -501,6 +514,12 @@ def _audit_gate4_apc_and_warmup(
             failures.append("[GATE_4_APC_WARMUP] missing metadata.apc_reset_count (must be > 0)")
     elif not isinstance(apc_count, int) or isinstance(apc_count, bool) or apc_count <= 0:
         failures.append(f"[GATE_4_APC_WARMUP] apc_reset_count must be > 0, got {apc_count!r}")
+
+    apc_failures = meta.get("apc_reset_failures", 0)
+    if isinstance(apc_failures, bool) or (isinstance(apc_failures, int) and apc_failures > 0):
+        failures.append(
+            f"[GATE_4_APC_WARMUP] apc_reset_failures must be 0, got {apc_failures!r}"
+        )
 
     if not has_reset_url:
         if allow_legacy_schema:
@@ -697,6 +716,9 @@ def audit_result_payload(
     deadline_cst: str | None = None,
     result_mtime_utc: datetime | None = None,
     exam_profile: str = "",
+    require_steady_state: bool = False,
+    strict_ad6_gates: bool = False,
+    require_accuracy_evidence: bool = False,
 ) -> dict[str, Any]:
     """Validate all 6 anti-gaming gates and recompute CC-Bench v2.1 (7s/8s) or AD-6 (6s) scorecards."""
     failures: list[str] = []
@@ -743,6 +765,7 @@ def audit_result_payload(
         min_rounds=min_rounds,
         min_per_subset=min_per_subset,
         min_tidal_per_subset=min_tidal_per_subset,
+        require_steady_state=require_steady_state,
         failures=failures,
         warnings=warnings,
     )
@@ -764,6 +787,7 @@ def audit_result_payload(
         or set(AD6_LADDER_BY_ID).issubset(set(meas_by_id))
     )
     scorecards: dict[str, Any] = {}
+    accuracy_status = "NOT_APPLICABLE"
     if is_ad6:
         v_src = meta.get("vision_data_source") or payload.get("vision_data_source")
         if v_src not in AD6_ALLOWED_VISION_SOURCES:
@@ -771,6 +795,25 @@ def audit_result_payload(
                 f"[GATE_4_APC_WARMUP] AD-6 formal submission forbids synthetic/unverified vision: "
                 f"vision_data_source={v_src!r} (must be one of {sorted(AD6_ALLOWED_VISION_SOURCES)})"
             )
+        div_audit = meta.get("corpus_diversity_audit") or payload.get("corpus_diversity_audit")
+        if isinstance(div_audit, dict) and div_audit.get("all_passed") is not True:
+            failures.append("[GATE_4_APC_WARMUP] corpus_diversity_audit.all_passed must be true")
+        if meta.get("round_1_warmup_discard") is not True and not allow_legacy_schema:
+            msg = "[GATE_4_APC_WARMUP] AD-6 recommends round_1_warmup_discard=true for steady-state isolation"
+            if strict_ad6_gates:
+                failures.append(msg)
+            else:
+                warnings.append(msg)
+        prereq = meta.get("prerequisite_evidence") or payload.get("prerequisite_evidence")
+        if isinstance(prereq, dict) and prereq.get("mme_2374_passed") is True and prereq.get("cockpit_200_func_call_passed") is True:
+            accuracy_status = "VERIFIED"
+        else:
+            accuracy_status = "UNVERIFIED_ACCURACY"
+            msg = "[GATE_5_THINKING_MME] AD-6 missing verified mme_2374 / cockpit_200_func_call prerequisite_evidence"
+            if require_accuracy_evidence or strict_ad6_gates:
+                failures.append(msg)
+            else:
+                warnings.append(msg)
         subs = list(ladder_for_exam("ad_6_unified"))
         req_ids = [s.sub_id for s in subs]
         missing = [sid for sid in req_ids if sid not in meas_by_id]
@@ -857,6 +900,7 @@ def audit_result_payload(
         "passed": len(failures) == 0,
         "failures": failures,
         "warnings": warnings,
+        "accuracy_status": accuracy_status,
         "scorecards": scorecards,
     }
 
