@@ -464,15 +464,16 @@ def build_nhtsa_cold_longctx_jsonl(
                 cur += len(seg) + 2
                 used += 1
             parts.append(
-                "\nTask: Synthesize the top 3 recurring safety failure modes, root components, "
-                "and immediate driver/service mitigation actions evidenced strictly in this dossier."
+                "\nTask: In at most 3 concise bullet points (<=150 words total), synthesize the top 3 recurring "
+                "safety failure modes, root components, and immediate driver/service mitigation actions evidenced "
+                "strictly in this dossier."
             )
             prompt = "\n\n".join(parts)
             lengths.append(len(prompt))
             row = {
                 "case_id": f"nhtsa-cold-{i:04d}",
                 "prompt": prompt,
-                "max_tokens": 320,
+                "max_tokens": 512,
                 "source": "nhtsa_public_domain_17usc105",
             }
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -529,10 +530,10 @@ def build_nhtsa_hot_rag_jsonl(
                 "shared_prefix": shared_prefix,
                 "retrieval_chunk": chunk,
                 "question": (
-                    f"For owner complaint ODI {odi}, determine whether it matches any recall bulletin in the "
-                    "compendium above, assess driving safety risk, and state the recommended remedy."
+                    f"For owner complaint ODI {odi}, answer in 3 concise bullets (<=150 words total): "
+                    "(1) matching recall bulletin (if any), (2) safety risk level, (3) recommended remedy."
                 ),
-                "max_tokens": 256,
+                "max_tokens": 512,
                 "source": "nhtsa_public_domain_17usc105",
             }
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
