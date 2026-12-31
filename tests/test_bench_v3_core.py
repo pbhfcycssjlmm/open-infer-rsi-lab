@@ -164,6 +164,29 @@ class TestBenchV3Core(unittest.TestCase):
             self.assertAlmostEqual(w, 300.0, places=1)
         power_telemetry.reset_power_calibration_cache()
 
+    def test_a5_950dt_npu_smi_parser_and_single_die_detection(self) -> None:
+        from infer_rsi.hardware import npu_telemetry
+
+        sample_a5 = "\n".join([
+            "+------------------------------------------------------------------------------------------------------------------+",
+            "| npu-smi 25.1.rc3.2                               Version: 25.1.rc3.2                                             |",
+            "+--------+------------------+---------------+----------------------------------------------------------------------+",
+            "| 0      | Ascend950DT      | OK            | 388.0                 51                       0     / 0             |",
+            "|        |                  | NA            | 0                     0     / 0                40021 / 98304         |",
+            "+===========================+===============+======================================================================+",
+            "| 1      | Ascend950DT      | OK            | 387.5                 50                       0     / 0             |",
+            "|        |                  | NA            | 0                     0     / 0                37556 / 98304         |",
+            "+===========================+===============+======================================================================+",
+        ])
+        parsed = npu_telemetry.parse_npu_smi_output(sample_a5)
+        self.assertEqual(sorted(parsed.keys()), [0, 1])
+        self.assertAlmostEqual(parsed[0]["power_w"], 388.0, places=1)
+        self.assertAlmostEqual(parsed[1]["power_w"], 387.5, places=1)
+        self.assertAlmostEqual(parsed[0]["hbm_used_mb"], 40021.0, places=1)
+        dpc, total_w = power_telemetry._detect_npu_dies_per_chip(sample_a5)
+        self.assertEqual(dpc, 1)
+        self.assertAlmostEqual(total_w, 775.5, places=1)
+
 
 if __name__ == "__main__":
     unittest.main()

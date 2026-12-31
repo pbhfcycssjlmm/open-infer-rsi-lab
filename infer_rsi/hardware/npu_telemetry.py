@@ -43,10 +43,14 @@ DCMI_UTIL_TYPE_AICORE = 2
 _MAX_CARDS = 64
 
 _NPU_CARD_STAT_RE = re.compile(
-    r"^\|\s*(\d+)\s+[^|]+?\|\s*(\S+)\s+\|\s*([0-9]+(?:\.[0-9]+)?|NA|-)\s+([0-9]+(?:\.[0-9]+)?|NA|-)\s+.*\|"
+    r"^\|\s*(\d+)\s+\|?\s*[^|]+?\|\s*(\S+)\s+\|\s*([0-9]+(?:\.[0-9]+)?|NA|-)\s+([0-9]+(?:\.[0-9]+)?|NA|-)\s+.*\|"
 )
 _NPU_CHIP_MEM_RE = re.compile(
     r"^\|\s*(\d+)\s+\S+\s+\|\s*[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-9A-Fa-f]\s+\|\s*"
+    r"(\d+)\s+(?:\d+\s*/\s*\d+|\d+)\s+(\d+)\s*/\s*(\d+)"
+)
+_NPU_A5_MEM_RE = re.compile(
+    r"^\|\s*\|\s*\|\s*(?:NA|[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-9A-Fa-f])\s+\|\s*"
     r"(\d+)\s+(?:\d+\s*/\s*\d+|\d+)\s+(\d+)\s*/\s*(\d+)"
 )
 
@@ -468,6 +472,20 @@ def parse_npu_smi_output(text: str) -> dict[int, dict[str, float]]:
                 "aicore_pct": float(m_chip.group(2)),
                 "hbm_used_mb": float(m_chip.group(3)),
                 "hbm_total_mb": max(float(m_chip.group(4)), 1.0),
+                "power_w": 0.0,
+                "temp_c": cur_temp,
+            }
+            dies_list = npu_dies.setdefault(cur_npu, [])
+            if die_id not in dies_list:
+                dies_list.append(die_id)
+            continue
+        m_a5 = _NPU_A5_MEM_RE.match(raw)
+        if m_a5 and cur_npu is not None:
+            die_id = cur_npu
+            parsed[die_id] = {
+                "aicore_pct": float(m_a5.group(1)),
+                "hbm_used_mb": float(m_a5.group(2)),
+                "hbm_total_mb": max(float(m_a5.group(3)), 1.0),
                 "power_w": 0.0,
                 "temp_c": cur_temp,
             }
