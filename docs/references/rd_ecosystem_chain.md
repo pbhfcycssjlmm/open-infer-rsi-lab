@@ -2,6 +2,33 @@
 
 > **Core Contract**: Every active tool in [`SCRIPT_REGISTRY.json`](../../infer_rsi/ops/SCRIPT_REGISTRY.json) MUST belong to one canonical lifecycle stage (`S0–S5`), state **why it exists** (`why_it_exists`), name its **downstream consumers** (`downstream_consumers`), and emit **auto-default `tool_kb_profile_v1` telemetry** (no dead corners, no opt-in blind spots). Unit tests in `tests/test_tool_kb_profiler.py` fail CI if any active tool breaks this contract.
 
+## 0. Top-Level Three-Repository Architecture (Integrator × Knowledge × Control Plane)
+
+```mermaid
+flowchart TB
+  TT["Task-Tree-For-Agent-And-Human<br/>Control Plane & Human-Agent Bus"]
+  LAB["open-infer-rsi-lab (Integrator)<br/>S0-S5 Execution, Bench v3, Gates, Profiler"]
+  WIKI["open-op-wiki<br/>Cross-HW Physics, Decision Tree, Negative Registry"]
+  FW["Target Frameworks & Hardware<br/>vllm-ascend / vllm / Router / A3 / A5 / H800"]
+
+  TT -- "Focus / Handles / Watchers / Inbox" --> LAB
+  LAB -- "tt ext Cards / PreInvocation Alerts / Checklists" --> TT
+  WIKI -- "Priors / Playbooks / Retired Flags (S0, S3)" --> LAB
+  LAB -- "Verified Findings & KB Hit/Decay Telemetry (S4, S5)" --> WIKI
+  LAB -- "Opt-in Patches, Benchmarks, PR Backport Guard" --> FW
+  FW -- "Live Metrics, Profiles, Power Telemetry" --> LAB
+```
+
+| Repository | Top-Level Role | Why It Exists (Unique Responsibility) | Exact Integration Contract |
+|---|---|---|---|
+| **`open-infer-rsi-lab`** | **Integrator & Execution Hub** | Unifies `S0–S5` (30 active auto-profiled tools), Benchmark v3, 6 anti-gaming gates, and `tool_kb_profiler` into one reproducible SDK so experiments, audits, and upstream PR sync never fragment into ad-hoc scripts. | Consumes priors from `open-op-wiki` (`S0/S3`) and directives from `Task-Tree`; emits Run-Manifests, opt-in patches, and `pr_backport_guard` checks toward frameworks/hardware; pushes `tt ext` telemetry cards & differential alerts back to `Task-Tree` (`S5`). |
+| **`open-op-wiki`** | **Knowledge Base (Physics & Memory)** | Stores reusable cross-hardware/cross-model physics laws, symptom decision trees, playbooks, and negative-result registries so neither humans nor agents repeat dead ends. | Feeds `S0/S3` (`launch_lint`, `rsi_diagnose_and_prescribe`) with priors & retired flags; receives strictly sanitized, verified positive/negative outcomes from `S4/S5` and is monitored by `tool_kb_profiler` for query hits, citations, and zero-hit decay. |
+| **`Task-Tree-For-Agent-And-Human`** | **Control Plane & Human-Agent Bus** | Provides a Git-native multi-track task tree, compaction-proof focus/preemption stack, async handle liveness & anti-zombie guards, managed-agent routing, and the live `:8787` UI/annotation bus across humans and concurrent agents. | Schedules `S0–S5` execution via `tt ready`/`claim`/`run` and enforces structured `--check-item` gates before `tt done`; ingests read-only status cards (`tool_kb_profile`, fleet guards) via `tt ext` and triggers zero-token alerts via `preinvoke-alert`. |
+
+---
+
+## 1. Six-Stage Execution Loop Inside `open-infer-rsi-lab`
+
 ```mermaid
 flowchart LR
   S0["S0 · Fleet & Env<br/>Image, RAM, Overlay, Lint"]
