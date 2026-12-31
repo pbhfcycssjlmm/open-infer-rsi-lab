@@ -42,7 +42,7 @@
 
 `infer_rsi/bench/power_telemetry.py` samples physical power in strict priority order while honoring `--dev-ids`:
 
-1. **Ascend NPU**: `libdcmi.so` (0.1 W DCMI C-API) -> `libdrvdsmi_host.so` (DSMI ioctl) -> `npu-smi info` (layout-safe parser).
+1. **Ascend NPU**: `libdrvdsmi_host.so` (DSMI ioctl) -> `npu-smi info` (layout-safe parser) -> `libdcmi.so` (0.1 W DCMI C-API, with `>12%` mismatch auto-fallback to `npu-smi`).
    - **Dual-Die Dedup Guard**: `_detect_npu_dies_per_chip()` inspects `npu-smi info` (`dies / chip_rows`). Dual-die cards (e.g., Atlas A3 910C, `dies_per_chip == 2`) deduplicate shared card package power across `(even, odd)` die pairs; single-die cards (e.g., Atlas A5 950DT, `dies_per_chip == 1`) **never** halve readings.
 2. **NVIDIA GPU**: `nvidia-smi --query-gpu=index,power.draw --format=csv,noheader,nounits`.
    - Legacy `gpu_fair_sweep` delegates directly to `cc_fair_sweep --power-source gpu`.

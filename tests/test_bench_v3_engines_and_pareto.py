@@ -218,6 +218,21 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
             "output_tokens": 1, "finish_reason": "length", "itl_p99_ms": 0.0,
         }, sub))
 
+    def test_cold_longctx_hol_loads_external_dataset_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "cold.jsonl"
+            rows = [
+                {"case_id": "nhtsa-0", "prompt": "UNIQUE-DOC-ALPHA " + ("A" * 120), "max_tokens": 300},
+                {"case_id": "nhtsa-1", "prompt": "UNIQUE-DOC-BETA " + ("B" * 120), "max_tokens": 320},
+            ]
+            p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            specs = build_real_scenario_specs("cold_longctx_hol", count=8, seed=7, dataset_path=p)
+            long_specs = [s for s in specs if s.request_tier == "cold_long_upload"]
+            self.assertEqual(len(long_specs), 2)
+            self.assertTrue(long_specs[0].prompt.startswith("UNIQUE-DOC-ALPHA"))
+            self.assertTrue(long_specs[1].prompt.startswith("UNIQUE-DOC-BETA"))
+            self.assertGreaterEqual(long_specs[0].max_tokens, 300)
+
 
 if __name__ == "__main__":
     unittest.main()
