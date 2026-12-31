@@ -186,6 +186,7 @@ class RequestObservation:
     latency_ms: float
     output_tokens: int
     error: str = ""
+    finish_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -330,7 +331,12 @@ def evaluate_goodput(
         obs = [o for o in observations if o.slice_id == sl.slice_id]
         ok_obs = [o for o in obs if o.ok]
         sla_ok = [
-            o for o in ok_obs if o.ttft_ms <= sl.ttft_ms_max and (o.tpot_ms <= sl.tpot_ms_max or o.output_tokens <= 1)
+            o for o in ok_obs
+            if o.ttft_ms <= sl.ttft_ms_max
+            and (
+                (o.output_tokens >= 2 and o.tpot_ms <= sl.tpot_ms_max)
+                or (o.output_tokens == 1 and o.finish_reason == "stop")
+            )
         ]
         passed_total += len(sla_ok)
         out_tokens_total += sum(o.output_tokens for o in ok_obs)
@@ -500,43 +506,35 @@ def _send_stream(
     vision_width: int = 320,
     vision_height: int = 180,
 ) -> RequestObservation:
-    t0 = time.perf_counter()
-    first_t = None
-    out_toks = 0
-    payload = _build_chat_payload(
-        model,
-        req,
-        vision_width=vision_width,
-        vision_height=vision_height,
-    )
-    try:
-        http_req = urllib.request.Request(
-            f"{base_url.rstrip('/')}/v1/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+    from infer_rsi.bench.http_client import stream_openai_chat
+
+    vision_uris: list[str] = []
+    if req.has_vision_frame or req.vision_image_uris:
+        vision_uris = (
+            list(req.vision_image_uris)
+            if req.vision_image_uris
+            else [make_deterministic_png_data_uri(width=vision_width, height=vision_height, frame_idx=req.vision_frame_idx)]
         )
-        with urllib.request.urlopen(http_req, timeout=timeout_s) as resp:
-            for raw in resp:
-                line = raw.decode("utf-8", "ignore").strip()
-                if not line.startswith("data: "):
-                    continue
-                body = line[6:]
-                if body == "[DONE]":
-                    break
-                obj = json.loads(body)
-                if first_t is None and obj.get("choices"):
-                    delta = obj["choices"][0].get("delta", {})
-                    if delta.get("content") or delta.get("reasoning_content"):
-                        first_t = time.perf_counter()
-                if obj.get("usage") and obj["usage"].get("completion_tokens"):
-                    out_toks = int(obj["usage"]["completion_tokens"])
-        t1 = time.perf_counter()
-        ttft = (first_t - t0) * 1000.0 if first_t else (t1 - t0) * 1000.0
-        tpot = ((t1 - first_t) * 1000.0 / max(out_toks - 1, 1)) if first_t and out_toks > 1 else 0.0
-        return RequestObservation(req.req_id, req.slice_id, True, ttft, tpot, (t1 - t0) * 1000.0, out_toks)
-    except Exception as exc:
-        t1 = time.perf_counter()
-        return RequestObservation(req.req_id, req.slice_id, False, 0.0, 0.0, (t1 - t0) * 1000.0, 0, str(exc)[:160])
+    t0 = time.perf_counter()
+    res = stream_openai_chat(
+        base_url,
+        model,
+        prompt=req.prompt,
+        vision_uris=vision_uris,
+        max_tokens=req.max_tokens,
+        temperature=0.0,
+        enable_thinking=False,
+        timeout_s=timeout_s,
+        req_id=req.req_id,
+    )
+    lat_ms = (time.perf_counter() - t0) * 1000.0
+    if not res.get("ok"):
+        return RequestObservation(req.req_id, req.slice_id, False, 0.0, 0.0, lat_ms, 0, str(res.get("error", ""))[:160], "")
+    return RequestObservation(
+        req.req_id, req.slice_id, True,
+        float(res["ttft_ms"]), float(res["tpot_ms"]), lat_ms,
+        int(res["output_tokens"]), "", str(res.get("finish_reason") or ""),
+    )
 
 
 def run_cc_bench_v1(

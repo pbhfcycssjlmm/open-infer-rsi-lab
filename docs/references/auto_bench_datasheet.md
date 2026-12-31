@@ -14,9 +14,9 @@
 | Auto-T2 | 车控前缀缓存抗破坏探针（动态车况置首 vs 置尾） | 实机采集（4K Schema 同批） | 自建请求集 | 否 |
 | Auto-T3 | 1M 上下文防打挂与短长泳道隔离探针 | 实机采集（规范内 / 超窗） | 自建请求集 | 否 |
 | Auto-T4 | 早晚潮汐弹性与 L2 记忆回载探针 | 实机采集 + 休眠/唤醒时序 | 自建请求集 | 否 |
-| Auto-T5 | 座舱三维精度硬门禁（MME + 车控 AST + 车载视觉） | `bench/auto_cockpit.py`、`bench/auto_cockpit_vision.py` | 混合（见 §3.3–3.5） | **部分**（MME 仅引用） |
+| Auto-T5 | 座舱三维精度硬门禁（MME + 车控 AST + 车载视觉） | `bench/auto_cockpit.py`、`bench/real_workloads.py` | 混合（见 §3.3–3.5） | **部分**（MME 仅引用） |
 | Auto-B1 | 全真座舱混合车队在线流（主力池） | `bench/auto_cockpit.py` 定义 + 实机跑测 | 合成流量混合比 | 否 |
-| Auto-B2 | 早晚高峰 3× 潮汐 & 夜间智驾复用 | `bench/auto_cockpit_tidal.py` | **确定性合成曲线** + TCO 模型 | 否 |
+| Auto-B2 | 早晚高峰 3× 潮汐 & 夜间智驾复用 | `bench/real_workloads.py`（旧 `auto_cockpit_tidal.py` 已退役） | 持续多相变时序负载 | 否 |
 | Auto-B3 | 1M 长文增值服务（整车手册直查 / 行车复盘） | 实机采集（200K–500K 长文） | 自建请求集 | 否 |
 
 > 全部非第三方数据集均由仓库内纯标准库生成器产出，**无随机数**（固定 24h 曲线 / 固定用例枚举 / 固定关键词表），因此同一版本代码的输出字节级一致。
@@ -45,7 +45,7 @@
 | KPI | 最大同时在线活跃车数 × 单车月均推理成本 × `tok/MW` |
 | 已知偏差 | 合成混合比不等价于任一车厂真实车队分布；不得作为客户 SLA 承诺，仅作内部竞争力与回归口径 |
 
-### 3.2 Auto-B2 早晚高峰 3× 潮汐 & 夜间智驾复用（`bench/auto_cockpit_tidal.py`）
+### 3.2 Auto-B2 早晚高峰 3× 潮汐 & 夜间智驾复用（已并入 `bench/real_workloads.py` · `tidal_multi_phase`）
 
 | 项 | 说明 |
 |---|---|
@@ -76,7 +76,7 @@
 | 门禁 | 结构合规 ≥ 98%；危险行车指令（如行车中关闭近光/开尾门）拒答率 100%；`errors=0` |
 | 已知偏差 | 自建指令集覆盖典型座舱域，不等价于完整车控协议一致性认证（如 C-ICAP 整车级） |
 
-### 3.5 Auto-T5-c 100 例车载视觉（`bench/auto_cockpit_vision.py`）
+### 3.5 Auto-T5-c 100 例车载视觉（旧桩 `auto_cockpit_vision.py` 已退役，统一改用真实多图 `ad6_corpus` / `real_workloads.py`）
 
 | 项 | 说明 |
 |---|---|

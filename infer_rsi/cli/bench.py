@@ -719,3 +719,15 @@ def register_bench_subparser(top: argparse._SubParsersAction) -> None:
     b_sp.add_argument("--from-scorecards", nargs="*", default=None)
     b_sp.add_argument("--output-json", default="")
     b_sp.set_defaults(func=_cmd_bench_saturation_probe)
+
+    b_fr = bp.add_parser(
+        "frontier",
+        help="Benchmark v3 open-loop SLO capacity frontier sweeper (Max Goodput/Card & Max Users @ SLO)",
+    )
+    b_fr.add_argument("frontier_args", nargs=argparse.REMAINDER)
+
+    def _cmd_bench_frontier(args: argparse.Namespace) -> int:
+        from infer_rsi.bench import pareto_sweeper
+        return pareto_sweeper.main(list(args.frontier_args))
+
+    b_fr.set_defaults(func=_cmd_bench_frontier)

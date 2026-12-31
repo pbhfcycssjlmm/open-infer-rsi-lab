@@ -428,25 +428,28 @@ class TestH800CcLadderRunner(unittest.TestCase):
         captured: list[dict] = []
 
         class _FakeResp:
-            def __enter__(self):
-                return self
-            def __exit__(self, *a):
-                return False
+            status = 200
+            def read(self):
+                return b""
             def __iter__(self):
                 return iter([
                     b'data: {"choices":[{"delta":{"content":"ok"}}],"usage":{"prompt_tokens":10,"completion_tokens":1}}\n',
                     b"data: [DONE]\n",
                 ])
 
-        def _fake_urlopen(http_req, timeout=180.0):
-            captured.append(json.loads(http_req.data.decode("utf-8")))
-            return _FakeResp()
+        class _FakeConn:
+            def request(self, method, path, body=b"", headers=None):
+                captured.append(json.loads(body.decode("utf-8")))
+            def getresponse(self):
+                return _FakeResp()
+            def close(self):
+                return None
 
         req = cc.CompositeRequest(
             req_id=0, slice_id="adv_multimodal", prompt="Describe frame",
             max_tokens=16, shared_prefix_key="k", has_vision_frame=True, vision_frame_idx=0,
         )
-        with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+        with patch("infer_rsi.bench.http_client._acquire_conn", return_value=(("http", "127.0.0.1", 9, 180), _FakeConn())):
             css.stream_openai_chat("http://127.0.0.1:9", "m", req)
             css.stream_openai_chat("http://127.0.0.1:9", "m", req, mm_payload_order="image-first")
         self.assertEqual([p["type"] for p in captured[0]["messages"][0]["content"]], ["text", "image_url"])

@@ -117,6 +117,15 @@ from infer_rsi.bench.saturation_probe import (
     precompute_capacity_envelope,
     run_closed_loop_probe,
 )
+from infer_rsi.bench.http_client import stream_openai_chat
+from infer_rsi.bench.loadgen_engines import (
+    BenchRequestSpec,
+    execute_with_engine,
+    select_best_engine,
+)
+from infer_rsi.bench.pareto_sweeper import sweep_slo_frontier
+from infer_rsi.bench.power_telemetry import DevicePowerSampler
+from infer_rsi.bench.real_workloads import build_real_scenario_specs
 from infer_rsi.bench.schema import BenchArmMetrics, BenchRunManifest
 from infer_rsi.bench.v2 import (
     BENCH_V2_ARCHETYPES,
@@ -218,5 +227,12 @@ __all__ = [
     "summarize_power_telemetry",
     "summarize_thinking_outputs",
     "verify_proof_compatibility",
+    "BenchRequestSpec",
+    "DevicePowerSampler",
+    "build_real_scenario_specs",
+    "execute_with_engine",
+    "select_best_engine",
+    "stream_openai_chat",
+    "sweep_slo_frontier",
     "write_active_workload",
 ]

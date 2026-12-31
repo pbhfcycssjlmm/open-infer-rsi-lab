@@ -14,6 +14,7 @@ import threading
 
 from infer_rsi.bench import commercial_composite as cc
 from infer_rsi.bench._common import sample_npu_power
+from infer_rsi.bench.power_telemetry import DevicePowerSampler
 from infer_rsi.ops.run_archive import archive_run_manifest
 
 _sample_power = sample_npu_power  # single shared NPU power sampler (scope-aware)
@@ -29,6 +30,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--git-sha", default="unknown")
     ap.add_argument("--topology", required=True)
     ap.add_argument("--chip-tag", default="Ascend950DT")
+    ap.add_argument("--power-source", choices=("auto", "npu", "gpu", "none"), default="auto")
     ap.add_argument("--npu-ids", default="")
     ap.add_argument("--sweeps", default="32:160,64:200,128:240")
     ap.add_argument("--enable-slice-priority", action="store_true")
@@ -73,18 +75,16 @@ def _main_impl(argv: list[str] | None = None) -> int:
             args.url, args.model, concurrency=min(conc, 32), total_requests=32,
             seed=1000 + conc, enable_slice_priority=args.enable_slice_priority,
         )
-        pw: list[float] = []
-        stop = threading.Event()
-        th = threading.Thread(target=_sample_power, args=(stop, pw, args.chip_tag, npu_set), daemon=True)
-        th.start()
+        sampler = DevicePowerSampler(args.power_source, chip_tag=args.chip_tag, dev_ids=npu_set)
+        sampler.start()
         res = cc.run_cc_bench_v1(
             args.url, args.model, concurrency=conc, total_requests=nreq,
             seed=20261224 + conc, enable_slice_priority=args.enable_slice_priority,
         )
-        stop.set()
-        th.join(timeout=2)
-        avg_w = round(sum(pw) / len(pw), 1) if pw else 0.0
+        p_sum = sampler.stop_summary()
+        avg_w = round(float(p_sum.get("avg_w") or 0.0), 1)
         res["avg_power_w"] = avg_w
+        res["power_backend"] = p_sum.get("backend", "none")
         res["tok_per_mw"] = round(res["out_tok_s"] / (avg_w / 1e6), 1) if avg_w > 0 else 0.0
         out["sweeps"].append(res)
         sl = res["per_slice"]
@@ -103,19 +103,17 @@ def _main_impl(argv: list[str] | None = None) -> int:
                 args.rebind_admin_url, instance_name=args.rebind_instance, ip="127.0.0.1",
                 port=args.rebind_port, from_role=args.rebind_from_role, to_role=args.rebind_to_role,
             )
-        pw = []
-        stop = threading.Event()
-        th = threading.Thread(target=_sample_power, args=(stop, pw, args.chip_tag, npu_set), daemon=True)
-        th.start()
+        sampler = DevicePowerSampler(args.power_source, chip_tag=args.chip_tag, dev_ids=npu_set)
+        sampler.start()
         pres = cc.run_cc_bench_v1(
             args.url, args.model, concurrency=128, total_requests=args.poisson_n,
             seed=20261299, arrival_rate_qps=args.poisson_qps,
             fault_hook=hook, enable_slice_priority=args.enable_slice_priority,
         )
-        stop.set()
-        th.join(timeout=2)
-        avg_w = round(sum(pw) / len(pw), 1) if pw else 0.0
+        p_sum = sampler.stop_summary()
+        avg_w = round(float(p_sum.get("avg_w") or 0.0), 1)
         pres["avg_power_w"] = avg_w
+        pres["power_backend"] = p_sum.get("backend", "none")
         pres["tok_per_mw"] = round(pres["out_tok_s"] / (avg_w / 1e6), 1) if avg_w > 0 else 0.0
         out["poisson_rebind"] = pres
         print(

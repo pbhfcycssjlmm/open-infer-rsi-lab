@@ -78,70 +78,31 @@ def one_stream_req(
     temperature: float = 0.0,
     timeout_s: float = 300.0,
 ) -> dict[str, Any]:
-    """Send one streaming OpenAI chat completion request and measure TTFT/TPOT/ITL."""
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-        "stream": True,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
-    req = urllib.request.Request(
-        f"{base_url.rstrip('/')}/v1/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    """Send one streaming OpenAI chat request via the shared Keep-Alive SSE client."""
+    from infer_rsi.bench.http_client import stream_openai_chat
+
     t0 = time.perf_counter()
-    first_t: float | None = None
-    prev_t: float | None = None
-    tokens: list[str] = []
-    itls: list[float] = []
-    err: str | None = None
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            if resp.status != 200:
-                return {"ok": False, "err": f"http_{resp.status}"}
-            for raw in resp:
-                line = raw.decode("utf-8", errors="ignore").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    obj = json.loads(data)
-                except Exception:
-                    continue
-                delta = obj.get("choices", [{}])[0].get("delta", {})
-                txt = delta.get("content") or ""
-                if txt:
-                    now = time.perf_counter()
-                    if first_t is None:
-                        first_t = now
-                    elif prev_t is not None:
-                        itls.append((now - prev_t) * 1000.0)
-                    prev_t = now
-                    tokens.append(txt)
-    except Exception as exc:
-        err = str(exc)
-    t1 = time.perf_counter()
-    if err or first_t is None:
-        return {"ok": False, "err": err or "no_tok"}
-    ttft_ms = (first_t - t0) * 1000.0
-    total_ms = (t1 - t0) * 1000.0
-    gen_ms = max(0.001, (t1 - first_t) * 1000.0)
-    n_chunks = len(tokens)
-    tpot_ms = gen_ms / max(1, n_chunks - 1) if n_chunks > 1 else 0.0
+    res = stream_openai_chat(
+        base_url,
+        model,
+        prompt=prompt,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        enable_thinking=False,
+        timeout_s=timeout_s,
+    )
+    total_ms = (time.perf_counter() - t0) * 1000.0
+    if not res.get("ok") or int(res.get("output_tokens") or 0) <= 0:
+        return {"ok": False, "err": str(res.get("error") or "no_tok")}
+    itls = [float(x) for x in (res.get("itl_ms") or ())]
     return {
         "ok": True,
-        "ttft_ms": ttft_ms,
+        "ttft_ms": float(res["ttft_ms"]),
         "total_ms": total_ms,
-        "tpot_ms": tpot_ms,
+        "tpot_ms": float(res["tpot_ms"]),
         "itls": itls,
-        "n_chunks": n_chunks,
-        "text": "".join(tokens),
+        "n_chunks": int(res["output_tokens"]),
+        "text": str(res.get("text") or ""),
     }
 
 

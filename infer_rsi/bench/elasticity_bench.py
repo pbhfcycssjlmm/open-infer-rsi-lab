@@ -185,32 +185,23 @@ async def _fire_one_request(
     ).encode("utf-8")
 
     def _blocking_stream() -> ReqSample:
-        req = urllib.request.Request(
-            f"{url.rstrip('/')}/v1/chat/completions",
-            data=payload,
-            headers={"Content-Type": "application/json", "X-Priority": wave.priority},
-            method="POST",
+        from infer_rsi.bench.http_client import stream_openai_chat
+
+        res = stream_openai_chat(
+            url,
+            model,
+            prompt=prompt,
+            max_tokens=wave.max_tokens,
+            temperature=0.0,
+            extra_headers={"X-Priority": wave.priority},
+            timeout_s=timeout_s,
+            req_id=seq_idx,
         )
-        t_req = time.monotonic()
-        first_tok_t: float | None = None
-        chunks = 0
-        try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                status = getattr(resp, "status", 200)
-                for raw_line in resp:
-                    if raw_line.startswith(b"data:") and b"[DONE]" not in raw_line:
-                        if first_tok_t is None:
-                            first_tok_t = time.monotonic()
-                        chunks += 1
-                done_t = time.monotonic()
-                ttft_ms = ((first_tok_t or done_t) - t_req) * 1000.0
-                gen_ms = max(0.0, (done_t - (first_tok_t or done_t)) * 1000.0)
-                tpot_ms = gen_ms / max(1, chunks - 1) if chunks > 1 else 0.0
-                return ReqSample(wave.wave_id, wave.priority, sent_s, done_t - t0, status, ttft_ms, tpot_ms, status == 200)
-        except urllib.error.HTTPError as exc:
-            return ReqSample(wave.wave_id, wave.priority, sent_s, time.monotonic() - t0, exc.code, 0.0, 0.0, False)
-        except Exception:
-            return ReqSample(wave.wave_id, wave.priority, sent_s, time.monotonic() - t0, 599, 0.0, 0.0, False)
+        done_s = time.monotonic() - t0
+        status = int(res.get("status") or 0)
+        if not res.get("ok"):
+            return ReqSample(wave.wave_id, wave.priority, sent_s, done_s, status if status > 0 else 599, 0.0, 0.0, False)
+        return ReqSample(wave.wave_id, wave.priority, sent_s, done_s, status or 200, float(res["ttft_ms"]), float(res["tpot_ms"]), status in (0, 200))
 
     return await asyncio.to_thread(_blocking_stream)
 

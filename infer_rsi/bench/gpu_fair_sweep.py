@@ -45,17 +45,12 @@ def zipf_weights(n: int, alpha: float = 1.30) -> list[float]:
 
 
 class PowerSampler:
-    """1 s `nvidia-smi power.draw` aggregate sampler (cluster Watts).
-
-    Sums EVERY GPU visible to `nvidia-smi`. When the container can see more GPUs than
-    the engines actually use, tok/MW is overstated unless `--gpu-indices` narrows the set,
-    so the sampled count and indices are always reported alongside the wattage.
-    """
+    """1 s `nvidia-smi power.draw` wrapper reusing shared `power_telemetry.parse_nvidia_smi_power`."""
 
     def __init__(self, gpu_indices: set[int] | None = None) -> None:
         self.samples_w: list[float] = []
         self.sampled_indices: list[int] = []
-        self._gpu_indices = gpu_indices
+        self._gpu_indices = set(gpu_indices) if gpu_indices is not None else None
         self._stop = threading.Event()
         self._thr = threading.Thread(target=self._run, daemon=True)
 
@@ -63,6 +58,8 @@ class PowerSampler:
         self._thr.start()
 
     def _run(self) -> None:
+        from infer_rsi.bench.power_telemetry import parse_nvidia_smi_power
+
         while not self._stop.is_set():
             try:
                 out = subprocess.check_output(
@@ -70,19 +67,7 @@ class PowerSampler:
                     text=True,
                     timeout=3,
                 )
-                tot = 0.0
-                seen: list[int] = []
-                for line in out.splitlines():
-                    if "," not in line:
-                        continue
-                    idx_s, w_s = (x.strip() for x in line.split(",", 1))
-                    if not idx_s.isdigit() or not w_s:
-                        continue
-                    idx = int(idx_s)
-                    if self._gpu_indices is not None and idx not in self._gpu_indices:
-                        continue
-                    tot += float(w_s)
-                    seen.append(idx)
+                tot, seen = parse_nvidia_smi_power(out, dev_ids=self._gpu_indices)
                 if seen:
                     self.samples_w.append(tot)
                     self.sampled_indices = seen

@@ -103,6 +103,27 @@ def sample_npu_power_once(
     return 0.0, "none"
 
 
+def parse_nvidia_smi_power(out: str, dev_ids: set[int] | None = None) -> tuple[float, list[int]]:
+    """Parse `nvidia-smi --query-gpu=index,power.draw` CSV output into `(total_w, seen_indices)`."""
+    tot = 0.0
+    seen: list[int] = []
+    for line in out.splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        if len(parts) < 2:
+            continue
+        try:
+            gid = int(parts[0])
+            pw = float(parts[1])
+        except ValueError:
+            continue
+        if dev_ids is not None and gid not in dev_ids:
+            continue
+        if pw > 0.0:
+            tot += pw
+            seen.append(gid)
+    return round(tot, 2), seen
+
+
 def sample_gpu_power_once(dev_ids: set[int] | None = None) -> tuple[float, str]:
     """Read aggregate NVIDIA GPU wattage once via `nvidia-smi`."""
     try:
@@ -112,22 +133,9 @@ def sample_gpu_power_once(dev_ids: set[int] | None = None) -> tuple[float, str]:
             text=True,
             timeout=4,
         )
-        tot = 0.0
-        for line in out.splitlines():
-            parts = [x.strip() for x in line.split(",")]
-            if len(parts) < 2:
-                continue
-            try:
-                gid = int(parts[0])
-                pw = float(parts[1])
-            except ValueError:
-                continue
-            if dev_ids is not None and gid not in dev_ids:
-                continue
-            if pw > 0.0:
-                tot += pw
+        tot, _seen = parse_nvidia_smi_power(out, dev_ids=dev_ids)
         if tot > 0.0:
-            return round(tot, 2), "nvidia-smi"
+            return tot, "nvidia-smi"
     except Exception:
         pass
     return 0.0, "none"
