@@ -174,7 +174,8 @@ PYCLEAN
     echo "CLEANED_${CNAME}_OK $(date -Is)"
   fi
 }
-trap cleanup EXIT
+_RSI_T0="$(date +%s)"
+trap '_rsi_rc=$?; _rsi_dt=$(( ($(date +%s) - _RSI_T0) * 1000 )); python3 -m infer_rsi.ops.tool_kb_profiler record --tool h800_cc_ladder --exit-code "$_rsi_rc" --duration-ms "$_rsi_dt" >/dev/null 2>&1 || true; cleanup' EXIT
 
 GPU_CHECK_RETRIES="${GPU_CHECK_RETRIES:-5}"
 GPU_CHECK_SLEEP_S="${GPU_CHECK_SLEEP_S:-3}"

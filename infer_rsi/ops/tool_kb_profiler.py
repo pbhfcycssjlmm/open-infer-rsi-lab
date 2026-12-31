@@ -66,13 +66,62 @@ _ARTIFACT_FLAGS: frozenset[str] = frozenset({
 _ERROR_LINE_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*(?:Error|Exception|Warning))\b")
 
 
+_DISABLED_PROFILE_VALUES: frozenset[str] = frozenset({"0", "off", "false", "none"})
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _in_test_runner() -> bool:
+    return (
+        "unittest" in sys.modules
+        or "pytest" in sys.modules
+        or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    )
+
+
 def _resolve_log_path(log_path: str | Path | None = None) -> Path | None:
-    raw = str(log_path).strip() if log_path is not None else os.environ.get(ENV_PROFILE_LOG, "").strip()
-    return Path(raw).expanduser() if raw else None
+    if log_path is not None:
+        raw_explicit = str(log_path).strip()
+        if not raw_explicit or raw_explicit.lower() in _DISABLED_PROFILE_VALUES:
+            return None
+        return Path(raw_explicit).expanduser()
+    if ENV_PROFILE_LOG in os.environ:
+        raw = os.environ.get(ENV_PROFILE_LOG, "").strip()
+        if not raw or raw.lower() in _DISABLED_PROFILE_VALUES:
+            return None
+        return Path(raw).expanduser()
+    if _in_test_runner():
+        return None
+    default_state = Path(__file__).resolve().parents[2] / ".local_private" / "state"
+    if default_state.is_dir():
+        return default_state / "tool_kb_profile.jsonl"
+    return None
+
+
+def discover_profile_logs(repo_root: str | Path) -> list[Path]:
+    """Discover deduplicated profile JSONL logs across state/ and results/ (excluding scratch/)."""
+    root = Path(repo_root).expanduser()
+    found: list[Path] = []
+    seen: set[Path] = set()
+    candidates: list[Path] = []
+    state_dir = root / ".local_private" / "state"
+    if state_dir.is_dir():
+        candidates.extend(sorted(state_dir.glob("tool_kb_profile*.jsonl")))
+    results_dir = root / ".local_private" / "results"
+    if results_dir.is_dir():
+        candidates.extend(sorted(results_dir.rglob("tool_kb_profile*.jsonl")))
+    for p in candidates:
+        if not p.is_file():
+            continue
+        rp = p.resolve()
+        if ".local_private/scratch/" in rp.as_posix():
+            continue
+        if rp not in seen:
+            seen.add(rp)
+            found.append(p)
+    return found
 
 
 def _args_fingerprint(argv: Sequence[str] | None) -> str:
@@ -329,8 +378,8 @@ def profile_cli_main(
     subcommand: str = "",
     kb_docs: Sequence[str] = (),
 ) -> int:
-    """Wrap a CLI ``main(argv)`` entrypoint with zero-overhead opt-in span capture."""
-    if not os.environ.get(ENV_PROFILE_LOG):
+    """Wrap a CLI ``main(argv)`` entrypoint with zero-overhead opt-in/auto span capture."""
+    if _resolve_log_path() is None:
         return int(main_fn(argv))
     eff_argv = list(argv) if argv is not None else list(sys.argv[1:])
     inferred_sub, inferred_art = _infer_subcommand_and_artifact(eff_argv)
@@ -353,9 +402,10 @@ def profile_cli_main(
 
 
 def load_profile_records(log_paths: str | Path | Sequence[str | Path]) -> list[dict[str, Any]]:
-    """Load all valid ``tool_kb_profile_v1`` JSONL records from one or more files."""
+    """Load and deduplicate (by ``trace_id``) ``tool_kb_profile_v1`` JSONL records."""
     paths = [log_paths] if isinstance(log_paths, (str, Path)) else list(log_paths)
     records: list[dict[str, Any]] = []
+    seen_trace_ids: set[str] = set()
     for raw in paths:
         p = Path(raw).expanduser()
         if not p.is_file():
@@ -368,8 +418,14 @@ def load_profile_records(log_paths: str | Path | Sequence[str | Path]) -> list[d
                 obj = json.loads(s)
             except ValueError:
                 continue
-            if isinstance(obj, dict) and obj.get("tool_name"):
-                records.append(obj)
+            if not (isinstance(obj, dict) and obj.get("tool_name")):
+                continue
+            tid = str(obj.get("trace_id") or "").strip()
+            if tid:
+                if tid in seen_trace_ids:
+                    continue
+                seen_trace_ids.add(tid)
+            records.append(obj)
     return records
 
 
@@ -935,6 +991,23 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_record(args: argparse.Namespace) -> int:
+    rec = record_tool_trace(
+        tool_name=args.tool,
+        subcommand=args.subcommand,
+        kb_docs=args.kb_doc or (),
+        duration_ms=args.duration_ms,
+        exit_code=args.exit_code,
+        error_class=args.error_class,
+        artifact_out=args.artifact_out,
+        outcome_tag=args.outcome_tag or ("ok" if int(args.exit_code) == 0 else "error"),
+        log_path=args.log,
+    )
+    if args.as_json:
+        print(json.dumps(rec or {}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _cmd_consume(args: argparse.Namespace) -> int:
     entry = mark_action_consumed(args.ledger, args.action_id, args.resolution, ref=args.ref)
     print(json.dumps(entry, ensure_ascii=False, indent=2))
@@ -978,6 +1051,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--json", dest="as_json", action="store_true")
     p_an.set_defaults(func=_cmd_analyze)
 
+    p_rec = sub.add_parser("record", help="Append a pre-measured tool execution span (e.g. from shell EXIT traps).")
+    p_rec.add_argument("--tool", required=True)
+    p_rec.add_argument("--exit-code", type=int, default=0)
+    p_rec.add_argument("--duration-ms", type=float, default=0.0)
+    p_rec.add_argument("--subcommand", default="")
+    p_rec.add_argument("--error-class", default="")
+    p_rec.add_argument("--outcome-tag", default="")
+    p_rec.add_argument("--artifact-out", default="")
+    p_rec.add_argument("--kb-doc", action="append", default=[])
+    p_rec.add_argument("--log", default=None)
+    p_rec.add_argument("--json", dest="as_json", action="store_true")
+    p_rec.set_defaults(func=_cmd_record)
+
     p_co = sub.add_parser("consume", help="Mark an evolution action as consumed in evolution_consumed.json.")
     p_co.add_argument("--ledger", required=True)
     p_co.add_argument("--action-id", required=True)
@@ -987,10 +1073,17 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _main_impl(argv: Sequence[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(list(argv) if argv is not None else None)
     return int(args.func(args))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    eff = list(argv) if argv is not None else list(sys.argv[1:])
+    if eff and eff[0] == "record":
+        return _main_impl(eff)
+    return profile_cli_main("tool_kb_profiler", _main_impl, eff)
 
 
 if __name__ == "__main__":

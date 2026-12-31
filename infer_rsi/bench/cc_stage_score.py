@@ -1139,13 +1139,13 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--router-stats-url", default="", help="Optional router /stats URL override (defaults to --url + /stats)")
     ap.add_argument("--model", default="qwen4-35b-a3b")
     ap.add_argument("--model-family", default="", help="Optional roofline model key (e.g. qwen4_35b_a3b, deepseek_v41_flash)")
-    ap.add_argument("--stage-id", required=True)
-    ap.add_argument("--stage-label", required=True)
-    ap.add_argument("--hw-profile", required=True)
+    ap.add_argument("--stage-id", default="", help="Stage identifier (defaults to output file stem)")
+    ap.add_argument("--stage-label", default="", help="Stage label (defaults to --stage-id)")
+    ap.add_argument("--hw-profile", default="auto", help="Hardware profile id (default: auto)")
     ap.add_argument("--num-dies", type=int, default=0, help="Total P+D dies/GPUs for per-die normalization (0=auto)")
     ap.add_argument("--image-tag", default="unknown")
     ap.add_argument("--git-sha", default="unknown")
-    ap.add_argument("--topology", required=True)
+    ap.add_argument("--topology", default="dp8", help="Serving topology tag (default: dp8)")
     ap.add_argument(
         "--exam-profile",
         "--suite",
@@ -1207,9 +1207,15 @@ def _main_impl(argv: list[str] | None = None) -> int:
         help="Backend or proxy URL for /reset_prefix_cache (repeatable or comma-separated)",
     )
     ap.add_argument("--anchors", default="", help="Optional JSON Anchor override list")
-    ap.add_argument("--archive-dir", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--archive-dir", default="", help="Run-Manifest archive dir (defaults to <out_dir>/run_manifests)")
+    ap.add_argument("--out", "--output", dest="out", required=True)
     args = ap.parse_args(argv)
+    if not args.stage_id:
+        args.stage_id = Path(args.out).stem or "stage_run"
+    if not args.stage_label:
+        args.stage_label = args.stage_id
+    if not args.archive_dir:
+        args.archive_dir = str(Path(args.out).parent / "run_manifests")
     args.reset_url = [u.strip() for item in args.reset_url for u in str(item).split(",") if u.strip()]
     args.mm_warmup_target_url = [
         u.strip() for item in args.mm_warmup_target_url for u in str(item).split(",") if u.strip()
@@ -1504,7 +1510,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+    if os.environ.get("INFER_RSI_PROFILE_LOG", "").strip().lower() not in {"0", "off", "false", "none"}:
         try:
             from infer_rsi.ops.tool_kb_profiler import profile_cli_main
             return profile_cli_main("cc_stage_score", _main_impl, argv)

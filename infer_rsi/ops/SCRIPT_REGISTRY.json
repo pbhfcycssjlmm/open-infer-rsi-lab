@@ -11,7 +11,7 @@
       "cli_entrypoint": "infer-rsi bench cc",
       "category": "commercial_bench",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "base_url",
         "model",
@@ -22,7 +22,7 @@
         "enable_slice_priority",
         "rebind_admin_url"
       ],
-      "sunset_condition": "Retire only when superseded by CC-Bench v2.0 with full A5/A3 re-baseline."
+      "sunset_condition": "Deprecated: superseded by cc_stage_score (v2.1) and pareto_sweeper (v3)."
     },
     "cc_fair_sweep": {
       "path": "infer_rsi/bench/cc_fair_sweep.py",
@@ -56,7 +56,7 @@
       "cli_entrypoint": "python3 -m infer_rsi.bench.gpu_fair_sweep",
       "category": "commercial_bench",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "rs_url",
         "arm",
@@ -78,7 +78,7 @@
         "topology",
         "params_json"
       ],
-      "sunset_condition": "Active canonical cross-vendor GPU (nvidia-smi power) CC-Bench v1.1 three-phase driver with mandatory Run-Manifest archive."
+      "sunset_condition": "Deprecated: thin compatibility shim delegating to cc_fair_sweep --power-source gpu."
     },
     "trace_replay": {
       "path": "infer_rsi/bench/trace_replay.py",
@@ -267,11 +267,11 @@
       "cli_entrypoint": "bash infer_rsi/bench/runners/a5_2die_reprofile_ab.sh <spec.json>",
       "category": "experiment_runner",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A5 2-die kernel A/B + long-gen parity + Re-Profile runner."
+      "sunset_condition": "Deprecated: superseded by a5_cc_ladder and pareto_sweeper."
     },
     "saturation_probe": {
       "path": "infer_rsi/bench/saturation_probe.py",

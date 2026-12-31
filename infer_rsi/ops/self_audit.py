@@ -546,20 +546,23 @@ def audit_pr_backport_drift(
 
 
 def audit_tool_kb_profile(
-    profile_log_path: Path,
+    profile_log_path: Path | Sequence[Path],
     *,
     registry_path: Path | None = None,
     wiki_dir: Path | None = None,
     ledger_path: Path | None = None,
     out_md_path: Path | None = None,
+    stale_rot_min_calls: int = 100,
 ) -> list[dict[str, str]]:
-    """Analyze tool/KB profile JSONL, refresh Markdown report, and surface unconsumed P0 defects."""
-    if not profile_log_path.is_file():
+    """Analyze tool/KB profile JSONL(s), refresh Markdown report, and close P0/P1/stale-P2 loops."""
+    raw_paths = [profile_log_path] if isinstance(profile_log_path, Path) else list(profile_log_path)
+    existing_paths = [Path(p) for p in raw_paths if Path(p).is_file()]
+    if not existing_paths:
         return []
     from infer_rsi.ops.tool_kb_profiler import analyze_profile_logs, render_profile_markdown
 
     report = analyze_profile_logs(
-        [profile_log_path],
+        existing_paths,
         registry_path=registry_path if (registry_path and registry_path.is_file()) else None,
         wiki_dir=wiki_dir if (wiki_dir and wiki_dir.is_dir()) else None,
         ledger_path=ledger_path,
@@ -569,7 +572,8 @@ def audit_tool_kb_profile(
         out_md_path.write_text(render_profile_markdown(report), encoding="utf-8")
 
     findings: list[dict[str, str]] = []
-    for act in report.get("unconsumed_actions") or []:
+    unconsumed = report.get("unconsumed_actions") or []
+    for act in unconsumed:
         if act.get("priority") == "P0" and act.get("quadrant") == "TOOL_CEILING_FIX_NOW":
             findings.append(_finding(
                 "must_fix",
@@ -577,6 +581,27 @@ def audit_tool_kb_profile(
                 f"Unconsumed P0 tool defect '{act['action_id']}': {act['summary']}",
                 f"{act['evidence']} — {act['recommended_fix']} Then mark consumed via `tool_kb_profiler consume`.",
             ))
+        elif act.get("priority") == "P1" and act.get("quadrant") == "MODEL_OR_GATE_GAP":
+            findings.append(_finding(
+                "should_fix",
+                "UNCONSUMED_TOOL_PROFILE_P1",
+                f"Unconsumed P1 model/gate gap '{act['action_id']}': {act['summary']}",
+                f"{act['evidence']} — {act['recommended_fix']} Then mark consumed via `tool_kb_profiler consume`.",
+            ))
+    total_calls = int((report.get("summary") or {}).get("total_tool_calls") or 0)
+    stale_p2 = [
+        a for a in unconsumed
+        if a.get("priority") == "P2" and a.get("quadrant") in ("TOOL_ROT_CANDIDATE", "MODEL_OUTGREW_TOOL")
+    ]
+    if total_calls >= stale_rot_min_calls and stale_p2:
+        sample = ", ".join(str(a["action_id"]) for a in stale_p2[:6])
+        extra = f" (+{len(stale_p2) - 6} more)" if len(stale_p2) > 6 else ""
+        findings.append(_finding(
+            "should_fix",
+            "STALE_TOOL_ROT_UNCONSUMED",
+            f"{len(stale_p2)} unconsumed P2 anti-rot/outgrew action(s) after {total_calls} profiled calls",
+            f"Sample: {sample}{extra}. Resolve each by: (1) delete/merge, (2) mark `deprecated` in SCRIPT_REGISTRY.json, or (3) justify via `tool_kb_profiler consume`.",
+        ))
     return findings
 
 
@@ -691,12 +716,16 @@ def run_mechanical_audit(
                 if cand.is_dir():
                     bp_roots[key] = cand
         findings.extend(audit_pr_backport_drift(bp_path, repo_roots=bp_roots or None))
-    prof_log = profile_log_path or (repo_root / ".local_private" / "state" / "tool_kb_profile.jsonl")
-    if prof_log.is_file():
+    if profile_log_path is not None:
+        prof_logs: list[Path] = [profile_log_path] if profile_log_path.is_file() else []
+    else:
+        from infer_rsi.ops.tool_kb_profiler import discover_profile_logs
+        prof_logs = discover_profile_logs(repo_root)
+    if prof_logs:
         prof_ledger = profile_ledger_path or (repo_root / ".local_private" / "state" / "tool_kb_evolution_consumed.json")
         prof_md = profile_report_md_path or (repo_root / ".local_private" / "results" / "tool_kb_profile_latest.md")
         findings.extend(audit_tool_kb_profile(
-            prof_log,
+            prof_logs,
             registry_path=repo_root / "infer_rsi" / "ops" / "SCRIPT_REGISTRY.json",
             ledger_path=prof_ledger,
             out_md_path=prof_md,

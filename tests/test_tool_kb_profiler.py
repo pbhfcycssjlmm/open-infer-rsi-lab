@@ -327,6 +327,81 @@ class TestToolKbProfiler(unittest.TestCase):
             quads = {(a["quadrant"], a["target"]) for a in rep2["evolution_actions"]}
             self.assertIn(("TOOL_CEILING_FIX_NOW", "launch_lint"), quads)
 
+    def test_dedup_discover_record_and_closed_loop_p1_stale_p2(self) -> None:
+        from infer_rsi.ops.tool_kb_profiler import discover_profile_logs, main as profiler_main
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            st_dir = root / ".local_private" / "state"
+            res_dir = root / ".local_private" / "results" / "run1"
+            scr_dir = root / ".local_private" / "scratch"
+            for d in (st_dir, res_dir, scr_dir):
+                d.mkdir(parents=True)
+            log_a = st_dir / "tool_kb_profile.jsonl"
+            log_b = res_dir / "tool_kb_profile_peer.jsonl"
+            log_s = scr_dir / "tool_kb_profile_tmp.jsonl"
+            record_tool_trace("dup_tool", actor_model="m1", trace_id="tid-1", log_path=log_a)
+            record_tool_trace("dup_tool", actor_model="m1", trace_id="tid-1", log_path=log_b)
+            record_tool_trace("scr_tool", actor_model="m1", trace_id="tid-s", log_path=log_s)
+            found = discover_profile_logs(root)
+            self.assertEqual({p.resolve() for p in found}, {log_a.resolve(), log_b.resolve()})
+            self.assertEqual(len(load_profile_records(found)), 1)
+
+            rc = profiler_main([
+                "record", "--tool", "a3_cc_ladder", "--exit-code", "0",
+                "--duration-ms", "1234", "--log", str(log_a),
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(any(r["tool_name"] == "a3_cc_ladder" for r in load_profile_records(log_a)))
+
+            # P1 + stale P2 (>=100 calls) escalate to should_fix in audit_tool_kb_profile
+            reg_path = root / "SCRIPT_REGISTRY.json"
+            reg_path.write_text(json.dumps({"scripts": {"unused_tool": {"status": "active"}}}), encoding="utf-8")
+            log_c = root / "bulk.jsonl"
+            for i in range(100):
+                record_tool_trace("power_tool", actor_model="strong-m", trace_id=f"s-{i}", log_path=log_c)
+            record_tool_trace("other_tool", actor_model="weak-m", trace_id="w-1", log_path=log_c)
+            findings = audit_tool_kb_profile(
+                [log_c],
+                registry_path=reg_path,
+                ledger_path=root / "ledger.json",
+                out_md_path=root / "prof.md",
+                stale_rot_min_calls=100,
+            )
+            codes = {f["code"] for f in findings}
+            self.assertIn("UNCONSUMED_TOOL_PROFILE_P1", codes)
+            self.assertIn("STALE_TOOL_ROT_UNCONSUMED", codes)
+
+    def test_cc_stage_score_defaults_and_online_profile_wait_retry(self) -> None:
+        import threading
+        import time as _time
+        from infer_rsi.bench import cc_stage_score
+        from infer_rsi.ops import online_npu_profile_diagnose as opd
+
+        with tempfile.TemporaryDirectory() as td:
+            out_file = Path(td) / "sub" / "score.json"
+            with patch.object(cc_stage_score, "infer_num_dies", return_value=8):
+                with self.assertRaises(SystemExit) as ctx:
+                    cc_stage_score._main_impl(["--url", "http://127.0.0.1:9", "--output", str(out_file), "--subsets", "nope"])
+                self.assertIn("unknown sub-datasets", str(ctx.exception))
+
+            csv_dir = Path(td) / "prof"
+            csv_dir.mkdir()
+            csv_path = csv_dir / "kernel_details.csv"
+
+            def _delayed_write() -> None:
+                _time.sleep(0.25)
+                csv_path.write_text(
+                    "Name,Type,Task Duration(us)\nMatmulWeightNz,AI_CORE,120.5\n",
+                    encoding="utf-8",
+                )
+
+            t = threading.Thread(target=_delayed_write, daemon=True)
+            t.start()
+            rc = opd._main_impl(["--dir", str(csv_dir), "--wait-artifact-s", "2.0", "--json"])
+            t.join(timeout=2.0)
+            self.assertEqual(rc, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

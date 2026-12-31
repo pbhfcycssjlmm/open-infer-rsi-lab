@@ -580,7 +580,8 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default="qwen4-35b-a3b")
     ap.add_argument("--prefill-steps", type=int, default=1)
     ap.add_argument("--decode-steps", type=int, default=3)
-    ap.add_argument("--profile-dir", required=True, help="Profiler output dir or direct kernel_details.csv/.db path")
+    ap.add_argument("--profile-dir", "--dir", dest="profile_dir", required=True, help="Profiler output dir or direct kernel_details.csv/.db path")
+    ap.add_argument("--wait-artifact-s", type=float, default=None, help="Seconds to wait for async profiler flush after --url /stop_profile (default: 5.0 with --url else 0.0)")
     ap.add_argument("--top-k", type=int, default=5)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
@@ -594,13 +595,20 @@ def _main_impl(argv: list[str] | None = None) -> int:
         if not trig.get("ok"):
             print(json.dumps(out, ensure_ascii=False, indent=2))
             return 2
-    out["diagnosis"] = diagnose_profile_artifact(args.profile_dir, top_k=args.top_k)
+    wait_s = args.wait_artifact_s if args.wait_artifact_s is not None else (5.0 if args.url else 0.0)
+    diag = diagnose_profile_artifact(args.profile_dir, top_k=args.top_k)
+    if not diag.get("ok") and wait_s > 0.0:
+        deadline = time.monotonic() + wait_s
+        while not diag.get("ok") and time.monotonic() < deadline:
+            time.sleep(min(0.5, max(0.05, deadline - time.monotonic())))
+            diag = diagnose_profile_artifact(args.profile_dir, top_k=args.top_k)
+    out["diagnosis"] = diag
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if out["diagnosis"].get("ok") else 2
 
 
 def main(argv: list[str] | None = None) -> int:
-    if os.environ.get("INFER_RSI_PROFILE_LOG"):
+    if os.environ.get("INFER_RSI_PROFILE_LOG", "").strip().lower() not in {"0", "off", "false", "none"}:
         try:
             from infer_rsi.ops.tool_kb_profiler import profile_cli_main
             return profile_cli_main("online_npu_profile_diagnose", _main_impl, argv)

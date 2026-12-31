@@ -54,7 +54,8 @@ for p in glob.glob("/dev/shm/vllm_ec_*.mmap"):
 PYCLEAN
   echo "CLEANED_${CNAME}_OK $(date -Is)"
 }
-trap cleanup EXIT
+_RSI_T0="$(date +%s)"
+trap '_rsi_rc=$?; _rsi_dt=$(( ($(date +%s) - _RSI_T0) * 1000 )); python3 -m infer_rsi.ops.tool_kb_profiler record --tool a5_cc_ladder --exit-code "$_rsi_rc" --duration-ms "$_rsi_dt" >/dev/null 2>&1 || true; cleanup' EXIT
 
 for try in 1 2 3 4 5; do
   SMI_OUT="$(npu-smi info)"; busy=0
