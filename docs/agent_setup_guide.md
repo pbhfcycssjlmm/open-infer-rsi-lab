@@ -134,6 +134,6 @@ open-infer-rsi-lab/
 
 - 工程哲学与审美原则：[PHILOSOPHY.md](../PHILOSOPHY.md) · Agent 协作契约：[AGENTS.md](../AGENTS.md) · 路由网关手册：[router/README.md](../router/README.md)
 - 核心公开演进系列（三大文档）：**[《初心、成绩与未来计划》](series/index.html)** · **[《技术演进架构与研发价值观》](series/architecture-and-values.html)** · **[《开源仓库与 Agent 索引》](series/repo-and-evidence-index.html)**
-- 商业综合基准规范与参考部署：[CC-Bench v2 规范](references/cc_bench_v2_composite_scorecard.md) · [docs/a3_qwen4_reference_guide.md](a3_qwen4_reference_guide.md) · [docs/a5_qwen4_reference_guide.md](a5_qwen4_reference_guide.md) · [docs/experiment_velocity_protocol.md](experiment_velocity_protocol.md)
+- 商业综合基准规范与参考部署：[单场景客户交付手册](references/serving_delivery_playbook.md) · [CC-Bench v2 规范](references/cc_bench_v2_composite_scorecard.md) · [docs/a3_qwen4_reference_guide.md](a3_qwen4_reference_guide.md) · [docs/a5_qwen4_reference_guide.md](a5_qwen4_reference_guide.md) · [docs/experiment_velocity_protocol.md](experiment_velocity_protocol.md)
 - 业务场景验证集构造规范（无实体文件）：[docs/references/benchmark_datasets_and_oracle_spec.md](references/benchmark_datasets_and_oracle_spec.md)
 - 知识与情报中心：[knowledge/kb_index.json](../knowledge/kb_index.json) · [knowledge/intel_sources.json](../knowledge/intel_sources.json)
