@@ -126,6 +126,8 @@ class TestBenchV3EnginesAndPareto(unittest.TestCase):
             }
 
         res = sweep_slo_frontier(plant, qps_low=2.0, qps_high=32.0, num_cards=4.0, min_sla_rate=0.90, max_steps=8, tolerance_qps=1.0)
+        self.assertEqual(res["primary_kpi"], "max_goodput_per_card_at_slo")
+        self.assertEqual(res["in_flight_concurrency_at_slo"], res["max_concurrent_users_at_slo"])
         self.assertTrue(res["slo_ceiling_found"])
         self.assertGreaterEqual(res["max_target_qps_at_slo"], 9.5)
         self.assertLessEqual(res["max_target_qps_at_slo"], 11.0)

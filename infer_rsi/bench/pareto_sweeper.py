@@ -123,10 +123,12 @@ def sweep_slo_frontier(
     max_qps = float(best_pass["effective_goodput_qps"]) if best_pass else 0.0
     max_users = int(best_pass.get("max_active_users", 0)) if best_pass else 0
     return {
+        "primary_kpi": "max_goodput_per_card_at_slo",
         "max_qps_at_slo": round(max_qps, 3),
         "max_target_qps_at_slo": round(float(best_pass["target_qps"]), 3) if best_pass else 0.0,
         "max_goodput_per_card_at_slo": round(max_qps / max(num_cards, 0.5), 4),
-        "max_concurrent_users_at_slo": max_users,
+        "in_flight_concurrency_at_slo": max_users,
+        "max_concurrent_users_at_slo": max_users,  # deprecated alias for in_flight_concurrency_at_slo
         "slo_ceiling_found": first_fail is not None,
         "min_sla_rate": min_sla_rate,
         "num_cards": round(float(num_cards), 2),
@@ -283,7 +285,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
         )
     print(
         f"[PARETO_SAVED] {args.out} max_goodput_per_card={report['max_goodput_per_card_at_slo']} "
-        f"max_users={report['max_concurrent_users_at_slo']} engine={engine}",
+        f"in_flight_conc={report['in_flight_concurrency_at_slo']} engine={engine}",
         flush=True,
     )
     return 0
