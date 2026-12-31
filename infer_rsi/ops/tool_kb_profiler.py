@@ -472,24 +472,38 @@ def mark_action_consumed(
     return entry
 
 
-def _load_registered_active_tools(registry_path: str | Path | None) -> list[str]:
+def _load_registered_tools_meta(
+    registry_path: str | Path | None,
+) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    """Return (active_meta_map, all_scopes_map) from SCRIPT_REGISTRY.json."""
     if registry_path is None:
-        return []
+        return {}, {}
     p = Path(registry_path).expanduser()
     if not p.is_file():
-        return []
+        return {}, {}
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
-        return []
+        return {}, {}
     scripts = data.get("scripts") if isinstance(data, dict) else None
     if not isinstance(scripts, dict):
-        return []
-    return sorted(
-        str(name)
-        for name, meta in scripts.items()
-        if isinstance(meta, dict) and str(meta.get("status", "active")).lower() == "active"
-    )
+        return {}, {}
+    active_meta: dict[str, dict[str, str]] = {}
+    all_scopes: dict[str, str] = {}
+    for name, meta in sorted(scripts.items()):
+        if not isinstance(meta, dict):
+            continue
+        scope = str(meta.get("execution_scope") or "any").strip().lower() or "any"
+        cadence = str(meta.get("cadence") or "core_loop").strip().lower() or "core_loop"
+        all_scopes[str(name)] = scope
+        if str(meta.get("status", "active")).lower() == "active":
+            active_meta[str(name)] = {"execution_scope": scope, "cadence": cadence}
+    return active_meta, all_scopes
+
+
+def _load_registered_active_tools(registry_path: str | Path | None) -> list[str]:
+    active_meta, _ = _load_registered_tools_meta(registry_path)
+    return sorted(active_meta.keys())
 
 
 def _discover_wiki_docs(wiki_dir: str | Path | None) -> list[str]:
@@ -654,18 +668,29 @@ def analyze_profile_logs(
     wiki_dir: str | Path | None = None,
     ledger_path: str | Path | None = None,
     min_rot_sample_calls: int = 5,
+    on_demand_rot_sample_calls: int = 300,
     error_ceiling_pct: float = 20.0,
     strong_models: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Analyze tool & KB profile traces into 4-quadrant evolution diagnostics."""
     records = load_profile_records(log_paths)
-    registered_tools = _load_registered_active_tools(registry_path)
+    registered_meta, tool_scopes = _load_registered_tools_meta(registry_path)
+    registered_tools = sorted(registered_meta.keys())
     discovered_docs = _discover_wiki_docs(wiki_dir)
     consumed_map = load_consumed_ledger(ledger_path)
 
     tools_summary, models_summary, kb_summary, tool_call_total = _aggregate_records(records, discovered_docs)
     total_err_calls = sum(t["error_calls"] for t in tools_summary.values())
     overall_err_pct = round(100.0 * total_err_calls / tool_call_total, 2) if tool_call_total else 0.0
+
+    # Track which execution_scopes each model has actually operated in (calls >= 1)
+    # to avoid false-positive cross-domain skip alerts (e.g. control_plane vs hw_runner).
+    model_scopes: dict[str, set[str]] = defaultdict(set)
+    for tname, tstat in tools_summary.items():
+        t_scope = tool_scopes.get(tname, "any")
+        for mname, mcalls in tstat["by_model_calls"].items():
+            if mcalls > 0:
+                model_scopes[mname].add(t_scope)
 
     # Identify reference strong model(s) vs comparison models when >= 2 named models exist.
     # Never let unattributed `actor_model="unknown"` masquerade as the reference strong model.
@@ -736,14 +761,24 @@ def analyze_profile_logs(
                     r_conv = tstat["by_model_conversion_pct"].get(ref_m, 0.0)
                     r_err = tstat["by_model_error_rate_pct"].get(ref_m, 0.0)
                     c_err = tstat["by_model_error_rate_pct"].get(cmp_m, 0.0)
-                    if rc >= 2 and r_conv >= 60.0 and (cc == 0 or cc < 0.25 * rc):
+                    t_scope = tool_scopes.get(tname, "any")
+                    if t_scope == "any":
+                        cmp_scope_overlap = (
+                            "any" in model_scopes.get(ref_m, set())
+                            and "any" in model_scopes.get(cmp_m, set())
+                        )
+                        ref_scope_overlap = cmp_scope_overlap
+                    else:
+                        cmp_scope_overlap = t_scope in model_scopes.get(cmp_m, set())
+                        ref_scope_overlap = t_scope in model_scopes.get(ref_m, set())
+                    if rc >= 2 and r_conv >= 60.0 and (cc == 0 or cc < 0.25 * rc) and cmp_scope_overlap:
                         _add(
                             f"MODEL_OR_GATE_GAP:{tname}:{cmp_m}",
                             "MODEL_OR_GATE_GAP",
                             "P1",
                             tname,
                             f"'{cmp_m}' skips/under-uses '{tname}' ({cc} vs {ref_m}={rc} calls, conv={r_conv}%)",
-                            f"{ref_m}: calls={rc}, conv={r_conv}%; {cmp_m}: calls={cc}",
+                            f"scope={t_scope}; {ref_m}: calls={rc}, conv={r_conv}%; {cmp_m}: calls={cc}",
                             f"Lower invocation friction or add pre-flight gate for '{tname}'; if gap persists at 100% adoption, classify as model ceiling.",
                         )
                     elif rc >= 2 and r_err < error_ceiling_pct and cc >= 2 and c_err >= error_ceiling_pct:
@@ -753,13 +788,14 @@ def analyze_profile_logs(
                             "P1",
                             tname,
                             f"'{cmp_m}' misuses '{tname}' (err={c_err}% vs {ref_m}={r_err}%)",
-                            f"{ref_m}: err={r_err}% ({rc} calls); {cmp_m}: err={c_err}% ({cc} calls)",
+                            f"scope={t_scope}; {ref_m}: err={r_err}% ({rc} calls); {cmp_m}: err={c_err}% ({cc} calls)",
                             f"Tighten CLI usage examples/defaults in '{tname}' and re-test '{cmp_m}' to separate gate gap from model ceiling.",
                         )
                     elif (
                         tname not in ceiling_tools
                         and rc == 0
                         and cc >= 2
+                        and ref_scope_overlap
                         and models_summary[ref_m]["total_calls"] >= 2
                         and (ref_conv_all - cmp_conv_all) >= 10.0
                     ):
@@ -793,17 +829,24 @@ def analyze_profile_logs(
 
     # Quadrant 3: TOOL_ROT_CANDIDATE (P2)
     rot_candidates: list[str] = []
+    on_demand_deferred: list[str] = []
     if registered_tools and tool_call_total >= min_rot_sample_calls:
+        eff_on_demand_min = max(min_rot_sample_calls, on_demand_rot_sample_calls)
         for reg_name in registered_tools:
             if reg_name not in tools_summary:
+                cadence = registered_meta.get(reg_name, {}).get("cadence", "core_loop")
+                if cadence == "on_demand" and tool_call_total < eff_on_demand_min:
+                    on_demand_deferred.append(reg_name)
+                    continue
                 rot_candidates.append(reg_name)
+                req_calls = eff_on_demand_min if cadence == "on_demand" else min_rot_sample_calls
                 _add(
                     f"TOOL_ROT_CANDIDATE:{reg_name}",
                     "TOOL_ROT_CANDIDATE",
                     "P2",
                     reg_name,
-                    f"Registered tool '{reg_name}' had 0 calls across {tool_call_total} profiled tool invocations",
-                    f"sample_calls={tool_call_total} >= min_rot_sample_calls={min_rot_sample_calls}",
+                    f"Registered {cadence} tool '{reg_name}' had 0 calls across {tool_call_total} profiled tool invocations",
+                    f"cadence={cadence}, sample_calls={tool_call_total} >= threshold={req_calls}",
                     f"Audit '{reg_name}' for anti-rot simplification, merge into core CLI, or sunset.",
                 )
 
@@ -827,6 +870,7 @@ def analyze_profile_logs(
             "kb_citations": kb_summary["total_citations"],
             "kb_zero_hit_count": len(kb_summary["zero_hit_docs"]),
             "rot_candidate_count": len(rot_candidates),
+            "on_demand_deferred_count": len(on_demand_deferred),
             "total_evolution_actions": len(actions),
             "unconsumed_total_count": len(unconsumed),
             "unconsumed_p0_count": sum(1 for a in unconsumed if a["priority"] == "P0"),
@@ -837,6 +881,7 @@ def analyze_profile_logs(
         "models": models_summary,
         "kb": kb_summary,
         "rot_candidates": rot_candidates,
+        "on_demand_deferred": on_demand_deferred,
         "evolution_actions": actions,
         "unconsumed_actions": unconsumed,
         "consumed_actions": consumed,
@@ -852,7 +897,7 @@ def render_profile_markdown(report: dict[str, Any]) -> str:
         f"- Generated UTC: `{report.get('generated_at_utc', '')}`",
         f"- Total Tool Calls: **{s.get('total_tool_calls', 0)}** | Unique Tools: **{s.get('unique_tools_used', 0)}** | Overall Error Rate: **{s.get('overall_error_rate_pct', 0.0)}%**",
         f"- Models Observed: **{s.get('models_observed', 0)}** | KB Hits/Citations: **{s.get('kb_query_hits', 0)} / {s.get('kb_citations', 0)}** | Zero-Hit KB Docs: **{s.get('kb_zero_hit_count', 0)}**",
-        f"- Anti-Rot Candidates: **{s.get('rot_candidate_count', 0)}** | Unconsumed Actions: **{s.get('unconsumed_total_count', 0)}** (P0: **{s.get('unconsumed_p0_count', 0)}**) | Consumed: **{s.get('consumed_total_count', 0)}**",
+        f"- Anti-Rot Candidates: **{s.get('rot_candidate_count', 0)}** (On-Demand Deferred: **{s.get('on_demand_deferred_count', 0)}**) | Unconsumed Actions: **{s.get('unconsumed_total_count', 0)}** (P0: **{s.get('unconsumed_p0_count', 0)}**) | Consumed: **{s.get('consumed_total_count', 0)}**",
         "",
         "## 1. Per-Tool Telemetry",
         "",
@@ -976,6 +1021,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         wiki_dir=args.wiki_dir,
         ledger_path=args.ledger,
         min_rot_sample_calls=args.min_rot_calls,
+        on_demand_rot_sample_calls=args.on_demand_rot_calls,
         error_ceiling_pct=args.error_ceiling_pct,
         strong_models=args.strong_model or None,
     )
@@ -1045,6 +1091,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--wiki-dir", default=None, help="Optional wiki directory for zero-hit KB doc detection.")
     p_an.add_argument("--ledger", default=None, help="Optional evolution_consumed.json path.")
     p_an.add_argument("--min-rot-calls", type=int, default=5)
+    p_an.add_argument("--on-demand-rot-calls", type=int, default=300)
     p_an.add_argument("--error-ceiling-pct", type=float, default=20.0)
     p_an.add_argument("--strong-model", action="append", default=[])
     p_an.add_argument("--out-json", default=None)

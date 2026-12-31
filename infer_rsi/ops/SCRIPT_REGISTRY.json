@@ -29,7 +29,7 @@
       "cli_entrypoint": "python3 -m infer_rsi.bench.cc_fair_sweep",
       "category": "commercial_bench",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "url",
         "model",
@@ -49,7 +49,7 @@
         "params_json",
         "out"
       ],
-      "sunset_condition": "Active canonical multi-concurrency + power + rebind driver with mandatory Run-Manifest archive.",
+      "sunset_condition": "Deprecated: CC-Bench v1.1 sweep driver superseded by cc_stage_score (v2.1) and pareto_sweeper (v3).",
       "stage": "S2_BENCH_FRONTIER",
       "why_it_exists": "Unified multi-concurrency and cross-vendor NPU/GPU physical-power fair sweep driver.",
       "downstream_consumers": [
@@ -120,7 +120,9 @@
       "downstream_consumers": [
         "verify_submission",
         "saturation_probe"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "cc_stage_score": {
       "path": "infer_rsi/bench/cc_stage_score.py",
@@ -174,7 +176,9 @@
         "verify_submission",
         "confidence_precheck",
         "saturation_probe"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "core_loop"
     },
     "reprofile_4regime": {
       "path": "infer_rsi/bench/reprofile_4regime.py",
@@ -196,18 +200,20 @@
       "downstream_consumers": [
         "online_npu_profile_diagnose",
         "rsi_diagnose_and_prescribe"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "a5_cc_ladder": {
       "path": "infer_rsi/bench/runners/a5_cc_ladder.sh",
       "cli_entrypoint": "bash infer_rsi/bench/runners/a5_cc_ladder.sh <spec.json>",
       "category": "experiment_runner",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A5 CC-Bench v2/v1.1 runner with auto saturation-probe driven strictly by archived JSON Run-Specs.",
+      "sunset_condition": "Deprecated: v1.1/v2.1 Atlas A5 shell ladder superseded by Benchmark v3 pareto_sweeper and cc_stage_score.",
       "stage": "S2_BENCH_FRONTIER",
       "why_it_exists": "Parameterized Atlas A5 (950DT) Run-Spec runner with automatic cleanup and EXIT telemetry.",
       "downstream_consumers": [
@@ -221,11 +227,11 @@
       "cli_entrypoint": "bash infer_rsi/bench/runners/a5_dsv41_cc_ladder.sh <spec.json>",
       "category": "experiment_runner",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A5 DeepSeek-V4.1-Flash-1214 DP8 & 1P1D PD CC-Bench v2.1 runner driven strictly by archived JSON Run-Specs.",
+      "sunset_condition": "Deprecated: v2.1 Atlas A5 DeepSeek-V4.1-Flash shell ladder superseded by Benchmark v3 pareto_sweeper.",
       "stage": "S2_BENCH_FRONTIER",
       "why_it_exists": "Parameterized Atlas A5 DeepSeek-V4.1-Flash DP8 & 1P+1D PD Run-Spec runner with EXIT telemetry.",
       "downstream_consumers": [
@@ -238,11 +244,11 @@
       "cli_entrypoint": "bash infer_rsi/bench/runners/a3_cc_ladder.sh <spec.json>",
       "category": "experiment_runner",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "spec_json"
       ],
-      "sunset_condition": "Active parameterized Atlas A3 (910C) CC-Bench v2/v1.1 parallel multi-slot runner with auto saturation-probe driven strictly by archived JSON Run-Specs.",
+      "sunset_condition": "Deprecated: v1.1/v2.1 Atlas A3 shell ladder superseded by Benchmark v3 pareto_sweeper and cc_stage_score.",
       "stage": "S2_BENCH_FRONTIER",
       "why_it_exists": "Parameterized Atlas A3 (910C) multi-slot Run-Spec runner with automatic cleanup and EXIT telemetry.",
       "downstream_consumers": [
@@ -311,7 +317,9 @@
       "downstream_consumers": [
         "cc_stage_score",
         "verify_submission"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "a5_2die_reprofile_ab": {
       "path": "infer_rsi/bench/runners/a5_2die_reprofile_ab.sh",
@@ -349,7 +357,9 @@
       "downstream_consumers": [
         "cc_stage_score",
         "pareto_sweeper"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "device_boot_guard": {
       "path": "infer_rsi/ops/device_boot_guard.py",
@@ -374,7 +384,9 @@
         "a3_cc_ladder",
         "a5_cc_ladder",
         "h800_cc_ladder"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "daily_image_lifecycle": {
       "path": "infer_rsi/ops/image_lifecycle.py",
@@ -401,14 +413,16 @@
         "a3_cc_ladder",
         "a5_cc_ladder",
         "h800_cc_ladder"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "on_demand"
     },
     "cc_elasticity_bench": {
       "path": "infer_rsi/bench/elasticity_bench.py",
       "cli_entrypoint": "python3 -m infer_rsi.bench.elasticity_bench",
       "category": "elasticity_bench",
       "owner": "infer-rsi-core",
-      "status": "active",
+      "status": "deprecated",
       "args_schema": [
         "scenario",
         "url",
@@ -418,7 +432,7 @@
         "dry_run",
         "out"
       ],
-      "sunset_condition": "Active Tier-4 black-box elasticity benchmark (dual-surge Wakeup scale-out, fast-jitter anti-thrash, and QoS 429 shedding).",
+      "sunset_condition": "Deprecated: v2.1 standalone elasticity harness with zero active v3 callers; superseded by v3 workload suites.",
       "stage": "S2_BENCH_FRONTIER",
       "why_it_exists": "Measures serving resilience under bursts, tenant churn, and failover stress beyond steady-state QPS.",
       "downstream_consumers": [
@@ -466,7 +480,9 @@
         "verify_submission",
         "saturation_probe",
         "tool_kb_profiler"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "core_loop"
     },
     "empirical_roofline": {
       "path": "infer_rsi/bench/empirical_roofline.py",
@@ -494,7 +510,9 @@
         "prefill_capacity_model",
         "cc_stage_score",
         "rsi_diagnose_and_prescribe"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "verify_submission": {
       "path": "infer_rsi/bench/verify_submission.py",
@@ -526,7 +544,9 @@
       "downstream_consumers": [
         "pr_backport_guard",
         "tool_kb_profiler"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "core_loop"
     },
     "ad6_corpus": {
       "path": "infer_rsi/bench/ad6_corpus.py",
@@ -555,7 +575,9 @@
         "cc_stage_score",
         "pareto_sweeper",
         "verify_submission"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "core_loop"
     },
     "starter_rr_proxy": {
       "path": "infer_rsi/ops/starter_rr_proxy.py",
@@ -580,7 +602,9 @@
         "cc_stage_score",
         "cc_fair_sweep",
         "trace_replay"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "core_loop"
     },
     "launch_lint": {
       "path": "infer_rsi/ops/launch_lint.py",
@@ -603,7 +627,9 @@
         "a5_cc_ladder",
         "a5_dsv41_cc_ladder",
         "h800_cc_ladder"
-      ]
+      ],
+      "execution_scope": "any",
+      "cadence": "core_loop"
     },
     "parallel_min_unit_ablate": {
       "path": "infer_rsi/ops/parallel_min_unit_ablate.py",
@@ -632,7 +658,9 @@
       "downstream_consumers": [
         "confidence_precheck",
         "cc_stage_score"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "on_demand"
     },
     "online_npu_profile_diagnose": {
       "path": "infer_rsi/ops/online_npu_profile_diagnose.py",
@@ -655,7 +683,9 @@
       "downstream_consumers": [
         "source_hotspot_locator",
         "rsi_diagnose_and_prescribe"
-      ]
+      ],
+      "execution_scope": "any",
+      "cadence": "core_loop"
     },
     "confidence_precheck": {
       "path": "infer_rsi/bench/confidence_precheck.py",
@@ -677,7 +707,9 @@
       "downstream_consumers": [
         "verify_submission",
         "tool_adoption_audit"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "on_demand"
     },
     "tool_adoption_audit": {
       "path": "infer_rsi/ops/tool_adoption_audit.py",
@@ -713,7 +745,9 @@
       "why_it_exists": "Real-time discipline logger with 6 mechanical anti-cheat traps and tool friction feedback reporting.",
       "downstream_consumers": [
         "tool_kb_profiler"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "core_loop"
     },
     "overlay_source_tree": {
       "path": "infer_rsi/ops/overlay_source_tree.py",
@@ -736,7 +770,9 @@
       "downstream_consumers": [
         "launch_lint",
         "fast_ablation_runner"
-      ]
+      ],
+      "execution_scope": "any",
+      "cadence": "core_loop"
     },
     "prefill_capacity_model": {
       "path": "infer_rsi/ops/prefill_capacity_model.py",
@@ -762,7 +798,9 @@
       "downstream_consumers": [
         "saturation_probe",
         "pareto_sweeper"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "core_loop"
     },
     "rsi_diagnose_and_prescribe": {
       "path": "infer_rsi/ops/rsi_diagnose_and_prescribe.py",
@@ -785,7 +823,9 @@
       "downstream_consumers": [
         "fast_ablation_runner",
         "parallel_min_unit_ablate"
-      ]
+      ],
+      "execution_scope": "any",
+      "cadence": "core_loop"
     },
     "source_hotspot_locator": {
       "path": "infer_rsi/ops/source_hotspot_locator.py",
@@ -806,7 +846,9 @@
       "downstream_consumers": [
         "fast_ablation_runner",
         "overlay_source_tree"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "core_loop"
     },
     "fast_ablation_runner": {
       "path": "infer_rsi/ops/fast_ablation_runner.py",
@@ -831,7 +873,9 @@
       "downstream_consumers": [
         "confidence_precheck",
         "pr_backport_guard"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "core_loop"
     },
     "tool_kb_profiler": {
       "path": "infer_rsi/ops/tool_kb_profiler.py",
@@ -866,7 +910,9 @@
       "downstream_consumers": [
         "S0_FLEET_ENV",
         "SCRIPT_REGISTRY"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "core_loop"
     },
     "dataset_adapters": {
       "path": "infer_rsi/bench/dataset_adapters.py",
@@ -888,7 +934,9 @@
       "downstream_consumers": [
         "pareto_sweeper",
         "cc_stage_score"
-      ]
+      ],
+      "execution_scope": "hw_runner",
+      "cadence": "core_loop"
     },
     "pr_backport_guard": {
       "path": "infer_rsi/ops/pr_backport_guard.py",
@@ -908,7 +956,9 @@
       "downstream_consumers": [
         "daily_image_lifecycle",
         "tool_kb_profiler"
-      ]
+      ],
+      "execution_scope": "control_plane",
+      "cadence": "core_loop"
     }
   },
   "lifecycle_stages": {

@@ -27,11 +27,20 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 class TestScriptRegistryAndArchive(unittest.TestCase):
     def test_all_registered_scripts_exist_and_gate9_clean(self) -> None:
         self.assertEqual(audit_unregistered_scripts(REPO_ROOT), [])
-        for sid in ("cc_stage_score", "cc_fair_sweep", "pareto_sweeper", "reprofile_4regime", "a5_cc_ladder", "a3_cc_ladder", "h800_cc_ladder"):
+        for sid in ("cc_stage_score", "pareto_sweeper", "reprofile_4regime", "h800_cc_ladder"):
             meta = verify_registered_script(sid, repo_root=REPO_ROOT)
             self.assertEqual(meta["status"], "active")
             self.assertTrue(meta["script_sha256"])
-        for dep_sid in ("cc_bench_v1_1", "gpu_fair_sweep", "a5_2die_reprofile_ab"):
+        for dep_sid in (
+            "cc_bench_v1_1",
+            "gpu_fair_sweep",
+            "a5_2die_reprofile_ab",
+            "a3_cc_ladder",
+            "a5_cc_ladder",
+            "a5_dsv41_cc_ladder",
+            "cc_fair_sweep",
+            "cc_elasticity_bench",
+        ):
             with self.assertRaises(ValueError):
                 verify_registered_script(dep_sid, repo_root=REPO_ROOT)
 
@@ -55,7 +64,7 @@ class TestScriptRegistryAndArchive(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p_a = archive_run_manifest(
                 run_id="a5_b0_stock",
-                script_id="cc_fair_sweep",
+                script_id="pareto_sweeper",
                 code_provenance={"repo": "vllm-ascend", "git_sha": "92b59f88ac"},
                 hardware_fingerprint={"hardware_profile": "atlas_a5_950dt_8die", "image_tag": "648228eb5ba7", "model_id": "qwen4-35b-a3b"},
                 params_snapshot={"topology": "DP8_EP8", "use_opt": False, "host": "192.168.1.9", "path": "/Users/alice/tmp"},
@@ -65,7 +74,7 @@ class TestScriptRegistryAndArchive(unittest.TestCase):
             )
             p_b = archive_run_manifest(
                 run_id="a5_s1_opt",
-                script_id="cc_fair_sweep",
+                script_id="pareto_sweeper",
                 code_provenance={"repo": "vllm-ascend", "git_sha": "92b59f88ac"},
                 hardware_fingerprint={"hardware_profile": "atlas_a5_950dt_8die", "image_tag": "648228eb5ba7", "model_id": "qwen4-35b-a3b"},
                 params_snapshot={"topology": "DP8_EP8", "use_opt": True, "host": "192.168.1.9", "path": "/Users/alice/tmp"},
@@ -97,15 +106,15 @@ class TestScriptRegistryAndArchive(unittest.TestCase):
             bad_spec = root / "bad.json"
             good_spec.write_text(json.dumps({"run_id": "r1", "use_opt": 1}), encoding="utf-8")
             bad_spec.write_text(json.dumps({"run_id": "r2", "env_vars": {"VLLM_ASCEND_FUSED_SHARED_GATE": "1"}}), encoding="utf-8")
-            self.assertTrue(verify_run_spec(good_spec, script_id="a5_cc_ladder", repo_root=REPO_ROOT)["ok"])
-            self.assertEqual(verify_run_spec(bad_spec, script_id="a5_cc_ladder", repo_root=REPO_ROOT)["verdict"], "RETIRED_FLAG_BLOCKED")
+            self.assertTrue(verify_run_spec(good_spec, script_id="h800_cc_ladder", repo_root=REPO_ROOT)["ok"])
+            self.assertEqual(verify_run_spec(bad_spec, script_id="h800_cc_ladder", repo_root=REPO_ROOT)["verdict"], "RETIRED_FLAG_BLOCKED")
 
             # Item 1 & 3: ladder audit + run_manifests_index + Gate 10 provenance
             arch = root / "manifests"
             for rid, topo in (("r_base", "DP8"), ("r_cand", "5P3D")):
                 archive_run_manifest(
                     run_id=rid,
-                    script_id="cc_fair_sweep",
+                    script_id="pareto_sweeper",
                     code_provenance={"repo": "vllm-ascend", "git_sha": "92b59f88ac"},
                     hardware_fingerprint={"hardware_profile": "atlas_a5_950dt_8die", "image_tag": "648228eb5ba7", "model_id": "qwen4-35b-a3b"},
                     params_snapshot={"topology": topo},

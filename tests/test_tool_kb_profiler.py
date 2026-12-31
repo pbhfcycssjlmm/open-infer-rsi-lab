@@ -276,8 +276,8 @@ class TestToolKbProfiler(unittest.TestCase):
         ]
         active_py = [(n, m["path"]) for n, m in active if str(m.get("path", "")).endswith(".py")]
         active_sh = [(n, m["path"]) for n, m in active if str(m.get("path", "")).endswith(".sh")]
-        self.assertGreaterEqual(len(active_py), 26)
-        self.assertGreaterEqual(len(active_sh), 4)
+        self.assertGreaterEqual(len(active_py), 24)
+        self.assertGreaterEqual(len(active_sh), 1)
         missing: list[str] = []
         legacy_env_only: list[str] = []
         bad_meta: list[str] = []
@@ -285,6 +285,10 @@ class TestToolKbProfiler(unittest.TestCase):
         for name, meta in active:
             if meta.get("stage") not in stages:
                 bad_meta.append(f"{name}:invalid_stage={meta.get('stage')!r}")
+            if meta.get("execution_scope") not in {"hw_runner", "control_plane", "any"}:
+                bad_meta.append(f"{name}:invalid_execution_scope={meta.get('execution_scope')!r}")
+            if meta.get("cadence") not in {"core_loop", "on_demand"}:
+                bad_meta.append(f"{name}:invalid_cadence={meta.get('cadence')!r}")
             if len(str(meta.get("why_it_exists") or "").strip()) < 20:
                 bad_meta.append(f"{name}:missing_why_it_exists")
             if not (isinstance(meta.get("downstream_consumers"), list) and len(meta["downstream_consumers"]) >= 1):
@@ -434,6 +438,88 @@ class TestToolKbProfiler(unittest.TestCase):
             rc = opd._main_impl(["--dir", str(csv_dir), "--wait-artifact-s", "2.0", "--json"])
             t.join(timeout=2.0)
             self.assertEqual(rc, 0)
+
+    def test_execution_scope_suppresses_cross_domain_skip_but_catches_same_domain_and_misuse(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            reg_path = root / "SCRIPT_REGISTRY.json"
+            reg_path.write_text(json.dumps({
+                "scripts": {
+                    "cc_stage_score": {"status": "active", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                    "verify_submission": {"status": "active", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                    "pareto_sweeper": {"status": "active", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                    "ad6_corpus": {"status": "active", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                    "tool_adoption_audit": {"status": "active", "execution_scope": "control_plane", "cadence": "core_loop"},
+                    "launch_lint": {"status": "active", "execution_scope": "any", "cadence": "core_loop"},
+                    "shared_helper": {"status": "active", "execution_scope": "any", "cadence": "core_loop"},
+                }
+            }), encoding="utf-8")
+
+            # Case 1: Cross-domain separation (ref=hw_runner+any, cmp=control_plane+any) -> no false-positive hw_runner skip
+            log1 = root / "cross_domain.jsonl"
+            for _ in range(3):
+                record_tool_trace("cc_stage_score", actor_model="hw-model", outcome_tag="ok", log_path=log1)
+                record_tool_trace("verify_submission", actor_model="hw-model", outcome_tag="ok", log_path=log1)
+                record_tool_trace("launch_lint", actor_model="hw-model", outcome_tag="ok", log_path=log1)
+            for _ in range(3):
+                record_tool_trace("tool_adoption_audit", actor_model="ctrl-model", outcome_tag="ok", log_path=log1)
+                record_tool_trace("launch_lint", actor_model="ctrl-model", outcome_tag="ok", log_path=log1)
+            # Make ctrl-model slightly lower conversion so hw-model is ref_m
+            record_tool_trace("tool_adoption_audit", actor_model="ctrl-model", exit_code=1, error_class="Err", log_path=log1)
+
+            rep1 = analyze_profile_logs([log1], registry_path=reg_path, strong_models=["hw-model"])
+            p1_ids_1 = {a["action_id"] for a in rep1["evolution_actions"] if a["quadrant"] == "MODEL_OR_GATE_GAP"}
+            self.assertNotIn("MODEL_OR_GATE_GAP:cc_stage_score:ctrl-model", p1_ids_1)
+            self.assertNotIn("MODEL_OR_GATE_GAP:verify_submission:ctrl-model", p1_ids_1)
+
+            # Case 2: Same-domain true skip + real misuse + shared 'any' skip MUST all alert
+            log2 = root / "same_domain.jsonl"
+            for _ in range(3):
+                record_tool_trace("verify_submission", actor_model="hw-model", outcome_tag="ok", log_path=log2)
+                record_tool_trace("ad6_corpus", actor_model="hw-model", outcome_tag="ok", log_path=log2)
+                record_tool_trace("shared_helper", actor_model="hw-model", outcome_tag="ok", log_path=log2)
+                record_tool_trace("launch_lint", actor_model="hw-model", outcome_tag="ok", log_path=log2)
+            # cmp-model operates in hw_runner (calls pareto_sweeper) and 'any' (calls launch_lint),
+            # skips verify_submission (same hw_runner scope) and shared_helper (same 'any' scope),
+            # and misuses ad6_corpus (2/2 errors).
+            record_tool_trace("pareto_sweeper", actor_model="cmp-model", outcome_tag="ok", log_path=log2)
+            record_tool_trace("launch_lint", actor_model="cmp-model", outcome_tag="ok", log_path=log2)
+            for _ in range(2):
+                record_tool_trace("ad6_corpus", actor_model="cmp-model", exit_code=2, error_class="ArgParseError", log_path=log2)
+
+            rep2 = analyze_profile_logs([log2], registry_path=reg_path, strong_models=["hw-model"])
+            p1_ids_2 = {a["action_id"] for a in rep2["evolution_actions"] if a["quadrant"] == "MODEL_OR_GATE_GAP"}
+            self.assertIn("MODEL_OR_GATE_GAP:verify_submission:cmp-model", p1_ids_2)
+            self.assertIn("MODEL_OR_GATE_GAP:shared_helper:cmp-model", p1_ids_2)
+            self.assertIn("MODEL_OR_GATE_GAP:ad6_corpus:cmp-model", p1_ids_2)
+
+    def test_cadence_separates_core_loop_and_on_demand_rot_thresholds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            reg_path = root / "SCRIPT_REGISTRY.json"
+            reg_path.write_text(json.dumps({
+                "scripts": {
+                    "active_runner": {"status": "active", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                    "unused_core": {"status": "active", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                    "unused_on_demand": {"status": "active", "execution_scope": "hw_runner", "cadence": "on_demand"},
+                    "legacy_deprecated": {"status": "deprecated", "execution_scope": "hw_runner", "cadence": "core_loop"},
+                }
+            }), encoding="utf-8")
+            log_path = root / "cadence.jsonl"
+            for i in range(110):
+                record_tool_trace("active_runner", actor_model="m1", trace_id=f"c-{i}", log_path=log_path)
+
+            rep_110 = analyze_profile_logs([log_path], registry_path=reg_path, min_rot_sample_calls=5, on_demand_rot_sample_calls=300)
+            self.assertEqual(rep_110["rot_candidates"], ["unused_core"])
+            self.assertEqual(rep_110["on_demand_deferred"], ["unused_on_demand"])
+            self.assertNotIn("legacy_deprecated", rep_110["rot_candidates"])
+
+            # Once total calls reach 300+, on_demand tool enters rot_candidates
+            for i in range(110, 300):
+                record_tool_trace("active_runner", actor_model="m1", trace_id=f"c-{i}", log_path=log_path)
+            rep_300 = analyze_profile_logs([log_path], registry_path=reg_path, min_rot_sample_calls=5, on_demand_rot_sample_calls=300)
+            self.assertEqual(rep_300["rot_candidates"], ["unused_core", "unused_on_demand"])
+            self.assertEqual(rep_300["on_demand_deferred"], [])
 
 
 if __name__ == "__main__":
