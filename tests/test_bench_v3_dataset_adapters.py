@@ -209,6 +209,22 @@ class TestBenchV3DatasetAdapters(unittest.TestCase):
             self.assertIn("D 档", all_text)
             self.assertNotIn("def ", all_text)
 
+    def test_nhtsa_default_lengths_match_8k_and_16k_tokens(self) -> None:
+        import inspect
+
+        self.assertEqual(inspect.signature(build_nhtsa_hot_rag_jsonl).parameters["shared_prefix_chars"].default, 35000)
+        self.assertEqual(inspect.signature(build_nhtsa_cold_longctx_jsonl).parameters["target_chars"].default, 70000)
+        with tempfile.TemporaryDirectory() as td:
+            c_rep = build_nhtsa_cold_longctx_jsonl(
+                self._sample_nhtsa_payload(), Path(td) / "c.jsonl", count=2, seed=20261231
+            )
+            r_rep = build_nhtsa_hot_rag_jsonl(
+                self._sample_nhtsa_payload(), Path(td) / "r.jsonl", count=2, seed=20261231
+            )
+            self.assertIn("est_avg_tokens", c_rep)
+            self.assertIn("est_shared_prefix_tokens", r_rep)
+            self.assertIn("recall_bulletins", r_rep)
+
     def test_fetch_nhtsa_public_records_offline_mock(self) -> None:
         from unittest import mock
 

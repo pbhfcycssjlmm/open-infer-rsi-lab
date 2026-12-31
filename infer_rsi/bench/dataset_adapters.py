@@ -431,10 +431,10 @@ def build_nhtsa_cold_longctx_jsonl(
     dst: str | Path,
     *,
     count: int = 64,
-    target_chars: int = 24000,
+    target_chars: int = 70000,
     seed: int = 20261231,
 ) -> dict[str, Any]:
-    """Build unique 16K–24K automotive diagnostic case files from real NHTSA records (0% prefix overlap)."""
+    """Build unique ~16K-token (~70K English chars) automotive diagnostic dossiers from real NHTSA records (0% prefix overlap)."""
     data = _load_nhtsa_payload(raw_records)
     pool = [_format_nhtsa_recall(r) for r in (data.get("recalls") or []) if r.get("Summary")]
     pool.extend(_format_nhtsa_complaint(c) for c in (data.get("complaints") or []) if c.get("summary"))
@@ -477,12 +477,14 @@ def build_nhtsa_cold_longctx_jsonl(
                 "source": "nhtsa_public_domain_17usc105",
             }
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    avg_chars = round(sum(lengths) / max(1, len(lengths)), 1)
     return {
         "format": "nhtsa_cold_longctx",
         "written": count,
         "min_chars": min(lengths),
         "max_chars": max(lengths),
-        "avg_chars": round(sum(lengths) / max(1, len(lengths)), 1),
+        "avg_chars": avg_chars,
+        "est_avg_tokens": round(avg_chars / 4.35),
         "dst": str(dst_path),
     }
 
@@ -492,7 +494,7 @@ def build_nhtsa_hot_rag_jsonl(
     dst: str | Path,
     *,
     count: int = 64,
-    shared_prefix_chars: int = 10000,
+    shared_prefix_chars: int = 35000,
     seed: int = 20261231,
 ) -> dict[str, Any]:
     """Build byte-0 shared NHTSA recall manual (`shared_prefix`) + independent owner complaint (`retrieval_chunk`)."""
@@ -541,6 +543,8 @@ def build_nhtsa_hot_rag_jsonl(
         "format": "nhtsa_hot_rag",
         "written": count,
         "shared_prefix_chars": len(shared_prefix),
+        "est_shared_prefix_tokens": round(len(shared_prefix) / 4.35),
+        "recall_bulletins": max(0, len(prefix_blocks) - 1),
         "dst": str(dst_path),
     }
 
@@ -654,8 +658,8 @@ def _main_impl(argv: list[str] | None = None) -> int:
     ap.add_argument("--src", default="", help="Source file (required except nhtsa-fetch / cockpit-multiturn)")
     ap.add_argument("--dst", required=True, help="Output JSON/JSONL file path")
     ap.add_argument("--max-items", type=int, default=0)
-    ap.add_argument("--shared-prefix-chars", type=int, default=8000)
-    ap.add_argument("--target-chars", type=int, default=24000)
+    ap.add_argument("--shared-prefix-chars", type=int, default=0, help="Shared prefix char budget (defaults: 35000 for nhtsa-rag ≈8K tok, 8000 for manual)")
+    ap.add_argument("--target-chars", type=int, default=70000, help="Target dossier chars for nhtsa-cold (default: 70000 ≈16K tok)")
     ap.add_argument("--seed", type=int, default=20261231)
     ap.add_argument("--timeout-s", type=float, default=20.0)
     ap.add_argument("--vehicle", action="append", default=[], help="Optional MAKE:MODEL:YEAR for nhtsa-fetch")
@@ -670,7 +674,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     elif args.format == "nhtsa-rag":
         res = build_nhtsa_hot_rag_jsonl(
             args.src, args.dst, count=args.max_items or 64,
-            shared_prefix_chars=args.shared_prefix_chars or 10000, seed=args.seed,
+            shared_prefix_chars=args.shared_prefix_chars or 35000, seed=args.seed,
         )
     elif args.format == "cockpit-multiturn":
         res = build_cockpit_multiturn_jsonl(args.dst, count=args.max_items or 64, seed=args.seed)
@@ -681,7 +685,7 @@ def _main_impl(argv: list[str] | None = None) -> int:
     else:
         res = convert_manual_to_rag_jsonl(
             args.src, args.dst,
-            shared_prefix_chars=args.shared_prefix_chars,
+            shared_prefix_chars=args.shared_prefix_chars or 8000,
             max_items=args.max_items or 128,
         )
     print(json.dumps(res, ensure_ascii=False))

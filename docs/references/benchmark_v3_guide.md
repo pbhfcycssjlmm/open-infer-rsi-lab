@@ -20,8 +20,8 @@
 | `vision_realtime_1cam` / `vision_surround_4cam` | **PandaSet** real road multi-camera bundles | CC BY 4.0 | Real images pre-encoded before `t0`. |
 | `short_fc_online` | **COVESA VSS 200-Case Cockpit FC AST** | Apache-2.0 / COVESA VSS | Inline AST & D-gear safety refusal grading. |
 | `multiturn_chat` | **COVESA VSS Cockpit Multi-Turn** (`cockpit-multiturn`) | Apache-2.0 / COVESA VSS | HVAC/nav/supercharge follow-ups + D-gear refusal; zero coding/chit-chat. |
-| `cold_longctx_hol` | **NHTSA Real Recalls & Complaints** (`nhtsa-cold`) | US Federal Public Domain (`17 U.S.C. § 105`) | Unique 16K–24K dossiers, **0% byte-0 prefix overlap**, zero filler. |
-| `hot_manual_rag` | **NHTSA Recall Compendium + Owner Complaints** (`nhtsa-rag`) | US Federal Public Domain (`17 U.S.C. § 105`) | **100% identical byte-0 `shared_prefix`** (zero salt) + dynamic complaint tail. |
+| `cold_longctx_hol` | **NHTSA Real Recalls & Complaints** (`nhtsa-cold`) | US Federal Public Domain (`17 U.S.C. § 105`) | Unique ~16K-token (~70K English chars) dossiers, **0% byte-0 prefix overlap**, zero filler. |
+| `hot_manual_rag` | **NHTSA Recall Compendium + Owner Complaints** (`nhtsa-rag`) | US Federal Public Domain (`17 U.S.C. § 105`) | **100% identical byte-0 `shared_prefix`** (~8K tokens / ~35K chars, zero salt) + dynamic complaint tail. |
 
 ### 2.2 Optional General Cloud-Inference Extensions (NOT AD/Cockpit Primary Exam)
 
@@ -57,13 +57,13 @@
 python3 -m infer_rsi.bench.dataset_adapters \
   --format nhtsa-fetch --dst data/nhtsa_raw.json
 
-# 2. Build 16K-24K unique automotive cold long-context dossiers (0% byte-0 prefix overlap)
+# 2. Build ~16K-token (~70K English chars) unique automotive cold long-context dossiers (0% byte-0 prefix overlap)
 python3 -m infer_rsi.bench.dataset_adapters \
-  --format nhtsa-cold --src data/nhtsa_raw.json --dst data/cold_longctx.jsonl --max-items 64 --target-chars 24000
+  --format nhtsa-cold --src data/nhtsa_raw.json --dst data/cold_longctx.jsonl --max-items 64 --target-chars 70000
 
-# 3. Build byte-0 shared NHTSA recall RAG (100% shared byte-0 prefix, zero salt)
+# 3. Build ~8K-token (~35K English chars) byte-0 shared NHTSA recall RAG (100% shared byte-0 prefix, zero salt)
 python3 -m infer_rsi.bench.dataset_adapters \
-  --format nhtsa-rag --src data/nhtsa_raw.json --dst data/hot_rag.jsonl --shared-prefix-chars 10000 --max-items 64
+  --format nhtsa-rag --src data/nhtsa_raw.json --dst data/hot_rag.jsonl --shared-prefix-chars 35000 --max-items 64
 
 # 4. Build COVESA VSS authentic cockpit multi-turn dialogues
 python3 -m infer_rsi.bench.dataset_adapters \
@@ -97,7 +97,7 @@ python3 -m infer_rsi.bench.verify_submission --scorecard results/scorecard.json
 
 ## 6. Live Hardware Frontier Matrix (`goodput/card @ SLO`, Real AD/Cockpit Corpora)
 
-> **Status**: Verified live numbers backfilled from archived `pareto_sweeper` runs (`f1ddef6` / `26479b6` / `3a6c1f1`). Power telemetry is decoupled (`libdrvdsmi_host.so` = `1.000×` vs `npu-smi`, zero mismatches). Note: `VLLM_KV_CACHE_LAYOUT` enum differs across A5 nightly builds (`BLHNC` on older builds vs `LBHNC` on `nightly-main-a5-20261229`).
+> **Status**: Verified `v3.0` live numbers backfilled from archived `pareto_sweeper` runs (`f1ddef6` / `26479b6` / `3a6c1f1` / `W0056`). Note: `v3.0` archived rows below were measured on the initial `~2.3K / ~6K` token build (`9K / 24K` chars); `v3.1` defaults are now aligned to true `~8K / ~16K` tokens (`35K / 70K` chars), with A3 re-calibration queued (`M0065 → W0057`). Power telemetry is decoupled (`libdrvdsmi_host.so` = `1.000×` vs `npu-smi`, zero mismatches). Note: `VLLM_KV_CACHE_LAYOUT` enum differs across A5 nightly builds (`BLHNC` on older builds vs `LBHNC` on `nightly-main-a5-20261229`).
 
 | Hardware Profile | Topology / Cards | `short_fc_online` | `multiturn_chat` (COVESA) | `vision_surround_4cam` (PandaSet, 2.5s SLA) | `cold_longctx_hol` (NHTSA ~6K tok / 24K chars) | `hot_manual_rag` (NHTSA ~2.3K tok / 9K chars) | Power Backend |
 |---|---|---|---|---|---|---|---|
