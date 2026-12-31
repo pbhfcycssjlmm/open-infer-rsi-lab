@@ -362,9 +362,12 @@ class TestAD6ExecutionAndAudit(unittest.TestCase):
         self.assertEqual(tiers["short_cmd"]["total"], 12)
         self.assertEqual(tiers["short_cmd"]["passed"], 0)
         self.assertEqual(tiers["short_cmd"]["ttft_sla_ms"], 800.0)
-        self.assertEqual(tiers["long_ctx"]["total"], 4)
-        self.assertEqual(tiers["long_ctx"]["passed"], 4)
-        self.assertEqual(tiers["long_ctx"]["ttft_sla_ms"], 3000.0)
+        self.assertEqual(tiers["cold_long_upload"]["total"], 2)
+        self.assertEqual(tiers["cold_long_upload"]["passed"], 2)
+        self.assertEqual(tiers["cold_long_upload"]["ttft_sla_ms"], 3000.0)
+        self.assertEqual(tiers["hot_manual_rag"]["total"], 2)
+        self.assertEqual(tiers["hot_manual_rag"]["passed"], 2)
+        self.assertEqual(tiers["hot_manual_rag"]["ttft_sla_ms"], 3000.0)
 
     def test_e2e_mock_openai_server_ad6_real_nuscenes_passes_verify_submission(self) -> None:
         with tempfile.TemporaryDirectory() as td, _MockOpenAIServer() as srv:

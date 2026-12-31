@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""Contract tests for Benchmark v3 loadgen adapters, real workloads, Pareto sweeper, and AD-6 fixes."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from infer_rsi.bench import ad6_corpus, cc_stage_score
+from infer_rsi.bench.cc_scorecard import AD6_LADDER_BY_ID
+from infer_rsi.bench.loadgen_engines import (
+    BenchRequestSpec,
+    build_aiperf_cmd,
+    build_vllm_bench_cmd,
+    execute_with_engine,
+    export_aiperf_mooncake_jsonl,
+    export_vllm_custom_jsonl,
+    parse_aiperf_export,
+    parse_vllm_bench_detailed,
+    run_open_loop_window,
+    select_best_engine,
+    workload_kind_for_scenario,
+)
+from infer_rsi.bench.pareto_sweeper import sweep_slo_frontier
+from infer_rsi.bench.real_workloads import build_real_scenario_specs, evaluate_fc_ast_rate
+
+
+class TestBenchV3EnginesAndPareto(unittest.TestCase):
+    def test_best_of_breed_engine_selection_matrix(self) -> None:
+        all_avail = {"vllm": True, "aiperf": True, "builtin": True}
+        self.assertEqual(select_best_engine("multimodal_custom", all_avail)[0], "vllm")
+        self.assertEqual(select_best_engine("trace_replay", all_avail)[0], "aiperf")
+        self.assertEqual(select_best_engine("multiturn_session", all_avail)[0], "aiperf")
+        self.assertEqual(select_best_engine("ramp_curve", all_avail)[0], "aiperf")
+        self.assertEqual(select_best_engine("open_loop_poisson", all_avail)[0], "vllm")
+        # Patch layer handles capabilities neither upstream CLI natively covers.
+        self.assertEqual(select_best_engine("tiered_hol", all_avail)[0], "builtin")
+        self.assertEqual(select_best_engine("tidal_elastic", all_avail)[0], "builtin")
+        self.assertEqual(select_best_engine("semantic_fc_ast", all_avail)[0], "builtin")
+
+        only_vllm = {"vllm": True, "aiperf": False, "builtin": True}
+        self.assertEqual(select_best_engine("trace_replay", only_vllm)[0], "vllm")
+        self.assertEqual(select_best_engine("multiturn_session", only_vllm)[0], "builtin")
+
+    def test_vllm_and_aiperf_export_cmd_and_parsers(self) -> None:
+        specs = [
+            BenchRequestSpec(req_id=0, prompt="hi", max_tokens=64, timestamp_ms=0.0, session_id="s1", hash_ids=[1, 2]),
+            BenchRequestSpec(req_id=1, prompt="describe", vision_uris=["data:image/jpeg;base64,AAAA"], max_tokens=128, timestamp_ms=500.0),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            vp = export_vllm_custom_jsonl(specs, Path(td) / "vllm.jsonl")
+            ap = export_aiperf_mooncake_jsonl(specs, Path(td) / "aiperf.jsonl")
+            v_rows = [json.loads(ln) for ln in vp.read_text(encoding="utf-8").splitlines()]
+            a_rows = [json.loads(ln) for ln in ap.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(v_rows[1]["content"][1]["type"], "image_url")
+            self.assertEqual(a_rows[0]["session_id"], "s1")
+
+            vcmd = build_vllm_bench_cmd(base_url="http://127.0.0.1:8000", model="m", dataset_name="custom_image", dataset_path=vp, request_rate=4.0)
+            acmd = build_aiperf_cmd(base_url="http://127.0.0.1:8000", model="m", dataset_path=ap, ramp_duration_s=15.0)
+            self.assertIn("--custom-ensure-client-side-data", vcmd)
+            self.assertIn("--request-rate-ramp-duration", acmd)
+
+        vp_res = parse_vllm_bench_detailed({"completed": 95, "failed": 5, "request_throughput": 10.0, "request_goodput": 9.0, "median_ttft_ms": 120.0, "p95_ttft_ms": 340.0, "p99_itl_ms": 45.0, "output_throughput": 800.0})
+        self.assertEqual(vp_res["sla_pass_rate"], 0.9)
+        self.assertEqual(vp_res["itl_p99_ms"], 45.0)
+        ap_res = parse_aiperf_export({"time_to_first_token": {"p50": 100.0, "p95": 300.0}, "inter_token_latency": {"p99": 40.0}, "request_throughput": {"avg": 12.5}})
+        self.assertEqual(ap_res["itl_p99_ms"], 40.0)
+
+    def test_open_loop_window_slicing_and_itl_sla_rejection(self) -> None:
+        specs = [BenchRequestSpec(req_id=i, prompt=f"p{i}", max_tokens=16, ttft_sla_ms=500.0, tpot_sla_ms=50.0, itl_sla_ms=80.0) for i in range(6)]
+
+        def fake_send(s: BenchRequestSpec) -> dict:
+            # Even reqs pass; odd reqs pass TTFT/TPOT but spike ITL P99 -> MUST fail SLA!
+            return {
+                "ok": True, "ttft_ms": 100.0, "tpot_ms": 20.0,
+                "itl_ms": [20.0, 20.0] if s.req_id % 2 == 0 else [20.0, 250.0],
+                "itl_p99_ms": 20.0 if s.req_id % 2 == 0 else 250.0,
+                "finish_reason": "stop", "output_tokens": 16, "prompt_tokens": 10, "text": "正常车控回复文本。",
+            }
+
+        rep = run_open_loop_window("http://x", "m", specs, arrival_mode="poisson", arrival_rate_qps=0.0, sender=fake_send)
+        self.assertEqual(rep["sla_pass_rate"], 0.5)
+        self.assertEqual(rep["itl_p99_ms"], 250.0)
+
+    def test_pareto_sweeper_finds_max_qps_at_slo_and_overload(self) -> None:
+        def plant(qps: float) -> dict:
+            sla = 0.96 if qps <= 11.0 else 0.70
+            return {
+                "total_requests": 100, "errors": 0, "sla_pass_rate": sla,
+                "effective_goodput_qps": round(qps * sla, 3), "max_active_users": int(qps * 4),
+            }
+
+        res = sweep_slo_frontier(plant, qps_low=2.0, qps_high=32.0, num_cards=4.0, min_sla_rate=0.90, max_steps=8, tolerance_qps=1.0)
+        self.assertTrue(res["slo_ceiling_found"])
+        self.assertGreaterEqual(res["max_target_qps_at_slo"], 9.5)
+        self.assertLessEqual(res["max_target_qps_at_slo"], 11.0)
+        self.assertIsNotNone(res["overload_point"])
+
+    def test_real_workloads_and_fc_ast_grading(self) -> None:
+        fc_specs = build_real_scenario_specs("short_fc_online", count=6)
+        self.assertEqual(len(fc_specs), 6)
+        rag_specs = build_real_scenario_specs("hot_manual_rag", count=4)
+        # All hot_manual_rag prompts share byte-0 system prefix (zero byte-0 salt!).
+        self.assertTrue(rag_specs[0].prompt[:80] == rag_specs[1].prompt[:80])
+        tidal_specs = build_real_scenario_specs("tidal_multi_phase", count=9, phase_duration_s=120.0)
+        self.assertGreaterEqual(tidal_specs[-1].timestamp_ms or 0.0, 240_000.0)
+        exp_tools = fc_specs[0].expected_tool_call["expected_tools"]
+        req_args = fc_specs[0].expected_tool_call["required_args"]
+        calls = [{"name": t, "arguments": dict(req_args.get(t) or {})} for t in exp_tools]
+        recs = [{"req_id": fc_specs[0].req_id, "text": json.dumps(calls, ensure_ascii=False)}]
+        rate = evaluate_fc_ast_rate(recs, {s.req_id: s for s in fc_specs})
+        self.assertEqual(rate, 1.0)
+
+    def test_execute_with_engine_dispatches_vllm_and_aiperf_and_falls_back(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        specs = [BenchRequestSpec(req_id=0, prompt="hi", max_tokens=16, timestamp_ms=0.0)]
+        self.assertEqual(workload_kind_for_scenario("vision_surround_4cam"), "multimodal_custom")
+        self.assertEqual(workload_kind_for_scenario("multiturn_chat"), "multiturn_session")
+        self.assertEqual(workload_kind_for_scenario("tidal_multi_phase"), "tidal_elastic")
+
+        with tempfile.TemporaryDirectory() as td:
+            def fake_vllm(cmd, **_kw):
+                out_dir = Path(cmd[cmd.index("--result-dir") + 1])
+                (out_dir / "vllm_out.json").write_text(json.dumps({
+                    "completed": 10, "failed": 0, "request_throughput": 5.0, "request_goodput": 5.0,
+                    "median_ttft_ms": 100.0, "p95_ttft_ms": 200.0, "p99_itl_ms": 30.0, "output_throughput": 250.0,
+                }), encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            rv = execute_with_engine("vllm", "http://127.0.0.1:8000", "m", specs, work_dir=td, runner_fn=fake_vllm)
+            self.assertEqual(rv["engine_used"], "vllm")
+            self.assertEqual(rv["itl_p99_ms"], 30.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            def fake_aiperf(cmd, **_kw):
+                out_dir = Path(cmd[cmd.index("--output-artifact-dir") + 1])
+                (out_dir / "profile_export_aiperf.json").write_text(json.dumps({
+                    "time_to_first_token": {"p50": 80.0, "p95": 160.0},
+                    "inter_token_latency": {"p99": 25.0},
+                    "request_throughput": {"avg": 8.0},
+                }), encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            ra = execute_with_engine("aiperf", "http://127.0.0.1:8000", "m", specs, work_dir=td, runner_fn=fake_aiperf)
+            self.assertEqual(ra["engine_used"], "aiperf")
+            self.assertEqual(ra["itl_p99_ms"], 25.0)
+
+        with patch("infer_rsi.bench.loadgen_engines.run_open_loop_window", return_value={"ok": True, "sla_pass_rate": 1.0}) as fb:
+            rf = execute_with_engine("vllm", "http://127.0.0.1:8000", "m", specs, runner_fn=lambda *a, **k: SimpleNamespace(returncode=2))
+            self.assertEqual(rf["engine_used"], "builtin")
+            self.assertIn("exit code 2", rf["engine_fallback_reason"])
+            fb.assert_called_once()
+
+    def test_ad4_splits_cold_vs_hot_and_cc_stage_score_checks_itl(self) -> None:
+        reqs, _ = ad6_corpus.build_ad6_subdataset_requests("ad_4_longctx_hol", 32, seed=42, prefix_tag="T")
+        tiers = {r.request_tier for r in reqs}
+        self.assertIn("cold_long_upload", tiers)
+        self.assertIn("hot_manual_rag", tiers)
+        hot = [r for r in reqs if r.request_tier == "hot_manual_rag"]
+        self.assertGreaterEqual(len(hot), 2)
+        self.assertEqual(hot[0].prompt[:120], hot[1].prompt[:120])
+
+        sub = AD6_LADDER_BY_ID["ad_1_short_cmd"]
+        # ITL spike fails SLA even when TTFT/TPOT look fine.
+        self.assertFalse(cc_stage_score._obs_passes_sla({
+            "ok": True, "text": "正常回复", "ttft_ms": 100.0, "tpot_ms": 15.0,
+            "output_tokens": 10, "finish_reason": "stop", "itl_p99_ms": 500.0,
+        }, sub))
+        # 1-token truncation fails SLA.
+        self.assertFalse(cc_stage_score._obs_passes_sla({
+            "ok": True, "text": "好", "ttft_ms": 100.0, "tpot_ms": 999.0,
+            "output_tokens": 1, "finish_reason": "length", "itl_p99_ms": 0.0,
+        }, sub))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -75,28 +75,13 @@ def sample_gpu_power(
     samples: list[float],
     gpu_indices: "set[int] | None" = None,
 ) -> None:
-    """1s `nvidia-smi` aggregate power sampler across selected GPU indices."""
+    """1s `nvidia-smi` aggregate power sampler delegating to `power_telemetry`."""
+    from infer_rsi.bench.power_telemetry import sample_gpu_power_once
+
     while not stop.is_set():
-        try:
-            out = subprocess.check_output(
-                ["nvidia-smi", "--query-gpu=index,power.draw", "--format=csv,noheader,nounits"],
-                text=True,
-                timeout=4,
-            )
-            tot = 0.0
-            for line in out.splitlines():
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) < 2:
-                    continue
-                idx = int(parts[0])
-                if gpu_indices is not None and idx not in gpu_indices:
-                    continue
-                if parts[1] not in ("", "N/A", "[N/A]"):
-                    tot += float(parts[1])
-            if tot > 0:
-                samples.append(tot)
-        except Exception:
-            pass
+        tot, _backend = sample_gpu_power_once(dev_ids=gpu_indices)
+        if tot > 0:
+            samples.append(tot)
         stop.wait(1.0)
 
 
@@ -108,10 +93,9 @@ def stream_openai_chat(
     timeout_s: float = 180.0,
     mm_payload_order: str = "text-first",
 ) -> dict[str, Any]:
-    """Stream one OpenAI chat request, capturing exact TTFT, TPOT, usage, and text."""
-    if mm_payload_order not in ("text-first", "image-first"):
-        raise ValueError(f"Unsupported mm_payload_order={mm_payload_order!r}; expected 'text-first' or 'image-first'")
-    content: Any = req.prompt
+    """Stream one OpenAI chat request via the shared Keep-Alive SSE client."""
+    from infer_rsi.bench.http_client import stream_openai_chat as _pooled_stream
+
     vision_uris: list[str] = []
     if req.has_vision_frame or req.vision_image_uris:
         vision_uris = (
@@ -119,115 +103,25 @@ def stream_openai_chat(
             if req.vision_image_uris
             else [cc.make_deterministic_png_data_uri(frame_idx=req.vision_frame_idx)]
         )
-        text_part = {"type": "text", "text": req.prompt}
-        img_parts = [{"type": "image_url", "image_url": {"url": u}} for u in vision_uris]
-        if mm_payload_order == "image-first":
-            # Image-first keeps vision placeholder near offset 0 so NixlConnector P-side block
-            # truncation never slices off a trailing image_url and breaks M-RoPE tail offsets.
-            content = [*img_parts, text_part]
-        else:
-            # Prefix hygiene: shared system text precedes dynamic vision frames so APC reuses text blocks.
-            content = [text_part, *img_parts]
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": content}],
-        "max_tokens": req.max_tokens,
-        "temperature": 0.0,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
-    url = base_url.rstrip("/") + "/v1/chat/completions"
-    http_req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    res = _pooled_stream(
+        base_url,
+        model,
+        prompt=req.prompt,
+        vision_uris=vision_uris,
+        max_tokens=req.max_tokens,
+        temperature=0.0,
+        enable_thinking=False,
+        mm_payload_order=mm_payload_order,
+        timeout_s=timeout_s,
+        req_id=req.req_id,
     )
-    t0 = time.perf_counter()
-    first_tok_t: float | None = None
-    chunks = 0
-    usage_out: int | None = None
-    usage_prompt: int | None = None
-    usage_cached: int | None = None
-    text_parts: list[str] = []
-    try:
-        with urllib.request.urlopen(http_req, timeout=timeout_s) as resp:
-            for raw in resp:
-                line = raw.decode("utf-8", errors="ignore").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                obj = json.loads(data)
-                u = obj.get("usage")
-                if isinstance(u, dict):
-                    if u.get("completion_tokens") is not None:
-                        usage_out = int(u["completion_tokens"])
-                    if u.get("prompt_tokens") is not None:
-                        usage_prompt = int(u["prompt_tokens"])
-                    details = u.get("prompt_tokens_details")
-                    if isinstance(details, dict) and details.get("cached_tokens") is not None:
-                        usage_cached = int(details["cached_tokens"])
-                choices = obj.get("choices") or []
-                if choices:
-                    delta = choices[0].get("delta") or {}
-                    tok = delta.get("content") or delta.get("reasoning_content") or ""
-                    if tok:
-                        if first_tok_t is None:
-                            first_tok_t = time.perf_counter()
-                        chunks += 1
-                        text_parts.append(str(tok))
-        t1 = time.perf_counter()
-        out_toks = usage_out if usage_out is not None else chunks
-        est_prompt = max(1, len(req.prompt) // 4 + 1024 * len(vision_uris))
-        prompt_toks = usage_prompt if (usage_prompt is not None and usage_prompt > 0) else est_prompt
-        cached_toks = max(0, min(prompt_toks, usage_cached)) if usage_cached is not None else 0
-        ttft_ms = ((first_tok_t - t0) * 1000.0) if first_tok_t is not None else ((t1 - t0) * 1000.0)
-        gen_ms = ((t1 - first_tok_t) * 1000.0) if first_tok_t is not None else 0.0
-        tpot_ms = (gen_ms / max(out_toks - 1, 1)) if out_toks > 1 else 0.0
-        res: dict[str, Any] = {
-            "req_id": req.req_id,
-            "ok": True,
-            "error": "",
-            "ttft_ms": round(ttft_ms, 2),
-            "tpot_ms": round(tpot_ms, 2),
-            "prompt_tokens": prompt_toks,
-            "cached_prompt_tokens": cached_toks,
-            "output_tokens": out_toks,
-            "max_tokens": req.max_tokens,
-            "text": "".join(text_parts),
-            "vision_frames": len(vision_uris),
-        }
-        if req.ttft_sla_ms_override is not None:
-            res["ttft_sla_ms"] = req.ttft_sla_ms_override
-        if req.tpot_sla_ms_override is not None:
-            res["tpot_sla_ms"] = req.tpot_sla_ms_override
-        if req.request_tier:
-            res["request_tier"] = req.request_tier
-        return res
-    except Exception as exc:
-        err_res: dict[str, Any] = {
-            "req_id": req.req_id,
-            "ok": False,
-            "error": str(exc)[:180],
-            "ttft_ms": 0.0,
-            "tpot_ms": 0.0,
-            "prompt_tokens": 0,
-            "cached_prompt_tokens": 0,
-            "output_tokens": 0,
-            "max_tokens": req.max_tokens,
-            "text": "",
-            "vision_frames": len(vision_uris),
-        }
-        if req.ttft_sla_ms_override is not None:
-            err_res["ttft_sla_ms"] = req.ttft_sla_ms_override
-        if req.tpot_sla_ms_override is not None:
-            err_res["tpot_sla_ms"] = req.tpot_sla_ms_override
-        if req.request_tier:
-            err_res["request_tier"] = req.request_tier
-        return err_res
+    if req.ttft_sla_ms_override is not None:
+        res["ttft_sla_ms"] = req.ttft_sla_ms_override
+    if req.tpot_sla_ms_override is not None:
+        res["tpot_sla_ms"] = req.tpot_sla_ms_override
+    if req.request_tier:
+        res["request_tier"] = req.request_tier
+    return res
 
 
 def infer_num_dies(hw_profile: str, topology: str, explicit: int = 0) -> int:
@@ -816,7 +710,7 @@ def build_subdataset_requests(
 
 
 def _obs_passes_sla(obs: dict[str, Any], sub: SubDataset) -> bool:
-    """Evaluate per-request SLA compliance honoring optional per-request SLA overrides."""
+    """Evaluate per-request SLA compliance including ITL P99 and closing the 1-token TPOT bypass."""
     if not obs.get("ok"):
         return False
     if is_degenerate_output(obs.get("text", "")):
@@ -825,10 +719,20 @@ def _obs_passes_sla(obs: dict[str, Any], sub: SubDataset) -> bool:
     ttft_budget = float(ttft_lim) if ttft_lim is not None else sub.ttft_sla_ms
     tpot_lim = obs.get("tpot_sla_ms")
     tpot_budget = float(tpot_lim) if tpot_lim is not None else sub.tpot_sla_ms
-    return (
-        float(obs["ttft_ms"]) <= ttft_budget
-        and (float(obs["tpot_ms"]) <= tpot_budget or int(obs["output_tokens"]) <= 1)
-    )
+    out_toks = int(obs.get("output_tokens") or 0)
+    # Only allow 1-token TPOT exemption on explicit natural stop (never truncation or missing finish_reason
+    # when caller supplied finish_reason).
+    fr = obs.get("finish_reason")
+    if out_toks >= 2:
+        tpot_ok = float(obs["tpot_ms"]) <= tpot_budget
+    elif out_toks == 1:
+        tpot_ok = (fr == "stop") or (fr is None)
+    else:
+        tpot_ok = False
+    itl_budget = float(obs.get("itl_sla_ms") or getattr(sub, "itl_sla_ms", 0.0) or 0.0)
+    itl_p99 = float(obs.get("itl_p99_ms") or 0.0)
+    itl_ok = (itl_budget <= 0.0 or itl_p99 <= 0.0 or itl_p99 <= itl_budget)
+    return float(obs["ttft_ms"]) <= ttft_budget and tpot_ok and itl_ok
 
 
 def run_one_subdataset(
@@ -857,6 +761,9 @@ def run_one_subdataset(
     ad6_vision_cams: int = 4,
     preloaded_vision: tuple[str, list[ad6_corpus.VisionFrameBundle]] | None = None,
     preloaded_texts: list[str] | None = None,
+    router_stats_url: str = "",
+    arrival_mode: str = "closed_loop",
+    arrival_rate_qps: float = 0.0,
 ) -> dict[str, Any]:
     """Run one isolated sub-dataset: reset APC -> disjoint warmup -> measure -> reset APC."""
     send_fn = sender or (
@@ -938,11 +845,32 @@ def run_one_subdataset(
     started_at_utc = datetime.now(timezone.utc).isoformat()
     if power_sampler is not None:
         power_sampler.start()
-    stats_sampler = _RouterStatsSampler(base_url) if sender is None else None
+    stats_url = router_stats_url or base_url
+    stats_sampler = _RouterStatsSampler(stats_url) if sender is None else None
     if stats_sampler is not None:
         stats_sampler.start()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-        rows = list(pool.map(one, reqs))
+    if arrival_mode == "poisson" and arrival_rate_qps > 0.0:
+        # Open-loop Poisson arrival schedule (eliminates t=0 thundering-herd bias).
+        p_rng = random.Random(seed)
+        t_sched = time.perf_counter()
+        offsets = []
+        acc = 0.0
+        for _ in reqs:
+            offsets.append(acc)
+            acc += p_rng.expovariate(arrival_rate_qps)
+
+        def _one_timed(pair: tuple[cc.CompositeRequest, float]) -> dict[str, Any]:
+            req_i, off_s = pair
+            wait = (t_sched + off_s) - time.perf_counter()
+            if wait > 0.0:
+                time.sleep(wait)
+            return one(req_i)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+            rows = list(pool.map(_one_timed, zip(reqs, offsets)))
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+            rows = list(pool.map(one, reqs))
     wall = max(time.perf_counter() - t0, 1e-6)
     ended_at_utc = datetime.now(timezone.utc).isoformat()
     if stats_sampler is not None:
@@ -988,7 +916,9 @@ def run_one_subdataset(
         )
         v_prov = ad6_corpus.summarize_vision_provenance(reqs, vsrc_tag)
     avg_power = sum(samples) / len(samples) if samples else 0.0
+    power_backend = str(getattr(power_sampler, "backend", "none")) if power_sampler is not None else "none"
     out_tok_s = sum(r["output_tokens"] for r in ok) / wall
+    all_itls = [float(x) for r in ok for x in (r.get("itl_ms") or ())]
     pool_tel = stats_sampler.summary() if stats_sampler is not None else {}
     out_dict: dict[str, Any] = {
         "sub_id": sub.sub_id,
@@ -1000,7 +930,11 @@ def run_one_subdataset(
         "sla_pass_rate": round(len(passed) / max(len(rows), 1), 4),
         "ttft_p95_ms": percentile_or_zero([r["ttft_ms"] for r in ok], 0.95),
         "tpot_p95_ms": percentile_or_zero([r["tpot_ms"] for r in ok if r["output_tokens"] > 1], 0.95),
+        "itl_p95_ms": percentile_or_zero(all_itls, 0.95),
+        "itl_p99_ms": percentile_or_zero(all_itls, 0.99),
         "avg_power_w": round(avg_power, 1),
+        "power_backend": power_backend,
+        "arrival_mode": arrival_mode,
         "tok_per_mw": round(out_tok_s / (avg_power / 1e6), 1) if avg_power > 0 else 0.0,
         "duration_s": round(wall, 3),
         "warmup_reqs_excluded": len(warmup_reqs),
@@ -1079,6 +1013,9 @@ def aggregate_rounds(
         avg_d_dies=avg_d_dies,
         model_family=model_family,
     )
+    all_itls = [float(x) for o in ok for x in (o.get("itl_ms") or ())]
+    power_backend = next((str(r.get("power_backend")) for r in rounds if r.get("power_backend") not in (None, "", "none")), "none")
+    arrival_mode = str(rounds[0].get("arrival_mode") or "closed_loop")
     return SubMeasurement(
         sub_id=sub.sub_id,
         hardware_profile=hardware_profile,
@@ -1108,6 +1045,10 @@ def aggregate_rounds(
         pool_prefill_mfu_pct=roof["pool_prefill_mfu_pct"],
         decode_mbu_pct=roof["decode_mbu_pct"],
         mfu_headroom_pct=roof["mfu_headroom_pct"],
+        itl_p95_ms=percentile_or_zero(all_itls, 0.95),
+        itl_p99_ms=percentile_or_zero(all_itls, 0.99),
+        power_backend=power_backend,
+        arrival_mode=arrival_mode,
     )
 
 
@@ -1174,28 +1115,22 @@ class _RouterStatsSampler:
 
 
 class _DevicePowerSampler:
-    """Thin start/stop wrapper around NPU (`npu-smi`) or GPU (`nvidia-smi`) 1s sampling."""
+    """Thin wrapper around the unified `.so`-first `DevicePowerSampler`."""
 
     def __init__(self, source: str, samples: list[float], chip_tag: str, dev_ids: "set[int] | None") -> None:
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-        if source == "npu":
-            self._thread = threading.Thread(
-                target=sample_npu_power, args=(self._stop, samples, chip_tag, dev_ids), daemon=True
-            )
-        elif source == "gpu":
-            self._thread = threading.Thread(
-                target=sample_gpu_power, args=(self._stop, samples, dev_ids), daemon=True
-            )
+        from infer_rsi.bench.power_telemetry import DevicePowerSampler
+
+        self._inner = DevicePowerSampler(source=source, samples=samples, chip_tag=chip_tag, dev_ids=dev_ids)
+
+    @property
+    def backend(self) -> str:
+        return self._inner.backend
 
     def start(self) -> None:
-        if self._thread is not None:
-            self._thread.start()
+        self._inner.start()
 
     def stop(self) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=3)
+        self._inner.stop()
 
 
 def _main_impl(argv: list[str] | None = None) -> int:
@@ -1258,7 +1193,10 @@ def _main_impl(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--seed", type=int, default=20261225)
     ap.add_argument("--mooncake-trace", default="", help="Optional Mooncake FAST'25 JSONL trace path")
-    ap.add_argument("--power-source", choices=("npu", "gpu", "none"), default="none")
+    ap.add_argument("--power-source", choices=("auto", "npu", "gpu", "none"), default="auto")
+    ap.add_argument("--arrival-mode", choices=("closed_loop", "poisson"), default="closed_loop")
+    ap.add_argument("--arrival-rate-qps", type=float, default=0.0, help="Open-loop Poisson arrival rate (QPS) when --arrival-mode=poisson")
+    ap.add_argument("--engine", choices=("auto", "vllm", "aiperf", "builtin"), default="auto")
     ap.add_argument("--chip-tag", default="Ascend950DT")
     ap.add_argument("--npu-ids", default="")
     ap.add_argument("--gpu-indices", default="")
@@ -1411,6 +1349,9 @@ def _main_impl(argv: list[str] | None = None) -> int:
                 prefix_tag=f"MEAS-R{r_idx + 1}",
                 shuffle_seed=args.seed + r_idx * 1000 + s_idx * 97,
                 mm_payload_order=args.mm_payload_order,
+                router_stats_url=args.router_stats_url,
+                arrival_mode=args.arrival_mode,
+                arrival_rate_qps=args.arrival_rate_qps,
                 **ad6_run_kw,
             )
             rounds[sub.sub_id].append(res)
@@ -1470,18 +1411,29 @@ def _main_impl(argv: list[str] | None = None) -> int:
     )
     if diversity_summary is not None:
         card["corpus_diversity_audit"] = diversity_summary
+    from infer_rsi.bench.loadgen_engines import select_best_engine
+
+    engine_selected, engine_rationale = select_best_engine(
+        "multimodal_custom" if has_mm_subset else ("open_loop_poisson" if args.arrival_mode == "poisson" else "tiered_hol"),
+        preferred=args.engine,
+    )
     card["metadata"] = {
         "bench_version": "2.1",
         "runner_id": RUNNER_ID,
         "run_mode": "MEASURED_REAL_STAGE",
         "exam_profile": args.exam_profile or ("ad_6_unified" if is_ad6_run else "full_8_suite"),
         "unit_mode": eff_unit_mode,
+        "engine_selected": engine_selected,
+        "engine_rationale": engine_rationale,
         "vision_data_source": vision_data_source,
         "vision_dataset_audit": vision_dataset_audit or None,
         "corpus_diversity_audit": diversity_summary,
         "round_1_warmup_discard": bool(args.discard_first_round),
         "first_round_discard": discarded_rounds or None,
         "enable_thinking": False,
+        "arrival_mode": args.arrival_mode,
+        "arrival_rate_qps": float(args.arrival_rate_qps),
+        "power_source": args.power_source,
         "concurrency_policy": CONCURRENCY_POLICY,
         "requested_rounds": int(args.rounds),
         "requested_per_subset": int(args.requests),

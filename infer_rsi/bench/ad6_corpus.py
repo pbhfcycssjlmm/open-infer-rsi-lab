@@ -952,17 +952,13 @@ def _build_ad6_advanced_requests(
 ) -> list[cc.CompositeRequest]:
     reqs: list[cc.CompositeRequest] = []
     if sub_id == "ad_4_longctx_hol":
-        # 25% long vehicle manual / CAN-NOA driving-log review (16K-28K tok, TTFT <= 3000ms)
+        # 25% long requests split evenly between:
+        #   - cold_long_upload (unique 16K-24K logs, 0% APC reuse -> true HOL pressure)
+        #   - hot_manual_rag (shared manual header at byte 0 + dynamic retrieval tail)
         # 75% short interactive car-control commands (~512 tok, TTFT <= 800ms)
-        long_docs = [
-            _build_diverse_long_automotive_doc(
-                rng,
-                target_tokens=rng.randint(16384, 24576),
-                doc_tag=f"{prefix_tag}-AD4-LONG-{slot}",
-                seed_offset=seed + slot * 53,
-            )
-            for slot in range(4)
-        ]
+        shared_manual = _build_diverse_long_automotive_doc(
+            rng, target_tokens=16384, doc_tag=f"{prefix_tag}-AD4-SHARED-MANUAL", seed_offset=seed
+        )
         for i in range(count):
             road = AD_CITIES_AND_ROADS[(seed + i * 5) % len(AD_CITIES_AND_ROADS)]
             wx = AD_WEATHER_LIGHTING[(seed + i * 3) % len(AD_WEATHER_LIGHTING)]
@@ -970,25 +966,39 @@ def _build_ad6_advanced_requests(
             tool = AD_TOOL_SCHEMAS[(seed + i * 3) % len(AD_TOOL_SCHEMAS)]
             salt = hashlib.sha256(f"{prefix_tag}:ad4:{seed}:{i}".encode()).hexdigest()[:10]
             if i % 4 == 0:
-                slot = (i // 4) % len(long_docs)
+                is_cold = ((i // 4) % 2 == 0)
                 q = real_texts[i % len(real_texts)] if real_texts else (
                     f"基于上方完整整车手册与 CAN/NOA 行车日志，复盘 {road['city']}{road['road']} 的 "
                     f"{dtc['id']}（{dtc['subsys']}）处置策略，列出 3 条关键安全动作。"
                 )
-                prompt = f"{long_docs[slot]}\n[长文复盘任务#{salt}] {q}"
+                if is_cold:
+                    cold_doc = _build_diverse_long_automotive_doc(
+                        rng,
+                        target_tokens=rng.randint(16384, 24576),
+                        doc_tag=f"{prefix_tag}-AD4-COLD-{i}-{salt}",
+                        seed_offset=seed + i * 53,
+                    )
+                    prompt = f"{cold_doc}\n[冷长文复盘任务#{salt}] {q}"
+                    key = f"{prefix_tag}:ad4_cold:{i}:{salt}"
+                    tier = "cold_long_upload"
+                else:
+                    # Keep shared manual header strictly at byte 0; dynamic query/salt stays at tail.
+                    prompt = f"{shared_manual}\n[手册检索追问#{salt}] {q}"
+                    key = f"{prefix_tag}:ad4_hot_rag"
+                    tier = "hot_manual_rag"
                 reqs.append(cc.CompositeRequest(
                     req_id=i, slice_id=sub_id, prompt=prompt, max_tokens=192,
-                    shared_prefix_key=f"{prefix_tag}:ad4_long:{slot}",
+                    shared_prefix_key=key,
                     ttft_sla_ms_override=3000.0, tpot_sla_ms_override=50.0,
-                    request_tier="long_ctx",
+                    request_tier=tier,
                 ))
             else:
                 short_q = real_texts[i % len(real_texts)] if real_texts else (
                     f"请结合车速与「{wx['desc']}」路况立即输出 {tool['name']} 的标准 JSON 参数与语音反馈。"
                 )
                 prompt = (
-                    f"[短流车控#{salt}] 路段={road['city']}{road['road']} | 工具={_format_tool_schema_subset([tool])}\n"
-                    f"{short_q}"
+                    f"可用工具={_format_tool_schema_subset([tool])}\n"
+                    f"路段={road['city']}{road['road']} | [短流车控#{salt}] {short_q}"
                 )
                 reqs.append(cc.CompositeRequest(
                     req_id=i, slice_id=sub_id, prompt=prompt, max_tokens=128,
@@ -1035,7 +1045,9 @@ def _build_ad6_advanced_requests(
         # Phase 1: Morning/Evening Peak Prefill (12K-16K cold fleet/manual context, 48-tok short alert)
         # Phase 2: Nighttime Long-Gen (256-512 short prompt, 512-tok detailed trip review/diagnostic)
         # Phase 3: Return to Peak Prefill (12K-16K cold context, 48-tok short alert)
-        phase_len = max(1, (count + 2) // 3, int(concurrency))
+        # Ensure >= 2 waves/phase on formal multi-wave runs while preserving small-count UTs.
+        min_phase_waves = int(concurrency) * 2 if count >= int(concurrency) * 6 else int(concurrency)
+        phase_len = max(1, (count + 2) // 3, min_phase_waves)
         total_tidal = phase_len * 3
         p1_end = phase_len
         p2_end = phase_len * 2

@@ -98,22 +98,27 @@ class TestCCStageScore(unittest.TestCase):
         captured: list[dict] = []
 
         class _FakeResp:
-            def __enter__(self):
-                return self
+            status = 200
 
-            def __exit__(self, *_a):
-                return False
+            def read(self):
+                return b""
 
             def __iter__(self):
                 yield b'data: {"choices":[{"delta":{"content":"Lane clear."}}]}\n'
                 yield b'data: {"choices":[],"usage":{"completion_tokens":3}}\n'
                 yield b"data: [DONE]\n"
 
-        def fake_urlopen(http_req, timeout=180.0):
-            captured.append(json.loads(http_req.data.decode("utf-8")))
-            return _FakeResp()
+        class _FakeConn:
+            def request(self, method, path, body=b"", headers=None):
+                captured.append(json.loads(body.decode("utf-8")))
 
-        with patch.object(runner.urllib.request, "urlopen", side_effect=fake_urlopen):
+            def getresponse(self):
+                return _FakeResp()
+
+            def close(self):
+                return None
+
+        with patch("infer_rsi.bench.http_client._acquire_conn", return_value=(("http", "127.0.0.1", 9999, 180), _FakeConn())):
             out = runner.stream_openai_chat("http://127.0.0.1:9999", "qwen4", req)
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["output_tokens"], 3)
