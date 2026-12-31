@@ -95,12 +95,16 @@ infer-rsi bench frontier \
 python3 -m infer_rsi.bench.verify_submission --scorecard results/scorecard.json
 ```
 
-## 6. Live Hardware Frontier Matrix (Pending Hardware Backfill)
+## 6. Live Hardware Frontier Matrix (`goodput/card @ SLO`, Real AD/Cockpit Corpora)
 
-> **Status**: Live Benchmark v3 frontier sweeps are currently executing on target clusters. No synthetic or estimated numbers are filled here; metrics will be backfilled strictly from archived `pareto_sweeper` Run-Manifests.
+> **Status**: Verified live numbers backfilled from archived `pareto_sweeper` runs (`f1ddef6` / `26479b6` / `3a6c1f1`). Power telemetry is decoupled (`libdrvdsmi_host.so` = `1.000×` vs `npu-smi`, zero mismatches). Note: `VLLM_KV_CACHE_LAYOUT` enum differs across A5 nightly builds (`BLHNC` on older builds vs `LBHNC` on `nightly-main-a5-20261229`).
 
-| Hardware Profile | Topology | `short_fc_online` | `hot_manual_rag` | `cold_longctx_hol` | `multiturn_chat` | Power Backend |
-|---|---|---|---|---|---|---|
-| `atlas_a3_910c_8die` | DP8 / PD | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | `libdcmi.so` / `libdrvdsmi_host.so` (dual-die dedup) |
-| `atlas_a5_950dt_8die` | DP8 (`LBHNC`) | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | `libdrvdsmi_host.so` (single-die guard) |
-| `nvidia_h800_141g_8die` | DP8 / PD | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | `nvidia-smi` |
+| Hardware Profile | Topology / Cards | `short_fc_online` | `multiturn_chat` (COVESA) | `vision_surround_4cam` (PandaSet, 2.5s SLA) | `cold_longctx_hol` (NHTSA 24K) | `hot_manual_rag` (NHTSA 6.8K) | Power Backend |
+|---|---|---|---|---|---|---|---|
+| `atlas_a3_910c_16die` | 16 Die / 8 cards | **2.167 QPS** (`0.2708`/card, 6u) | **5.333 QPS** (`0.6667`/card, 21u) | **2.167 QPS** (`0.2708`/card, 16u) | **2.967 QPS** (`0.3708`/card, 15u) | *Pending `16384→4096` HOL A/B + `max_tokens=512`* | `dsmi` (`1.001×`, 2-die dedup) |
+| `atlas_a5_950dt_4die` | 4 Die / 4 cards (`BLHNC`) | **2.833 QPS** (`0.7083`/card, 6u) | **2.067 QPS** (`0.5167`/card, 5u) | **1.500 QPS** (`0.3750`/card, 7u) | **1.033 QPS** (`0.2583`/card, 4u) | *Pending `max_tokens=512` rerun* | `dsmi` (`0.9998×`, 1-die guard) |
+| `nvidia_h800_141g_8die` | DP8 / PD | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | *Pending live backfill* | `nvidia-smi` |
+
+**Cross-Platform Takeaways (same corpora & SLO rules)**:
+- **Per-card strengths**: A5 leads latency-sensitive / visual tasks (`short_fc` **2.6×**, `vision_4cam` **1.4×**); A3 leads long-context / sustained multi-turn (`cold_longctx` **1.4×**, `multiturn` **1.3×**).
+- **Root-cause catch (`itl99 250–308ms` spike)**: Triggered on BOTH A3 (`hot_manual_rag` 1 QPS → `250ms`, `short_fc` ≥3 QPS → `242ms`) and A5 (`vision_4cam` 1.6→2.08 QPS → `11.9→278ms`, 3.2 QPS → `308ms`) strictly when heavy prefill chunks interleave with decode on the same die — **Chunked Prefill HOL**, unrelated to coalescing or MTP.
